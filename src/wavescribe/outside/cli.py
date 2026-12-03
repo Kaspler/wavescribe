@@ -18,16 +18,15 @@ from typing import Any
 from wavescribe.outside import JOBS, SOURCES
 from wavescribe.outside.source import FALLBACKS
 
-PATH = "/api/manage/jobs"
+PATH = "/api/v1/jobs"  # as the person on this machine, or as the token says
 
 
 class _Here:
     """This home's files, when no Wavescribe is running: what ``manage`` needs of an app."""
 
     def __init__(self) -> None:
+        from wavescribe import build
         from wavescribe.outside.assistant import Assistant
-        from wavescribe.outside.keys import KeyStore
-        from wavescribe.outside.source import start_hosts
         from wavescribe.settings import Settings
 
         self.settings = Settings()
@@ -37,7 +36,7 @@ class _Here:
             None,
             lambda: self.settings.data,
             lambda: [],
-            KeyStore.default(self.settings.path.parent, JOBS, start_hosts(self.settings.data)),
+            build.open_keys(self.settings.path.parent, self.settings.data),
             has_built_in=lambda: False,
         )
 
@@ -77,9 +76,14 @@ class _Policies:
 
 
 def _client(args: argparse.Namespace) -> Any | None:
-    """The running Wavescribe's client, or None when none answers (then: this home's files)."""
-    from wavescribe.agent.cli import _client as client_of
+    """The running Wavescribe's client, or None when none answers (then: this home's files).
+    With a token, none answering is refused: a token is for a running server, which judges it,
+    and never opens this home's files instead."""
+    from wavescribe.agent import TOKEN_ENV
+    from wavescribe.agent.cli import client_of
     from wavescribe.agent.client import Refused, Unreachable
+    from wavescribe.invocation import typed
+    from wavescribe.outside.manage import JobError
 
     client = client_of(args)
     try:
@@ -87,6 +91,16 @@ def _client(args: argparse.Namespace) -> Any | None:
     except Unreachable:
         if args.url_given:
             raise
+        if client.token:
+            # Given on the command line, or taken from the environment, which the person
+            # may not remember setting: the sentence says which.
+            given = "--token" if args.token else f"the token in {TOKEN_ENV} (unset it)"
+            raise JobError(
+                f"Nothing answers at {client.url}, and a token is only for a running server: "
+                f"nothing was changed. Start it ({typed('serve')}) and try again, or run this "
+                f"without {given} to read or change this home's own files.",
+                "not_running",
+            ) from None
         return None
     except Refused as e:
         if e.status in (404, 405):  # a Wavescribe from before jobs could run elsewhere
@@ -128,7 +142,7 @@ def cmd_jobs(args: argparse.Namespace) -> int:
             out = _do(args, lambda c: c.manage(PATH), manage.view)
         elif action == "look":
             out = _do(
-                args, lambda c: c.post("/api/manage/programs/look", {}), lambda app: manage.look()
+                args, lambda c: c.post("/api/v1/programs/look", {}), lambda app: manage.look()
             )
         elif action == "set":
             body = {
@@ -186,7 +200,7 @@ def cmd_jobs(args: argparse.Namespace) -> int:
                 print(f"wavescribe: {warning}", file=sys.stderr)
             out = _do(
                 args,
-                lambda c: c.post(f"/api/manage/online/{args.cls}", on),
+                lambda c: c.post(f"/api/v1/online/{args.cls}", on),
                 lambda app: manage.set_online(app, args.cls, on["on"]),
             )
         else:  # argparse allows no other
@@ -342,7 +356,12 @@ def add_parser(sub: Any) -> None:
         help="the running `wavescribe serve` (default: the one running in this home); given, it "
         "must answer",
     )
-    p.add_argument("--token", help="a token, for a Wavescribe on another machine")
+    p.add_argument(
+        "--token",
+        help="a token, for a Wavescribe on another machine (default: `$WAVESCRIBE_TOKEN`); with "
+        "one, given or from the environment, a Wavescribe must answer: the files here are never "
+        "changed with a token",
+    )
     p.add_argument("--json", action="store_true", help="print what the server answers, as JSON")
     acts = p.add_subparsers(dest="action")
     acts.add_parser("show", help="where each job runs and how it fares (the default)")

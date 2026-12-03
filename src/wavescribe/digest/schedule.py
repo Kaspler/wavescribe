@@ -187,8 +187,9 @@ def parse_schedule(
                 "bad_quiet_hours",
                 "quiet_hours",
             )
-        quiet = tuple(int(m[1]) * 60 + int(m[2]) for m in times if m)
-        if quiet[0] == quiet[1]:
+        start, end = (int(m[1]) * 60 + int(m[2]) for m in times if m)  # two, checked above
+        quiet = (start, end)
+        if start == end:
             raise refused(
                 "quiet_hours starts and ends at the same time", "bad_quiet_hours", "quiet_hours"
             )

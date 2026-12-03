@@ -16,9 +16,10 @@ from urllib.parse import quote
 
 import pytest
 
-from tests.pipeline.test_store import result
-from tests.radio.test_caught import TWO_M, caught, said
 from tests.support.app import Running, make_app
+from tests.support.catches import TWO_M, caught, said
+from tests.support.database import by_hand
+from tests.support.pipeline import result
 from tests.support.v1 import call, token
 from tests.support.wait import wait_for
 from wavescribe.radio.bandplan import Exports, apply_policies
@@ -180,7 +181,7 @@ def test_a_line_s_hits_and_whether_its_sound_is_kept(tmp_path: Path) -> None:
         }, hit
         assert "água" in line["text"][start:end].lower(), (line["text"], hit)
         r.app.node = lambda: {"name": "node", "url": None}  # no URL to give its sound at
-        with r.app.store._tx() as db:  # as if its sound were kept, as an archive keeps it
+        with by_hand(r.app.store.path) as db:  # as if its sound were kept, as an archive keeps it
             db.execute("UPDATE segments SET audio_path = 'kept.flac' WHERE id = ?", (line["id"],))
         found = call(r, "GET", f"/search?q={quote('água')}&station=a", headers=PAGE)[1]["results"]
         assert hit in hits_of([f["utterance"] for f in found]), found
@@ -231,7 +232,7 @@ def test_an_alert_s_delivery_its_words_and_where_a_model_judged_it(tmp_path: Pat
                 actions={**actions, "shown_by": "app", "covered_by": aid},
             )
         )
-        with store._tx() as db:  # as if a model online had checked it, quoting its words
+        with by_hand(store.path) as db:  # as if a model online had checked it, quoting its words
             db.execute("UPDATE alerts SET place = 'online', exact_words = 1 WHERE id = ?", (aid,))
         spans = store.alert(aid)["spans"]
         assert spans, kept

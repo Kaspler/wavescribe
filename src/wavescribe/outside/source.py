@@ -28,6 +28,7 @@ import urllib.parse
 from dataclasses import asdict, dataclass
 from typing import Any
 
+from wavescribe import platform
 from wavescribe.outside import JOBS, SOURCES
 
 FALLBACKS = ("built_in", "none")
@@ -124,10 +125,11 @@ def is_loopback(host: str) -> bool:
 
 
 # Where an answer was made, kept with it (an answer read a week later says where it was made,
-# not where the assistant runs now): an id and its words, never an address or a key.
+# not where the assistant runs now): an id and its words, never an address or a key. The words
+# call the machine what it is (``platform.MACHINE``); the ids stay as they are.
 PLACES = {
-    "built_in": "on this Mac",
-    "this_mac": "in a model program on this Mac",
+    "built_in": "on this {machine}",
+    "this_mac": "in a model program on this {machine}",
     "own_computer": "on another computer of yours",
     "online": "online",
 }
@@ -148,7 +150,8 @@ def place_fields(place: str | None) -> dict[str, object]:
     answer from before they were kept) gives nothing."""
     if place not in PLACES:
         return {}
-    return {"place": place, "place_words": PLACES[place], "leaves": place in LEAVING}
+    words = PLACES[place].format(machine=platform.MACHINE)
+    return {"place": place, "place_words": words, "leaves": place in LEAVING}
 
 
 def is_ip_with_dot(host: str) -> bool:
@@ -177,7 +180,7 @@ def is_private(host: str) -> bool:
         ip = ipaddress.ip_address(name.split("%")[0])
     except ValueError:
         return False
-    if getattr(ip, "ipv4_mapped", None) is not None:
+    if isinstance(ip, ipaddress.IPv6Address) and ip.ipv4_mapped is not None:
         ip = ip.ipv4_mapped
     return ip not in NOT_PRIVATE and any(ip in net for net in PRIVATE_NETS)
 

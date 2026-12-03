@@ -1,6 +1,6 @@
 # SPDX-License-Identifier: Apache-2.0
 """Listening by hand, like a scanner radio or an SDR program: one receiver per dongle, tuned
-through the API (``/api/manage/live``), its audio played on the page and never transcribed,
+through the API (``/api/v1/radio/hand``), its audio played on the page and never transcribed,
 stored or exported.
 
 The receiver rides on the dongle's shared ``rtl_sdr`` process (``sources/sdr.py``), so it sits

@@ -248,7 +248,7 @@ def test_the_pages_socket_lets_no_other_socket_share_its_port() -> None:
     """SO_REUSEPORT stays off on the page's socket, as it binds: with it on, another program of
     the same user could listen on the port's wildcard beside the page, even on Linux, which
     ``ports.shared`` doesn't look for there (``platform.SHARES_PORTS``)."""
-    from tests.pipeline.test_pipeline import PLAN
+    from tests.support.pipeline import PLAN
     from wavescribe.config import StationsConfig
     from wavescribe.web.server import WebHub, WebServer
 

@@ -44,7 +44,7 @@ from wavescribe.rules import Hit, KeywordRule, LlmRule, cap_weak, raise_severity
 
 log = logging.getLogger(__name__)
 
-# The order of the LLM's work is listed in pipeline.py, above LLM_JOB_PRIORITY.
+# The order of the LLM's work is listed in workers/queue.py, above LLM_JOB_PRIORITY.
 VERIFY_PRIORITY = 0.3  # a keyword hit's check: behind an alert's translation (0) only
 # A pass over recent speech: behind everything else, a digest's calls included, for at most
 # RULES_PUT_OFF_S; then ahead of station lines (1 and up) and of a digest's next call, behind

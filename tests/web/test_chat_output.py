@@ -7,7 +7,7 @@ import json
 
 import pytest
 
-from tests.alerts.test_outputs import ALERT, UTTERANCE, Endpoint, Recorder, outputs
+from tests.support.outputs import ALERT, UTTERANCE, Endpoint, Recorder, outputs
 from tests.support.wait import wait_for
 from wavescribe.events import as_text
 from wavescribe.outputs import OutputConfig, OutputError, sign, urllib_transport
@@ -131,7 +131,7 @@ def test_chat_is_a_webhook_format_only() -> None:
 
 
 def test_the_chat_text_is_the_text_formats_for_every_event() -> None:
-    from tests.alerts.test_outputs import NODE, STATIONS
+    from tests.support.outputs import NODE, STATIONS
     from wavescribe.events import alert_event
 
     ev = alert_event({**ALERT, "change": "escalated", "checked": False}, STATIONS, NODE)

@@ -55,7 +55,7 @@ RETRY_S = 5.0  # a line that found no room (other jobs fill the queue) is asked 
 PENDING_S = MT_STALE_S + 60.0
 HELD_POLL_S = 2.0  # how often a request held behind paused translation looks again
 # Behind live translation and a digest's calls; ahead of an LLM rule's pass only until that has
-# waited its minute (rules/llm.py). The order of the LLM's work is listed in pipeline.py.
+# waited its minute (rules/llm.py). The order of the LLM's work is listed in workers/queue.py.
 LATER_PRIORITY = sys.float_info.max * 0.75
 
 NO_TRANSLATOR = "No translation model is ready: download one under Settings → Languages"

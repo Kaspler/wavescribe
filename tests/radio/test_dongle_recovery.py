@@ -16,12 +16,11 @@ import threading
 import time
 from pathlib import Path
 
-import numpy as np
 import pytest
 
-from tests.radio.test_live import Heard
-from tests.radio.test_retune import running, stations
-from tests.radio.test_sdr_source import FAKE, dominant_hz
+from tests.support.live import played
+from tests.support.retune import running, stations
+from tests.support.sdr import FAKE, dominant_hz
 from tests.support.wait import wait_for
 from wavescribe.config import SdrDevice, build_station
 from wavescribe.radio import service
@@ -128,29 +127,24 @@ def test_the_hand_tuner_plays_again_once_its_dongle_is_back(
     r = running(tmp_path, raw)
     dev = sdr.shared_device(r.app.config.devices[0], **FAST)
     try:
-        status, st = r.call("POST", "/api/manage/live/a", {"mhz": 98.3, "from": "listen"})
+        status, st = r.call("POST", "/api/v1/radio/hand/a", {"mhz": 98.3, "from": "listen"})
         assert status == 200 and st["open"], st
-        rx = r.app.live._rx["a"]
-        heard = Heard()
-        played = rx._on_audio
-        rx._on_audio = lambda audio: (heard(audio), played(audio))
 
         def tuner() -> dict:
-            return r.call("GET", "/api/manage/live/a")[1]  # as the page polls it
+            return r.call("GET", "/api/v1/radio/hand/a")[1]  # as the page polls it
 
         wait_for(lambda: dev.reconnects >= 3, timeout=30)
         st = tuner()
         assert st["open"] and not st["connected"] and st["reconnects"] >= 3, st
         assert st["error"] is None  # not answering, not broken: the page says it is unplugged
-        before = len(heard.chunks)
         comes_back(monkeypatch)
         wait_for(lambda: tuner()["connected"], timeout=30)
-        wait_for(lambda: sum(map(len, heard.chunks[before:])) >= 24_000, timeout=30)
-        assert abs(dominant_hz(np.concatenate(heard.chunks[before:])) - 1000) < 30  # 98.3 MHz
+        heard = played(r, st["audio"], 24_000)  # as the page's player hears it
+        assert abs(dominant_hz(heard) - 1000) < 30  # 98.3 MHz
         st = tuner()
         assert st["open"] and st["error"] is None and st["mhz"] == 98.3
         wait_for(lambda: tuner()["spectrum"] is not None)
-        assert r.app.live._rx["a"] is rx  # the same receiver, never reopened
+        assert tuner()["reconnects"] >= 3  # the same receiver, never reopened
     finally:
         r.app.live.close_all()
         r.close()

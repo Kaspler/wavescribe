@@ -21,9 +21,7 @@ def test_an_alert_event_links_to_the_page_open_at_it() -> None:
     assert "page_url" not in alert_event(alert, {}, {"name": "n", "url": None})
 
 
-def test_the_page_reads_one_alert_by_its_id(tmp_path: Path, monkeypatch) -> None:
-    from wavescribe.web.server import Handler
-
+def test_the_page_reads_one_alert_by_its_id(tmp_path: Path) -> None:
     node = Running(make_app(tmp_path, start=["a"]))
     try:
         wait_for(lambda: node.app.store.alerts())
@@ -39,8 +37,7 @@ def test_the_page_reads_one_alert_by_its_id(tmp_path: Path, monkeypatch) -> None
         utility = dataclasses.replace(app.config.get("a"), privacy="utility")
         stations = tuple(utility if s.id == "a" else s for s in app.hub.config.stations)
         app.hub.config = dataclasses.replace(app.hub.config, stations=stations)
-        monkeypatch.setattr(Handler, "_is_local", lambda self: False)
-        status, there = node.call("GET", f"/api/alerts/{listed['id']}")
+        status, there = node.call("GET", f"/api/alerts/{listed['id']}", elsewhere=True)
         assert status == 200 and there["id"] == listed["id"] and there["quote"] == ""
     finally:
         node.close()

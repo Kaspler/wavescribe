@@ -4,14 +4,15 @@
 beside refusals, and what holds a receiver."""
 
 import json
+import sqlite3
 import time
 from pathlib import Path
 
 import pytest
 
-from tests.pipeline.test_store import result
-from tests.radio.test_radio_watch_log import TWO_M, catch, words
-from tests.radio.test_retune import running, stations, two_metres_centre
+from tests.support.catches import TWO_M, catch, words
+from tests.support.pipeline import result
+from tests.support.retune import running, stations, two_metres_centre
 from wavescribe import admin
 from wavescribe.radio import service
 from wavescribe.radio.bandplan import apply_policies, channel_label
@@ -73,10 +74,8 @@ def test_both_views_agree_and_a_station_switched_off_is_in_nobodys_way(tmp_path:
             assert view[sid]["languages"] == state[sid]["languages"], sid
         assert state["anything"]["languages"] == []  # auto, narrowed to nothing: any language
         assert state["far"]["out_of_reach"] and state["off"]["out_of_reach"] is None
-        assert r.call("DELETE", "/api/manage/stations/nowhere") == (
-            404,
-            {"error": "no station 'nowhere'", "code": "not_found"},
-        )
+        status, out = r.call("DELETE", "/api/v1/stations/nowhere")
+        assert (status, out["code"]) == (404, "not_found"), out
         assert r.call("POST", "/api/manage/stations/off/start", {}) == (
             400,
             {"error": "switched off on the page", "code": "switched_off"},
@@ -191,7 +190,10 @@ def test_what_a_watch_caught_comes_with_its_translations_where_its_words_may_go(
         lost.translations.update(en="Out")
         assert store.add_transcript(lost) is None
         store.add_translations(lost)
-        assert store._db.execute("SELECT count(*) FROM translations").fetchone()[0] == 3
+        assert (
+            sqlite3.connect(store.path).execute("SELECT count(*) FROM translations").fetchone()[0]
+            == 3
+        )
     finally:
         apply_policies()
         r.close()
@@ -448,7 +450,7 @@ def test_the_add_forms_get_the_stations_files_defaults(tmp_path: Path) -> None:
         assert r.call("GET", "/api/manage/stations")[1]["defaults"] == said  # the file's
         assert r.call("GET", "/api/manage/radio")[1]["defaults"] == said
         # The home's languages chosen on the page come over the file's.
-        status, home = r.call("POST", "/api/manage/home-language", {"translate_to": ["fr"]})
+        status, home = r.call("POST", "/api/v1/home-language", {"translate_to": ["fr"]})
         assert status == 200 and home == {
             "state": "set",
             "translate_to": ["fr"],
@@ -477,7 +479,7 @@ def test_every_view_of_a_receiver_gives_what_it_takes_in_as_lo_and_hi(tmp_path: 
     try:
         [rx] = r.call("GET", "/api/manage/radio")[1]["receivers"]
         [dev] = r.call("GET", "/api/v1/receivers")[1]["devices"]
-        tuner = r.call("GET", "/api/manage/live/a")[1]
+        tuner = r.call("GET", "/api/v1/radio/hand/a")[1]
         assert rx["span_mhz"] == dev["span_mhz"] == tuner["span_mhz"] == [96.8, 99.2]
         status, moved = r.call(
             "POST", "/api/v1/receivers/a", {"center_mhz": 145.00625, "sample_rate": 1_920_000}
@@ -549,7 +551,7 @@ def test_the_models_say_which_can_tell_languages_apart(tmp_path: Path) -> None:
         config = {"model_type": "whisper", "n_vocab": vocab}
         (models / entry.id / "config.json").write_text(json.dumps(config))
     try:
-        status, view = r.call("GET", "/api/manage/models")
+        status, view = r.call("GET", "/api/v1/models")
         assert status == 200
         detects = {m["id"]: m["detects_languages"] for m in view["models"]}
         # Only a multilingual Whisper on disk can be the model of a station in language auto;

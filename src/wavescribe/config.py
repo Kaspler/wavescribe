@@ -148,7 +148,7 @@ class Station:
     stream: str | None = None
     stream_hls: str | None = None
     # Its https address is played whatever its certificate: allowed knowingly, for this station
-    # only, off by default (sources/stream.py CERTIFICATE_RISK).
+    # only, off by default; anyone between here and the station could then feed it other audio.
     accept_invalid_certificate: bool = False
     fm_mhz: tuple[float, ...] = ()
     mhz: tuple[float, ...] = ()  # SDR frequencies in any mode (`mhz`); fm_mhz is broadcast FM

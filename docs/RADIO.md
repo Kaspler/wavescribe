@@ -48,8 +48,8 @@ and a serial in what `rtl_sdr` or `rtl_power` says show only its last digits (`â
 serials are under each receiver's **Details** in **Radio â†’ My setup** and in `wavescribe doctor`.
 
 **When no receiver shows.** A listing that fails is never taken for "no receiver plugged in", and
-Radio says whether macOS itself sees a receiver. Beside `dongles`, `GET /api/v1/receivers?scan=1`
-gives:
+Radio says whether macOS itself sees a receiver. Beside `dongles`, `GET /api/v1/radio` (with
+`dongles=true`, or while no receiver is set up) and `GET /api/v1/receivers?scan=1` give:
 
 - `listing`, only when the listing failed: `{"error": "<plain reason>", "detail": "<line>"}`.
   `detail` is the first line of the tool's output that says it ("" if it said nothing). The

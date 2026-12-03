@@ -19,11 +19,11 @@ from pathlib import Path
 
 import pytest
 
-from tests.radio import test_radio_look
-from tests.radio.test_radio_check import FakeProbe, run, stopped_at
-from tests.radio.test_radio_holders import OWN_PID, device, listing_of
-from tests.radio.test_radio_look import LOOK, done
 from tests.support.app import Running, make_app
+from tests.support.check import FakeProbe, run, stopped_at
+from tests.support.holders import OWN_PID, device, listing_of
+from tests.support.look import LOOK, done
+from tests.support.look import two as two  # a fixture: receivers X and Y, both free
 from tests.support.v1 import TOKEN_EVERY_S, call, token
 from tests.support.wait import wait_for
 from wavescribe import admin
@@ -32,8 +32,6 @@ from wavescribe.radio import look as L
 from wavescribe.radio import scan as S
 from wavescribe.sources import sdr
 from wavescribe.web import server
-
-two = test_radio_look.two  # the fixture: receivers X and Y, both free
 
 ONE = "Receiver X isn't plugged in: plug it in, then look around again."
 BOTH = "Receivers X and Y aren't plugged in: plug them in, then look around again."
@@ -149,7 +147,7 @@ def test_the_usb_registry_says_which_serials_more_than_one_dongle_has() -> None:
     alone = holders.held_elsewhere(listing_of(device("RTL2838UHIDIR", factory)), own_pid=OWN_PID)
     assert alone.shared == ()
     # A dongle a hub lists again under its port is one dongle in one place, not two.
-    from tests.radio.test_radio_holders import LISTING
+    from tests.support.holders import LISTING
 
     again = holders.held_elsewhere(
         lambda args: LISTING if list(args) == holders.IOREG else "1\n", own_pid=OWN_PID
@@ -205,7 +203,7 @@ def test_a_receiver_added_by_a_serial_another_dongle_has_is_added_and_told_so(
     """The page offers no Use it for such a dongle. An agent or a script that adds it anyway
     gets the receiver, and in the answer the header's sentence and where the guide says how
     to give each its own serial; the command line says the sentence on stderr too."""
-    from tests.web.test_api_cli import api, tokens
+    from tests.support.api_cli import api, tokens
     from wavescribe import guides
 
     monkeypatch.setattr(service.holders, "held_elsewhere", lambda: held("00000001", "00000002"))
@@ -332,7 +330,7 @@ def test_receiver_refusals_say_receiver_with_a_code_and_what_to_do(
 def test_the_command_line_scan_names_the_receiver_that_isnt_plugged_in(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
 ) -> None:
-    from tests.radio.test_radio_cli import RX
+    from tests.support.radio_cli import RX
     from wavescribe.cli import main
     from wavescribe.radio import cli as radio_cli
 

@@ -28,7 +28,8 @@ from wavescribe.radio.achievements import (
 from wavescribe.radio.bandplan import DEFAULT_POLICIES, PRIVACY, apply_policies, bands
 from wavescribe.radio.scan import Signal
 from wavescribe.segment import Utterance
-from wavescribe.store import SCHEMA_VERSION, Store
+from wavescribe.storage.schema import SCHEMA_VERSION
+from wavescribe.store import Store
 from wavescribe.web import api
 
 A = SdrDevice("a", "TEST0001", 98_300_000, 30.0)
@@ -384,12 +385,10 @@ def test_the_radio_tab_notes_a_name_read_off_the_air(
     from tests.support.app import Running, make_app
     from tests.support.wait import wait_for
     from wavescribe.radio import service
-    from wavescribe.radio.catalog import Catalog
     from wavescribe.radio.scan import Sweep
 
     monkeypatch.setattr(service.holders, "held_elsewhere", dict)  # never this Mac's dongles
     app = make_app(tmp_path, stations=RECEIVERS)
-    app._radio = service.RadioService(app, Catalog(tmp_path / "radio"))
     found: list[Signal] = []
     status: dict[str, dict] = {}
 

@@ -14,10 +14,15 @@ from __future__ import annotations
 
 from typing import Any
 
+from wavescribe import refusal
+from wavescribe.declined import DECLINABLE
 from wavescribe.radio.roles import ROLES
+from wavescribe.setup import STEP_IDS
 from wavescribe.web.v1.table import PREFIX, Call, Param, Refused, arr, b, obj, route, s
 
-STEP_ID = {"type": "string", "pattern": "^[a-z_]+$"}
+STEP_ID = {"type": "string", "enum": list(STEP_IDS)}  # another names nothing: 404 not_found
+JOB_ID = {"type": "string", "enum": list(DECLINABLE)}  # another can't be declined: 404
+
 PAGE = "as the page's first run shows it (its fields can change with the page)"
 JOURNEY = obj(description=PAGE, steps=arr(obj()), goals=arr(obj()))
 JOURNEY_EXAMPLE = {
@@ -33,13 +38,24 @@ def _journey():  # the first run's own module, by a name that can't be mistaken 
     return setup
 
 
+def _never(run: Any, *codes: str) -> Any:
+    """``run()``, a refusal of a value that is never taken (``codes``) answered 400 under its
+    own code, as a request that doesn't fit; any other refusal as it comes."""
+    try:
+        return run()
+    except refusal.Refusal as e:
+        if e.code not in codes:
+            raise
+        fields = refusal.fields(e)
+        raise Refused(400, fields.pop("code"), str(e), **fields) from None
+
+
 @route(
     "GET",
     "/setup",
     name="get_setup",
     scope="read",
     tag="setup",
-    covers=("GET /setup",),
     summary="The first run: its steps and how each stands, the next one, the goals chosen",
     response=JOURNEY,
     example=JOURNEY_EXAMPLE,
@@ -54,7 +70,6 @@ def _get(call: Call) -> Any:
     name="set_setup_step",
     scope="control",
     tag="setup",
-    covers=("POST /setup/steps/{id}",),
     path_params={"id": STEP_ID},
     summary="Mark a step of the first run done or skipped (null: to do)",
     body=obj(
@@ -64,7 +79,7 @@ def _get(call: Call) -> Any:
     ),
     response=JOURNEY,
     example=JOURNEY_EXAMPLE,
-    refusals=("unknown_step", "bad_state", "terms_step"),
+    refusals=("terms_step",),
 )
 def _step(call: Call) -> Any:
     """The terms of use are done only by accepting them: refused with the routes that read and
@@ -87,7 +102,6 @@ def _step(call: Call) -> Any:
     name="skip_setup",
     scope="control",
     tag="setup",
-    covers=("POST /setup/skip",),
     summary="Skip every step of the first run not done: nothing else changes, and nothing "
     "is accepted",
     response=JOURNEY,
@@ -103,7 +117,6 @@ def _skip(call: Call) -> Any:
     name="restart_setup",
     scope="control",
     tag="setup",
-    covers=("POST /setup/restart",),
     summary="Every step of the first run to do again; the choices stay",
     response=JOURNEY,
     example=JOURNEY_EXAMPLE,
@@ -118,15 +131,17 @@ def _restart(call: Call) -> Any:
     name="set_setup_goals",
     scope="control",
     tag="setup",
-    covers=("POST /setup/goals",),
     summary="Choose what Wavescribe is for here (goals such as fm_radio, translate); [] none",
     body=obj(["goals"], additional=False, goals=arr(s(), maxItems=20)),
     response=JOURNEY,
     example=JOURNEY_EXAMPLE,
-    refusals=("bad_goals", "unknown_goal"),
+    refusals=("unknown_goal",),
 )
 def _goals(call: Call) -> Any:
-    return _journey().set_goals(call.app, (call.body or {})["goals"])
+    """A goal there is none of is 400 ``unknown_goal``: no such goal ever exists."""
+    return _never(
+        lambda: _journey().set_goals(call.app, (call.body or {})["goals"]), "unknown_goal"
+    )
 
 
 @route(
@@ -135,7 +150,6 @@ def _goals(call: Call) -> Any:
     name="get_setup_where",
     scope="read",
     tag="setup",
-    covers=("GET /setup/where",),
     summary="The country chosen, the countries this Mac's settings suggest (its time zone's "
     "first, then its region setting's; never applied), the countries, and the region's bands",
     params=(Param("lang", s(maxLength=35), "BCP-47: the language of the countries' names"),),
@@ -169,7 +183,6 @@ def _where(call: Call) -> Any:
     name="set_setup_where",
     scope="admin",
     tag="setup",
-    covers=("POST /setup/where",),
     summary="Choose the country (two letters; null clears it), which also chooses the band "
     "plan's region, an admin token's call",
     body=obj(
@@ -184,9 +197,11 @@ def _where(call: Call) -> Any:
 def _set_where(call: Call) -> Any:
     """Named in the audit line as ``act=region``, as ``POST /radio/region`` is. A station the new
     region's plan would put in a less strict kind of radio keeps the one it has until that kind
-    is confirmed; clearing the country leaves the region as it is."""
+    is confirmed; clearing the country leaves the region as it is. Two letters that name no
+    country are 400 ``bad_country``."""
     call.acts.append("region")
-    return _journey().set_country(call.app, (call.body or {})["country"])
+    country = (call.body or {})["country"]
+    return _never(lambda: _journey().set_country(call.app, country), "bad_country")
 
 
 @route(
@@ -195,7 +210,6 @@ def _set_where(call: Call) -> Any:
     name="get_setup_languages",
     scope="read",
     tag="setup",
-    covers=("GET /setup/languages",),
     summary="The languages on the air here, and the languages to read in",
     response=obj(description=PAGE),
     example={"on_air": ["es-MX"]},
@@ -210,7 +224,6 @@ def _languages(call: Call) -> Any:
     name="set_setup_languages",
     scope="control",
     tag="setup",
-    covers=("POST /setup/languages",),
     summary='The languages on the air (BCP-47), "detect" (not known yet) or null; the '
     "languages to read in are the home language's",
     body=obj(
@@ -228,11 +241,13 @@ def _languages(call: Call) -> Any:
     refusals=("bad_language",),
 )
 def _set_languages(call: Call) -> Any:
-    """One tag is taken as a list of one, as ``wavescribe api`` sends ``--on-air fr-CA``."""
+    """One tag is taken as a list of one, as ``wavescribe api`` sends ``--on-air fr-CA``. A
+    language that isn't a BCP-47 tag is a request that doesn't fit: 400 ``bad_language``, as
+    the home's languages answer it."""
     answer = (call.body or {})["on_air"]
     if isinstance(answer, str) and answer != _journey().DETECT:
         answer = [answer]
-    return _journey().set_on_air(call.app, answer)
+    return _never(lambda: _journey().set_on_air(call.app, answer), "bad_language")
 
 
 @route(
@@ -241,13 +256,11 @@ def _set_languages(call: Call) -> Any:
     name="set_setup_job",
     scope="control",
     tag="setup",
-    covers=("POST /setup/jobs/{job}",),
-    path_params={"job": STEP_ID},
+    path_params={"job": JOB_ID},
     summary="Decline a job knowingly (translation, rules_in_words, summaries), or take that back",
     body=obj(["declined"], additional=False, declined=b()),
     response=obj(description=PAGE),
     example={"jobs": []},
-    refusals=("not_declinable", "bad_body"),
 )
 def _job(call: Call) -> Any:
     return _journey().set_declined(call.app, call.path["job"], (call.body or {})["declined"])
@@ -259,7 +272,6 @@ def _job(call: Call) -> Any:
     name="get_setup_kinds",
     scope="read",
     tag="setup",
-    covers=("GET /setup/kinds",),
     summary="Each kind of radio, its bands here, its rule, and whether it is confirmed; "
     "nothing here confirms one",
     response=obj(description=PAGE),
@@ -275,7 +287,6 @@ def _kinds(call: Call) -> Any:
     name="get_setup_receivers",
     scope="control",
     tag="setup",
-    covers=("GET /setup/receivers",),
     summary="The receiver step: each receiver, plugged in or free, its antenna, what it is for "
     "(role, role_default, role_when_default) and stations, and the dongles found that no "
     "receiver uses",
@@ -307,7 +318,6 @@ def _receivers(call: Call) -> Any:
     name="get_setup_ready",
     scope="read",
     tag="setup",
-    covers=("GET /setup/ready",),
     summary="Per goal chosen, whether it is ready on this computer with no internet, and the "
     "downloads it needs, in order",
     response=obj(description=PAGE),
@@ -323,7 +333,7 @@ def _ready(call: Call) -> Any:
     name="get_setup_downloads",
     scope="read",
     tag="setup",
-    covers=("GET /setup/downloads",),
+    covers=(),
     summary="How the first run's downloads stand",
     response=obj(description=PAGE),
     example={"running": False},
@@ -339,13 +349,12 @@ def _downloads(call: Call) -> Any:
     gate="download",
     scope="admin",
     tag="setup",
-    covers=("POST /setup/downloads",),
     summary="Download the ready order's missing models one batch after another, or only "
     "`ids`; each model's licence is checked, none accepted",
     body=obj((), additional=False, ids=arr(s(), maxItems=50)),
     response=obj(description=PAGE),
     example={"running": True},
-    refusals=("downloads_running", "nothing_to_download", "bad_ids", "not_found", "scope"),
+    refusals=("downloads_running", "nothing_to_download", "not_found", "scope"),
 )
 def _start_downloads(call: Call) -> Any:
     """A model whose licence asks to be accepted first is refused in the queue with its
@@ -359,7 +368,6 @@ def _start_downloads(call: Call) -> Any:
     name="stop_setup_downloads",
     scope="admin",
     tag="setup",
-    covers=("DELETE /setup/downloads",),
     summary="Stop the first run's downloads",
     response=obj(description=PAGE),
     example={"running": False},

@@ -61,6 +61,17 @@ export function kindWarning(names: KindNames | null | undefined, kind: string): 
   return names?.[kind]?.warning || null;
 }
 
+/** The kind's warning a tick carries above it until it is given, where its place doesn't show its
+ * own (`warning` false); null otherwise. */
+export function tickWarning(
+  names: KindNames | null | undefined,
+  kind: string,
+  warning: boolean,
+  given: boolean,
+): string | null {
+  return warning && !given ? kindWarning(names, kind) : null;
+}
+
 // -- what may be done with a kind, and what is kept of it ----------------------------------------
 // `kind_rules`, beside kind_names in /api/state and the confirmations view (radio/confirmations.py):
 // the page holds no set of kinds of its own, so what it offers for a kind, and what it says is

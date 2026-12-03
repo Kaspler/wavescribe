@@ -103,7 +103,6 @@ MAX_BATCH_EVENTS = 500  # a batch holds a few seconds of utterances; the rest is
 MAX_HOME_LANGUAGES = 12  # what new stations translate into: each costs time on every line
 PUSH_ID_CHARS = 40  # a pushed station's id here: <node>-<station>
 PUSH_NODE_CHARS = 16  # what is kept of a long node name in it
-LAN_URL_TTL_S = 600.0  # the LAN address in links is looked up again after this long
 # Overrides kept even when the station comes out the same without them: what the user confirmed.
 KEPT_OVERRIDES = {"acknowledge", "privacy_floor"}
 
@@ -383,7 +382,6 @@ class App:
             policies=self.policies,
             **({"transport": outputs_transport} if outputs_transport else {}),
         )
-        self.hub.final_hooks.append(self.outputs.on_utterance)
 
         from wavescribe.alerts.actions import platform_actions
         from wavescribe.alerts.notify import Notifier
@@ -410,16 +408,20 @@ class App:
         self.keeper.on = {s for s in starting if self._startable(s) or self._waits(s)}
         self.keeper.begin()  # a cover from before a restart waits to know if it is needed
         starting = [s for s in starting if self._startable(s)]
+        bus = build.Bus(
+            store,
+            self.alerter,
+            keep=self.hub.store_transcript,
+            judge=(self._llm_rules_transcript,),
+            show=(self.hub.on_transcript,),
+            finished=(self.hub.on_result,),
+            send=(self.outputs.on_utterance,),
+            policies=self.policies,
+        )
         self.pipeline = build.open_pipeline(
             [self._runtime(self.config.get(s)) for s in starting if not self.config.get(s).remote],
             self.plan,
-            store=store,
-            alerter=self.alerter,
-            on_result=self.hub.on_result,
-            # The store gives the segment id; the hub notes it in flight in the same step,
-            # which the feed's resume points rely on (feed.Cursor).
-            store_transcript=self.hub.store_transcript,
-            after=(self._llm_rules_transcript, self.hub.on_transcript),
+            bus,
             on_audio=self.hub.on_audio,
             on_rds=self.hub.on_rds,
             clock=self.clock,
@@ -510,8 +512,6 @@ class App:
         # is passed on says so and never comes back (``via``). In memory: a restart learns it
         # again from the next line.
         self._upstream: dict[str, tuple[str, ...]] = {}
-        self._lan_url: str | None = None
-        self._lan_url_at = 0.0  # when to look it up again
         self._monitor: Any = None
         self._resources: deque[dict[str, Any]] = deque(maxlen=240)  # an hour at 15 s
         self._last_snapshot: dict[str, Any] | None = None
@@ -622,17 +622,14 @@ class App:
         """Under ``serve --lan``, this machine's private address for the links in what it
         sends, and under ``--host``, the address it listens on (``reachable_urls``): not its
         hostname, which often holds the owner's name and goes wherever the events go. None
-        when it has none; the public URL, when set, is used instead."""
-        now = time.monotonic()
-        if now >= self._lan_url_at:
-            found = [
-                u
-                for u in reachable_urls(self.host, self.port)
-                if not (urlsplit(u).hostname or "").endswith(".local")
-            ]
-            self._lan_url = found[0].rstrip("/") if found else None
-            self._lan_url_at = now + LAN_URL_TTL_S
-        return self._lan_url
+        when it has none, or before the lookup of it has answered, which nothing here waits
+        for; the public URL, when set, is used instead."""
+        found = [
+            u
+            for u in reachable_urls(self.host, self.port)
+            if not (urlsplit(u).hostname or "").endswith(".local")
+        ]
+        return found[0].rstrip("/") if found else None
 
     def node_id(self) -> str:
         """This machine's id in the events it sends: random, made once and kept in ui.toml.
@@ -706,7 +703,7 @@ class App:
         }
 
     def home_language_view(self) -> dict[str, Any]:
-        """The home's languages for the page (``/api/manage/home-language``): ``state``
+        """The home's languages for the page (``/api/v1/home-language``): ``state``
         (``unset``: never chosen; ``none``: the original words only; ``set``), ``translate_to``
         and where they were chosen (``source``: ``page``, ``file`` or None); ``following``:
         the names of the stations that name no languages of their own, which a change takes
@@ -1326,7 +1323,11 @@ class App:
         if not any(s.get("id") == sid for s in self.settings.get("station") or []):
             if not any(s.id == sid for s in self.config.stations):
                 raise NotFound(f"no station {sid!r}", "not_found")
-            raise ChangeError(f"{sid} is in stations.toml: switch it off here, or edit that file")
+            raise ChangeError(
+                f"The station {sid!r} comes from the stations file (stations.toml), so it is "
+                "removed there: edit that file, or switch the station off here.",
+                "from_file",
+            )
         self.stop_station(sid)
 
         def mutate(d: dict[str, Any]) -> None:
@@ -2772,7 +2773,7 @@ class App:
         if self.alerter is None:
             raise ChangeError(alerts_off())
         if rule_id not in {r["id"] for r in self.rules_view()["rules"] if "id" in r}:
-            raise ChangeError(f"there is no rule called {rule_id!r}")
+            raise NotFound(f"There is no rule called {rule_id!r}.", "not_found")
         now = time.time()
         try:
             until = None if choice is None else mute_until(choice, now)

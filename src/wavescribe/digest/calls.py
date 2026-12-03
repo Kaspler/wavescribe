@@ -82,7 +82,7 @@ log = logging.getLogger(__name__)
 
 # Behind the translations of every station, whatever priority a station has (a positive
 # integer), and ahead of the LLM rules' passes over recent speech (the order of the model's
-# work is listed in pipeline.py, above LLM_JOB_PRIORITY).
+# work is listed in workers/queue.py, above LLM_JOB_PRIORITY).
 DIGEST_PRIORITY = sys.float_info.max / 2
 # Live translation goes first, but not for ever: once a digest's calls have waited PUT_OFF_S
 # for their turns in all, each call it has left waits BETWEEN_S at most behind the station

@@ -15,23 +15,15 @@ from pathlib import Path
 
 import pytest
 
-from tests.alerts.test_rules import pack
-from tests.pipeline.test_pipeline import ENTRY, FakeTranslator
-from tests.pipeline.test_segmenter import EnergyVad
-from tests.radio.test_radio_private_finds import json_log  # noqa: F401 (fixture)
-from tests.support.app import ALERTS, Running
-from tests.support.fakes.pipeline import SpeakingTranscriber
+from tests.support.app import Running, make_app
+from tests.support.logs import json_log  # noqa: F401 (fixture)
+from tests.support.pipeline import ENTRY
 from tests.support.v1 import call, token
 from tests.support.wait import wait_for
-from wavescribe.app import App
-from wavescribe.config import parse_stations
 from wavescribe.radio import marking, service
 from wavescribe.radio.bandplan import apply_policies, mhz_text
-from wavescribe.radio.catalog import Catalog
 from wavescribe.registry import ModelRegistry
-from wavescribe.settings import Settings
 from wavescribe.sources import sdr
-from wavescribe.store import Store
 
 PMR1 = 446.00625  # PMR446 channel 1: private radio
 LOOKED_AT = 446.1  # a centre in PMR446
@@ -79,33 +71,18 @@ def sky(tmp_path: Path, monkeypatch: pytest.MonkeyPatch):
 def serve(tmp_path: Path) -> Running:
     """Serve with one receiver at the FM band and the speech/music gate's model on this Mac,
     so a probe may listen to narrow channels; no station runs."""
-    root = tmp_path / "node"
-    root.mkdir()
-    (root / "alerts.toml").write_text(ALERTS, encoding="utf-8")
-    models = ModelRegistry(
-        [ENTRY],
-        {"vad": ["m"], "asr": ["m"], "translate": ["m"], "gate": ["m"]},
-        models_dir=root / "models",
-    )
-    (root / "models" / "m").mkdir(parents=True)
-    (root / "models" / "m" / "x").write_bytes(b"")
-    app = App(
-        parse_stations(STATIONS, root / "stations.toml"),
-        Settings(root / "ui.toml"),
-        models,
-        store=Store(root / "w.db"),
-        alerts_path=root / "alerts.toml",
-        keywords_dir=pack(root),
-        start=[],
-        pipeline_kwargs={
-            "vad_factory": lambda _p: EnergyVad(),
-            "transcriber_factory": lambda _e, _p: SpeakingTranscriber(),
-            "translator_factory": lambda _e, _p: FakeTranslator(),
-        },
-    )
-    r = Running(app)
-    r.app._radio = service.RadioService(r.app, Catalog(tmp_path / "radio"))
-    return r
+
+    def with_gate(root: Path) -> ModelRegistry:
+        models = ModelRegistry(
+            [ENTRY],
+            {"vad": ["m"], "asr": ["m"], "translate": ["m"], "gate": ["m"]},
+            models_dir=root / "models",
+        )
+        (root / "models" / "m").mkdir(parents=True)
+        (root / "models" / "m" / "x").write_bytes(b"")
+        return models
+
+    return Running(make_app(tmp_path, stations=STATIONS, models=with_gate))
 
 
 def logged(path: Path) -> list[dict]:

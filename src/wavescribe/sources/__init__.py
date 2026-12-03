@@ -29,7 +29,7 @@ class SourceHealth:
     overload: dict[str, object] | None = None  # a watch: its last overload (sources/watch.py)
     error: str | None = None  # why it is down and trying again, while it is (streams)
     # A stream down because its https certificate wasn't accepted: "untrusted", "expired",
-    # "wrong_name" or "invalid" (sources/stream.py CERTIFICATE_SAYS), with ``error``.
+    # "wrong_name" or "invalid" (sources/stream.py certificate_says), with ``error``.
     certificate: str | None = None
     retry_at: float | None = None  # time.monotonic() of the next try, while it is down
 

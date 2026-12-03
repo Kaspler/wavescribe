@@ -1,8 +1,11 @@
 # SPDX-License-Identifier: Apache-2.0
-"""RDS groups built from scratch, as a station sends them: for the RDS tests and the stand-in
-rtl_sdr's stations (tests/fake_world.py)."""
+"""RDS groups built from scratch, as a station sends them, and the multiplex signal that carries
+them: for the RDS tests and the stand-in rtl_sdr's stations (tests/fake_world.py)."""
 
 from collections.abc import Callable
+
+import numpy as np
+from scipy.signal import firwin, lfilter
 
 from wavescribe.dsp.rds import encode_block
 
@@ -131,3 +134,37 @@ def bits_of(sent: list[Group], blocks: Callable[[int, str], int] = encode_block)
             block = blocks(data, offset)
             out += [(block >> (25 - i)) & 1 for i in range(26)]
     return out
+
+
+MPX_RATE = 240_000
+
+
+def mpx(
+    bits: list[int],
+    seconds: float,
+    phase: float = 1.1,
+    freq_error_hz: float = 0.8,
+    rds_level: float = 0.04,
+    seed: int = 0,
+) -> np.ndarray:
+    """A station's multiplex at 240 kHz: 1 kHz audio, a pilot and the RDS bits."""
+    n = int(seconds * MPX_RATE)
+    t = np.arange(n) / MPX_RATE
+    # Differential coding, then one biphase symbol per bit (+ then - for a 1, - then + for a 0).
+    sent, prev = [], 0
+    for b in bits:
+        prev ^= b
+        sent.append(prev)
+    pos = t * 1187.5
+    k = np.minimum(pos.astype(int), len(sent) - 1)
+    first_half = (pos - np.floor(pos)) < 0.5
+    sym = np.where(np.array(sent)[k] == 1, 1.0, -1.0) * np.where(first_half, 1.0, -1.0)
+    shaped = lfilter(firwin(301, 2400, fs=MPX_RATE), 1.0, sym)
+    sub = np.cos(2 * np.pi * (57_000 + freq_error_hz) * t + phase)
+    rng = np.random.default_rng(seed)
+    return (
+        0.4 * np.sin(2 * np.pi * 1000 * t)
+        + 0.09 * np.cos(2 * np.pi * 19_000 * t)
+        + rds_level * shaped * sub
+        + 0.002 * rng.normal(size=n)
+    ).astype(np.float32)

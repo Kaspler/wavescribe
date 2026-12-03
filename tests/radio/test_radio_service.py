@@ -10,7 +10,6 @@ import pytest
 from tests.support.app import Running, make_app
 from tests.support.wait import wait_for
 from wavescribe.radio import confirmations, service
-from wavescribe.radio.catalog import Catalog
 from wavescribe.radio.scan import Signal, Sweep
 
 
@@ -18,7 +17,6 @@ from wavescribe.radio.scan import Signal, Sweep
 def radio(tmp_path: Path, monkeypatch: pytest.MonkeyPatch):
     monkeypatch.setattr(service.holders, "held_elsewhere", dict)  # never this Mac's dongles
     r = Running(make_app(tmp_path))
-    r.app._radio = service.RadioService(r.app, Catalog(tmp_path / "radio"))
     r.app.settings.update(lambda d: d.setdefault("radio", {}).update(region="cept"))
     dongle = {"id": "x", "serial": "SN0042", "center_mhz": 445.85, "gain_db": 30}
     assert r.call("POST", "/api/v1/receivers", dongle)[0] == 200
@@ -170,7 +168,7 @@ def test_a_scan_saved_before_scans_named_their_receiver_is_named_by_its_serial(
 ) -> None:
     import json
 
-    scans = tmp_path / "radio" / "scans"
+    scans = tmp_path / "node" / "radio" / "scans"
     scans.mkdir(parents=True)
     old = {"t": 1000.0, "serial": "SN0042", "seconds": 3.0, "spectrum": [], "signals": []}
     (scans / "20260101-120000-SN0042.json").write_text(json.dumps(old), "utf-8")
@@ -234,9 +232,19 @@ def test_scanning_a_busy_receiver_pauses_its_stations(radio: Running, monkeypatc
     wait_for(lambda: radio.call("GET", "/api/v1/radio/scan")[1]["scan"]["phase"] == "done")
     assert calls == [("stop", st["id"]), ("start", st["id"])]  # and back on after the scan
 
-    radio.app.radio._job = service.ScanJob("x", phase="sweep")
-    status, err = radio.call("POST", "/api/v1/radio/tune", {**body, "mhz": 446.01875})
-    assert status == 409 and err["code"] == "scanning"
+    # While a scan is on the receiver, tuning it is refused.
+    real_scan, go = service.scanner.scan, threading.Event()
+    monkeypatch.setattr(
+        service.scanner, "scan", lambda *a, **k: (go.wait(10), real_scan(*a, **k))[1]
+    )
+    scan = {"device": "x", "band": "pmr446", "pause": True}
+    assert radio.call("POST", "/api/manage/radio/scan", scan)[0] == 200
+    try:
+        status, err = radio.call("POST", "/api/v1/radio/tune", {**body, "mhz": 446.01875})
+        assert status == 409 and err["code"] == "scanning"
+    finally:
+        go.set()
+    wait_for(lambda: radio.call("GET", "/api/v1/radio/scan")[1]["scan"]["phase"] == "done")
 
 
 def test_what_is_kept_is_the_users_to_change(radio: Running) -> None:
@@ -382,7 +390,6 @@ def test_one_rtl_test_at_a_time_and_one_listing_for_those_asking_together(
 
     monkeypatch.setattr(sdr.shutil, "which", lambda c: f"/usr/bin/{c}")
     monkeypatch.setattr(subprocess, "run", run)
-    monkeypatch.setattr(sdr, "_listed", None)
 
     def together(call: object, n: int = 6) -> list[object]:
         start, got = threading.Barrier(n), []

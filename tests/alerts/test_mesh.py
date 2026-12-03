@@ -12,9 +12,11 @@ from pathlib import Path
 
 import pytest
 
-from tests.alerts.test_outputs import ALERT, NODE, STATIONS
+from tests.support.app import Running, make_app
 from tests.support.fakes import FAKES_DIR
 from tests.support.fakes.clock import FakeClock
+from tests.support.outputs import ALERT, NODE, STATIONS
+from tests.support.v1 import call, token
 from tests.support.wait import wait_for
 from wavescribe import mesh
 from wavescribe.events import alert_event, as_mesh_line
@@ -367,3 +369,30 @@ def test_the_page_saves_a_mesh_output_and_an_edit_keeps_what_it_has_no_field_for
     finally:
         app.close()
         app.store.close()
+
+
+def test_a_running_wavescribe_sends_an_alert_to_a_mesh_node_added_through_the_api(
+    fake_cli: str, tmp_path: Path
+) -> None:
+    node = Running(make_app(tmp_path))
+    try:
+        admin = token(node, "admin")
+        out = {"name": "pocket", "kind": "mesh", "node": POCKET, "command": fake_cli}
+        status, saved, _ = call(node, "POST", "/outputs", admin, {**out, "min_severity": "low"})
+        assert status == 200 and saved["kind"] == "mesh", saved
+        status, started, _ = call(node, "POST", "/stations/a/start", token(node, "control"))
+        assert status == 200, started
+        wait_for(lambda: runs(tmp_path))
+        [run] = runs(tmp_path)
+        assert run["dest"] == POCKET and run["ack"] and run["ch_index"] is None  # one node
+        # The time and the station first, then the words as heard, never a translation.
+        assert run["sendtext"].endswith(" Rádio A [HIGH] water: Corte de água amanhã")
+
+        def sent() -> dict:
+            listed = call(node, "GET", "/outputs", admin)[1]["outputs"]
+            return next(o for o in listed if o["id"] == "pocket")["status"]
+
+        wait_for(lambda: sent()["sent"] == 1)
+        assert sent()["mesh"]["sent_24h"] == 1
+    finally:
+        node.close()

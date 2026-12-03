@@ -11,11 +11,16 @@ from pathlib import Path
 import numpy as np
 import pytest
 
-from tests.radio.test_radio_claims import power  # noqa: F401
-from tests.radio.test_radio_dropouts import plug  # noqa: F401
-from tests.radio.test_radio_ear import URL, now, play
-from tests.radio.test_radio_keeper import SKY, radio_app, sky, stations  # noqa: F401
 from tests.support.app import Running
+from tests.support.ear import URL, now, play
+from tests.support.radio import (  # noqa: F401
+    SKY,
+    power,
+    radio_app,
+    sky,
+    stations,
+)
+from tests.support.receivers import plug  # noqa: F401
 from tests.support.wait import wait_for
 from wavescribe.audio import SAMPLE_RATE
 from wavescribe.clock import REAL

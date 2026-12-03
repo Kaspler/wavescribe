@@ -14,17 +14,17 @@ import threading
 import time
 import urllib.request
 from dataclasses import replace
-from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+from http.server import BaseHTTPRequestHandler
 from pathlib import Path
-from types import SimpleNamespace
 from typing import Any, ClassVar
 from unittest import mock
 
 import pytest
 
-from tests.pipeline.test_pipeline import station
-from tests.pipeline.test_store import result
+from tests.support.http_server import LocalHTTPServer
+from tests.support.pipeline import result, station
 from tests.support.wait import wait_for
+from wavescribe import platform
 from wavescribe.ask import PLAN_SYSTEM, Asker
 from wavescribe.outside import manage, programs
 from wavescribe.outside.assistant import Assistant, Unavailable
@@ -34,7 +34,6 @@ from wavescribe.outside.keys import Keychain, KeyError_, KeyFile, KeyStore, chec
 from wavescribe.outside.source import JobSource, SourceError, check_address, check_job
 from wavescribe.radio import bandplan, confirmations
 from wavescribe.store import Store
-from wavescribe.web import api
 
 KEY = "sk-test-0123456789abcdefWXYZ"
 HOUR = 3600.0
@@ -70,7 +69,7 @@ class Fake:
         return self.plan if first == PLAN_SYSTEM else self.answer
 
 
-def serve(fake: Fake) -> tuple[ThreadingHTTPServer, str]:
+def serve(fake: Fake) -> tuple[LocalHTTPServer, str]:
     class Handler(BaseHTTPRequestHandler):
         def log_message(self, *a: Any) -> None:
             pass
@@ -153,7 +152,7 @@ def serve(fake: Fake) -> tuple[ThreadingHTTPServer, str]:
                 },
             )
 
-    server = ThreadingHTTPServer(("127.0.0.1", 0), Handler)
+    server = LocalHTTPServer(("127.0.0.1", 0), Handler)
     threading.Thread(target=server.serve_forever, daemon=True).start()
     return server, f"http://127.0.0.1:{server.server_address[1]}/v1"
 
@@ -656,8 +655,8 @@ def assistant_not_loaded(settings: dict, tmp_path: Path) -> tuple[Assistant, Not
 
 
 def asked(a: Assistant, tmp_path: Path) -> dict:
-    from tests.alerts.test_digest import STATIONS
-    from tests.pipeline.test_ask import stocked_store
+    from tests.support.ask import stocked_store
+    from tests.support.digest import STATIONS
 
     events: list[tuple[str, dict]] = []
     done = threading.Event()
@@ -727,8 +726,8 @@ def test_a_rule_check_no_model_could_take_is_counted_once(tmp_path, fallback) ->
 
 
 def test_a_keyword_check_a_summary_and_suggestions_say_it_as_one_not_loaded_does(tmp_path) -> None:
-    from tests.alerts.test_digest import NOW, STATIONS, talk
-    from tests.radio.test_unverified import rule as keyword_rule
+    from tests.support.alerts import rule as keyword_rule
+    from tests.support.digest import NOW, STATIONS, talk
     from wavescribe.digest.answer import NoModel
     from wavescribe.digest.calls import model_of
     from wavescribe.digest.digester import Digester
@@ -885,47 +884,42 @@ def test_a_digest_online_leaves_out_radio_that_may_not_go(fake: Fake, tmp_path: 
 # -- the control centre --------------------------------------------------------------------------
 
 
-def app_for(settings_path: Path, keys: KeyStore, built_in: bool = True) -> SimpleNamespace:
-    from wavescribe.settings import Settings
+class Node:
+    """A running Wavescribe, asked through /api/v1 with an admin token, as the person setting
+    where the jobs run would be."""
 
-    settings = Settings(settings_path)
-    app = SimpleNamespace(settings=settings)
-    app.assistant = Assistant(
-        FakePipeline(BuiltIn() if built_in else None),
-        lambda: settings.data,
-        lambda: [],
-        keys,
-        has_built_in=lambda: built_in,
-    )
+    def __init__(self, tmp_path: Path) -> None:
+        from tests.support.app import Running, make_app
 
-    def set_policy(cls, changes, *, online=False):
-        bandplan.check_policies({cls: changes}, "radio rules")
-        for act in confirmations.wanted(cls, changes):
-            confirmations.needs(cls, act)
-        settings.update(
-            lambda d: (
-                d.setdefault("radio", {})
-                .setdefault("policy", {})
-                .setdefault(cls, {})
-                .update(changes)
-            )
-        )
-        bandplan.apply_policies((settings.data.get("radio") or {}).get("policy"))
-        confirmations.clamp()
+        self.running = Running(make_app(tmp_path))
+        self.app = self.running.app
+        self.admin = self.app.create_token("t", ["admin"])["token"]
 
-    app.radio = SimpleNamespace(set_policy=set_policy)
-    return app
+    def close(self) -> None:
+        self.running.close()
 
 
-def call(app, method: str, path: str, body: Any = None) -> tuple[int, Any]:
-    return api.dispatch(app, method, f"/api/manage{path}", {}, body)
+@pytest.fixture
+def node(tmp_path: Path):
+    n = Node(tmp_path)
+    yield n
+    n.close()
+
+
+def call(node: Node, method: str, path: str, body: Any = None) -> tuple[int, Any]:
+    return v1(node.running, method, path, node.admin, body)
+
+
+def confirmed(node: Node, kind: str) -> None:
+    """The person confirms they may let ``kind`` leave this Mac, by its own call."""
+    assert call(node, "POST", f"/radio/confirmations/{kind}/send_out")[0] == 200
 
 
 def test_the_control_centre_sets_a_source_keeps_a_key_write_only_and_tests_it(
-    fake: Fake, tmp_path: Path, caplog
+    fake: Fake, node: Node, caplog
 ) -> None:
     caplog.set_level(logging.INFO)
-    app = app_for(tmp_path / "ui.toml", KeyStore(KeyFile(tmp_path / "keys")))
+    app = node
     status, out = call(app, "GET", "/jobs")
     assert status == 200 and out["jobs"]["assistant"]["where"] == "built_in"
     assert out["classes"]["broadcast"]["online"] is True and not out["classes"]["amateur"]["online"]
@@ -938,7 +932,7 @@ def test_the_control_centre_sets_a_source_keeps_a_key_write_only_and_tests_it(
     )
     assert status == 400 and out["code"] == "bad_source" and "https" in out["error"]
     status, out = call(app, "POST", "/jobs/assistant/key", {"key": KEY})
-    assert status == 400 and out["code"] == "no_source"  # built in: no host to keep it for
+    assert status == 409 and out["code"] == "no_source"  # built in: no host to keep it for
     fake.tags = [{"name": "small-model:latest", "model": "small-model:latest"}]  # runs it here
     status, out = call(
         app,
@@ -947,7 +941,7 @@ def test_the_control_centre_sets_a_source_keeps_a_key_write_only_and_tests_it(
         {"source": "program", "address": fake.base, "model": "small-model", "program": "ollama"},
     )
     assert status == 200 and out["where"] == "program" and out["program_name"] == "Ollama"
-    assert "key" not in (tmp_path / "ui.toml").read_text().lower()
+    assert "key" not in node.app.settings.path.read_text().lower()
     status, out = call(app, "POST", "/jobs/assistant/key", {"key": KEY})
     assert status == 200 and out == {"key": {"where": "file", "ends": "WXYZ"}}
     status, out = call(app, "GET", "/jobs")
@@ -961,15 +955,15 @@ def test_the_control_centre_sets_a_source_keeps_a_key_write_only_and_tests_it(
     assert KEY not in caplog.text and "job_source_set" in caplog.text
 
 
-def test_a_kind_of_radio_goes_online_only_by_its_own_switch(tmp_path: Path) -> None:
-    app = app_for(tmp_path / "ui.toml", KeyStore(KeyFile(tmp_path / "keys")))
-    confirm_send_out("amateur")
+def test_a_kind_of_radio_goes_online_only_by_its_own_switch(node: Node) -> None:
+    app = node
+    confirmed(app, "amateur")
     status, out = call(app, "POST", "/online/amateur", {"on": True})
     assert status == 200 and out["classes"]["amateur"]["online"]
     assert "responsibility" in out["warning"]
-    for cls, code in (("broadcast", "fixed"), ("pager", "unknown_class")):
+    for cls, (status_is, code) in (("broadcast", (409, "fixed")), ("pager", (404, "not_found"))):
         status, out = call(app, "POST", f"/online/{cls}", {"on": True})
-        assert status == 400 and out["code"] == code, cls
+        assert (status, out["code"]) == (status_is, code), cls
     status, out = call(app, "POST", "/online/amateur", {"on": False})
     assert status == 200 and not out["classes"]["amateur"]["online"] and "warning" not in out
 
@@ -1151,20 +1145,25 @@ def test_a_prompt_made_for_this_mac_or_without_a_gate_isnt_sent_after_a_switch(
 
 
 def test_turning_a_kind_of_radio_off_holds_prompts_made_while_it_was_on(
-    fake: Fake, tmp_path: Path
+    fake: Fake, tmp_path: Path, request: pytest.FixtureRequest
 ) -> None:
     ham = replace(station("ham"), privacy="amateur")
-    app = app_for(tmp_path / "ui.toml", KeyStore(KeyFile(tmp_path / "keys")))
+    node = Node(tmp_path)
+    request.addfinalizer(node.close)
+    app = node.app
     app.settings.update(lambda d: d.update(online_settings(fake.base)))
     app.assistant._stations = lambda: [ham, station("fm")]
-    confirm_send_out("amateur")
-    assert call(app, "POST", "/online/amateur", {"on": True})[0] == 200
+    # The built-in model a job falls back to: a stand-in that answers "built in".
+    app.assistant._pipeline = FakePipeline(BuiltIn())
+    app.assistant._has_built_in = lambda: True
+    confirmed(node, "amateur")
+    assert call(node, "POST", "/online/amateur", {"on": True})[0] == 200
     with_ham = app.assistant.gate()
     assert with_ham.exports.stations == {"ham", "fm"}
-    assert call(app, "POST", "/online/amateur", {"on": False})[0] == 200  # the switch: a change
+    assert call(node, "POST", "/online/amateur", {"on": False})[0] == 200  # the switch: a change
     assert run_job(app.assistant, "digest", gate=with_ham)[0] == "built in" and not posted(fake)
     # Turned off some other way (no change counted): what may go online now is narrower.
-    assert call(app, "POST", "/online/amateur", {"on": True})[0] == 200
+    assert call(node, "POST", "/online/amateur", {"on": True})[0] == 200
     with_ham = app.assistant.gate()
     app.radio.set_policy("amateur", {"online": False}, online=True)
     assert run_job(app.assistant, "digest", gate=with_ham)[0] == "built in" and not posted(fake)
@@ -1258,10 +1257,10 @@ def test_plain_http_only_on_your_network_never_with_a_key_and_never_through_a_pr
 
 
 def test_setting_plain_http_says_so_and_the_log_names_mine_and_plain_http(
-    tmp_path: Path, caplog
+    node: Node, caplog
 ) -> None:
     caplog.set_level(logging.INFO)
-    app = app_for(tmp_path / "ui.toml", KeyStore(KeyFile(tmp_path / "keys")))
+    app = node
     status, out = call(
         app,
         "POST",
@@ -1320,7 +1319,7 @@ def test_a_stream_is_read_in_bounded_pieces_and_an_answer_has_a_deadline_in_all(
             finally:
                 finished.set()
 
-    server = ThreadingHTTPServer(("127.0.0.1", 0), Endless)
+    server = LocalHTTPServer(("127.0.0.1", 0), Endless)
     threading.Thread(target=server.serve_forever, daemon=True).start()
     base = f"http://127.0.0.1:{server.server_address[1]}/v1"
     q = [{"role": "user", "content": "q"}]
@@ -1362,7 +1361,8 @@ def test_a_model_the_program_runs_elsewhere_counts_as_online(fake: Fake, tmp_pat
         program_settings(fake.base, program="ollama"), stations=(pmr, fm), tmp_path=tmp_path
     )
     # Until the program says the model runs here, it counts as online: the gate is online's.
-    assert a.status()["remote_why"] == "couldn't confirm this model runs on this Mac"
+    unconfirmed = f"couldn't confirm this model runs on this {platform.MACHINE}"
+    assert a.status()["remote_why"] == unconfirmed
     assert a.gate().exports.stations == {"fm"}
     assert run_job(a, "llm-rules", "pmr")[0] == "built in" and not posted(fake)
     text, llm = run_job(a)  # its list is asked first; the prompt goes under the online gate
@@ -1379,8 +1379,8 @@ def test_a_model_the_program_runs_elsewhere_counts_as_online(fake: Fake, tmp_pat
 
 
 def test_a_keyword_check_names_its_station_so_it_can_go_online() -> None:
-    from tests.radio.test_unverified import Verifier
-    from tests.radio.test_unverified import rule as verify_rule
+    from tests.support.alerts import Verifier
+    from tests.support.alerts import rule as verify_rule
 
     v = Verifier("yes")
     seen: list[tuple[str, str | None]] = []
@@ -1393,6 +1393,49 @@ def test_a_keyword_check_names_its_station_so_it_can_go_online() -> None:
     v.checker._submit = submit
     v.verify(verify_rule())
     assert seen == [("verify", "a")]
+
+
+def test_a_token_is_refused_when_no_wavescribe_answers_and_no_file_is_touched(
+    tmp_path: Path, monkeypatch, capsys
+) -> None:
+    """A token is for a running Wavescribe, which judges its scope: with none answering, the
+    command says so and changes nothing here, never falling back to this home's files, whether
+    the token was given or taken from the environment, which the sentence names."""
+    import argparse
+
+    from wavescribe.agent import TOKEN_ENV, home_cli
+    from wavescribe.invocation import typed
+    from wavescribe.outside.cli import add_parser
+
+    monkeypatch.chdir(tmp_path)
+    monkeypatch.delenv(TOKEN_ENV, raising=False)
+    monkeypatch.setattr(home_cli, "own_url", lambda: "http://127.0.0.1:9")  # nobody there
+    ui = tmp_path / "config" / "ui.toml"
+    ui.parent.mkdir()
+    ui.write_text("# the person's own\n", encoding="utf-8")
+    before = (ui.read_bytes(), ui.stat().st_mtime_ns)
+    parser = argparse.ArgumentParser()
+    add_parser(parser.add_subparsers())
+    built_in = ["set", "assistant", "--source", "built_in"]  # a change the files would take
+
+    def refused(*argv: str) -> str:
+        args = parser.parse_args(["jobs", *argv, *built_in])
+        assert args.func(args) == 1
+        err = capsys.readouterr().err
+        assert err.startswith("wavescribe: Nothing answers at http://127.0.0.1:9,"), err
+        assert "a token is only for a running server: nothing was changed" in err
+        assert f"Start it ({typed('serve')})" in err  # as this install runs it
+        assert (ui.read_bytes(), ui.stat().st_mtime_ns) == before  # untouched
+        return err
+
+    assert "run this without --token to read" in refused("--token", "t0")
+    monkeypatch.setenv(TOKEN_ENV, "t0")  # exported once, maybe long ago
+    assert f"without the token in {TOKEN_ENV} (unset it) to read" in refused()
+    # Without a token, the person's own files are this home's to change.
+    monkeypatch.delenv(TOKEN_ENV)
+    args = parser.parse_args(["jobs", "--json", *built_in])
+    assert args.func(args) == 0 and json.loads(capsys.readouterr().out)["running"] is False
+    assert ui.read_bytes() != before[0]
 
 
 def test_the_command_works_through_the_running_wavescribe_by_each_method(
@@ -1581,7 +1624,11 @@ def test_only_a_program_on_this_mac_is_asked_where_it_runs_a_model(monkeypatch) 
     assert Recording.asked == []  # not even its model list, before the terms allow sending
 
 
-def test_an_ollama_model_not_confirmed_local_counts_as_online(fake: Fake, tmp_path) -> None:
+def test_an_ollama_model_not_confirmed_local_counts_as_online(
+    fake: Fake, tmp_path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """What it says calls the machine what it is: here one that isn't a Mac."""
+    monkeypatch.setattr(platform, "MACHINE", "computer")
     pmr, fm = replace(station("pmr"), privacy="private"), station("fm")
     here = {
         "jobs": {
@@ -1605,9 +1652,10 @@ def test_an_ollama_model_not_confirmed_local_counts_as_online(fake: Fake, tmp_pa
         assert isinstance(error, Unavailable) and not any(
             x.startswith("chat") for x in Recording.asked
         ), said
+        assert str(error).endswith(": it was made for a model on this computer")
         st = a.status()
         assert st["leaves"] and st["where"] == "online" and st["place"] == "online"
-        assert st["remote_why"] == "couldn't confirm this model runs on this Mac"
+        assert st["remote_why"] == "couldn't confirm this model runs on this computer"
         assert a.gate().exports.stations == {"fm"}
     # Confirmed by its own list: a program on this Mac, which gets what the built-in model gets.
     fake.tags = [{"name": "small-model:latest", "model": "small-model:latest"}]
@@ -1646,10 +1694,12 @@ def test_the_metadata_address_and_a_number_with_a_dot_after_it_are_refused() -> 
 
 
 def test_a_token_without_admin_reads_where_in_words_never_the_address_or_the_key(
-    tmp_path: Path,
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
+    """The words call the machine what it is: here one that isn't a Mac."""
     from tests.support.app import Running, make_app
 
+    monkeypatch.setattr(platform, "MACHINE", "computer")
     node = Running(make_app(tmp_path))
     try:
         read, control, admin = (
@@ -1662,7 +1712,7 @@ def test_a_token_without_admin_reads_where_in_words_never_the_address_or_the_key
             status, out = v1(node, "GET", "/jobs", token)
             job = out["jobs"]["assistant"]
             assert status == 200 and job["place"] == "this_mac"
-            assert job["place_words"] == "in a model program on this Mac"
+            assert job["place_words"] == "in a model program on this computer"
             assert job["model"] == "small-model" and job["state"] == "ready"
             assert "address" not in job and "key" not in job
             assert "127.0.0.1" not in json.dumps(out) and "WXYZ" not in json.dumps(out)
@@ -1678,9 +1728,9 @@ def test_a_token_without_admin_reads_where_in_words_never_the_address_or_the_key
 
 
 def test_a_kind_goes_online_only_once_the_person_confirmed_it_may_leave_this_mac(
-    tmp_path: Path,
+    node: Node,
 ) -> None:
-    app = app_for(tmp_path / "ui.toml", KeyStore(KeyFile(tmp_path / "keys")))
+    app = node
     status, out = call(app, "POST", "/online/amateur", {"on": True})
     assert status == 409 and (out["code"], out["kind"], out["act"]) == (
         "unconfirmed",
@@ -1688,8 +1738,8 @@ def test_a_kind_goes_online_only_once_the_person_confirmed_it_may_leave_this_mac
         "send_out",
     )
     assert out["says"] == confirmations.says("amateur", "send_out")
-    assert out["confirm"] == "POST /api/manage/radio/confirmations/amateur/send_out"
-    assert "online" not in ((app.settings.data.get("radio") or {}).get("policy") or {}).get(
+    assert out["confirm"] == "POST /api/v1/radio/confirmations/amateur/send_out (an admin token)"
+    assert "online" not in ((app.app.settings.data.get("radio") or {}).get("policy") or {}).get(
         "amateur", {}
     )  # nothing changed
     view = call(app, "GET", "/jobs")[1]
@@ -1730,12 +1780,12 @@ def test_a_kind_goes_online_only_once_the_person_confirmed_it_may_leave_this_mac
     assert "decoder" not in rows["digital"]["warning"]  # the fact is said once, in the note
     assert not any("never" in str(rows[c]["warning"]) for c in rows)
     assert rows["broadcast"]["warning"] is None and not rows["broadcast"]["switchable"]
-    confirm_send_out("private")
+    confirmed(app, "private")
     status, out = call(app, "POST", "/online/private", {"on": True})
     assert status == 200 and out["classes"]["private"]["online"]
     assert out["warning"] == manage.online_warning("private")
     assert call(app, "POST", "/online/private", {"on": False})[0] == 200
-    confirm_send_out("amateur")
+    confirmed(app, "amateur")
     status, out = call(app, "POST", "/online/amateur", {"on": True})
     assert status == 200 and out["classes"]["amateur"]["online"]
     assert out["warning"].startswith("What Wavescribe hears on radio amateurs will be sent")
@@ -1765,18 +1815,13 @@ def test_a_send_out_taken_back_mid_queue_sends_nothing_of_that_kind(
     node = Running(make_app(tmp_path))
     try:
         app = node.app
+        admin = app.create_token("t", ["admin"])["token"]
         ham = replace(station("ham"), privacy="amateur")
         app.assistant._stations = lambda: [ham, station("fm")]
-        assert (
-            node.call(
-                "POST",
-                "/api/manage/jobs/assistant",
-                online_settings(fake.base)["jobs"]["assistant"],
-            )[0]
-            == 200
-        )
+        source = online_settings(fake.base)["jobs"]["assistant"]
+        assert v1(node, "POST", "/jobs/assistant", admin, source)[0] == 200
         assert node.call("POST", "/api/manage/radio/confirmations/amateur/send_out")[0] == 200
-        assert node.call("POST", "/api/manage/online/amateur", {"on": True})[0] == 200
+        assert v1(node, "POST", "/online/amateur", admin, {"on": True})[0] == 200
         with_ham = app.assistant.gate()
         assert with_ham.exports.stations == {"ham", "fm"}
         # A rule check of the amateur station and a digest made with its lines wait in the
@@ -1805,7 +1850,7 @@ def test_a_send_out_taken_back_mid_queue_sends_nothing_of_that_kind(
         assert "HAM" not in posted(fake)  # neither went out
         assert app.assistant.status()["held"] >= 1
         assert "ham" not in app.assistant.gate().exports.stations
-        classes = node.call("GET", "/api/manage/jobs")[1]["classes"]
+        classes = v1(node, "GET", "/jobs", admin)[1]["classes"]
         assert classes["amateur"]["waits"] and not classes["amateur"]["online"]
     finally:
         node.close()
@@ -1814,7 +1859,9 @@ def test_a_send_out_taken_back_mid_queue_sends_nothing_of_that_kind(
 # -- where an answer was made, kept with it ---------------------------------------------------
 
 
-def test_each_answer_keeps_where_it_was_made_never_the_address(tmp_path: Path, fake: Fake) -> None:
+def test_each_answer_keeps_where_it_was_made_never_the_address(
+    tmp_path: Path, fake: Fake, monkeypatch: pytest.MonkeyPatch
+) -> None:
     from wavescribe.digest.calls import model_of
     from wavescribe.digest.digester import Digester
     from wavescribe.digest.request import Request
@@ -1836,7 +1883,7 @@ def test_each_answer_keeps_where_it_was_made_never_the_address(tmp_path: Path, f
     )
     assert done.wait(10)
     assert (events["done"]["place"], events["done"]["leaves"]) == ("this_mac", False)
-    assert events["done"]["place_words"] == "in a model program on this Mac"
+    assert events["done"]["place_words"] == f"in a model program on this {platform.MACHINE}"
     # Another computer of yours: a summary keeps it, and says it in its foot.
     lan = {
         "jobs": {
@@ -1861,6 +1908,26 @@ def test_each_answer_keeps_where_it_was_made_never_the_address(tmp_path: Path, f
         True,
     )
     assert "lan-model on another computer of yours" in out["notice"]
+    # A program on this machine: its summary's foot calls the machine what it is.
+    monkeypatch.setattr(platform, "MACHINE", "computer")
+    here = recording_assistant(
+        {
+            "jobs": {
+                "assistant": {
+                    "source": "program",
+                    "address": "http://127.0.0.1:9/v1",
+                    "model": "here-model",
+                }
+            }
+        },
+        stations=(fm,),
+    )
+    made_here = Digester(store, lambda: [fm], gate=here.gate, **model_of(here)).run(
+        Request("digest", ("fm",), now - HOUR, now, "en"), timeout=30
+    )
+    out_here = made_here.payload()
+    assert out_here["place_words"] == "in a model program on this computer"
+    assert "here-model in a model program on this computer" in out_here["notice"]
     kept = store.add_digest(out, made_at=now)
     lan["jobs"]["assistant"] = {"source": "built_in"}  # where it runs now changes nothing kept
     again = store.digest(kept)
@@ -1887,7 +1954,7 @@ def test_each_answer_keeps_where_it_was_made_never_the_address(tmp_path: Path, f
 def test_an_alert_a_model_raised_or_checked_keeps_where_and_a_keyword_one_says_nothing(
     tmp_path: Path,
 ) -> None:
-    from tests.alerts.test_llm_rules import FakeLlm, checker
+    from tests.support.alerts import FakeLlm, checker
     from wavescribe.alerts import Alert
     from wavescribe.rules import Hit, LlmRule
 

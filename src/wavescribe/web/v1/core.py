@@ -516,15 +516,14 @@ def _confirm(call: Call) -> Any:
     name="delete_station",
     scope="control",
     tag="stations",
-    covers=("DELETE /stations/{id}",),
     summary="Delete a station; what it wrote stays, until How long it's kept removes it",
     response=obj(["ok"], ok=b()),
     example={"ok": True},
-    refusals=("not_found", "stopping"),
+    refusals=("not_found", "from_file", "stopping"),
 )
 def _delete(call: Call) -> Any:
-    """A station from stations.toml can't be deleted here: switch it off (``disabled: true``),
-    or edit that file."""
+    """A station from stations.toml can't be deleted here (409 ``from_file``): switch it off
+    (``disabled: true``), or edit that file."""
     _set_up(call)
     return api._delete_station(call.app, call.path, {}, None)
 

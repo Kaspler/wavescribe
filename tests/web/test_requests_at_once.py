@@ -12,8 +12,8 @@ from typing import Any
 
 import pytest
 
-from tests.radio.test_radio_keeper import A, B, radio_app, sky  # noqa: F401
 from tests.support.app import Running, make_app
+from tests.support.radio import A, B, radio_app, sky  # noqa: F401
 from tests.support.v1 import TOKEN_EVERY_S, call, token
 from tests.support.wait import wait_for
 from wavescribe import admin

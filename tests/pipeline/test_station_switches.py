@@ -9,7 +9,10 @@ from pathlib import Path
 import numpy as np
 import pytest
 
-from tests.pipeline.test_pipeline import (
+from tests.support.app import Running, make_app
+from tests.support.audio import EnergyVad, silence, tone
+from tests.support.fakes.pipeline import NowSource
+from tests.support.pipeline import (
     ENTRY,
     PLAN,
     FakeTranscriber,
@@ -17,9 +20,6 @@ from tests.pipeline.test_pipeline import (
     ListSource,
     station,
 )
-from tests.pipeline.test_segmenter import EnergyVad, silence, tone
-from tests.support.app import Running, make_app
-from tests.support.fakes.pipeline import NowSource
 from tests.support.wait import wait_for
 from wavescribe.app import ChangeError
 from wavescribe.config import ConfigError, parse_stations
@@ -276,8 +276,9 @@ def test_a_station_can_have_its_own_translator() -> None:
 
 def test_the_page_switches_a_running_station_to_listen_only(tmp_path: Path) -> None:
     audio = np.concatenate([silence(0.5), tone(2), silence(1)] * 30)
-    app = make_app(tmp_path, audio=audio, start=["a"])
-    app.pipeline._source_factory = lambda st: SlowNowSource(st.id, audio)  # keeps running
+    app = make_app(  # its source keeps running
+        tmp_path, source=lambda st: SlowNowSource(st.id, audio), start=["a"]
+    )
     node = Running(app)
     try:
         app = node.app
@@ -316,8 +317,7 @@ def test_a_station_started_listen_only_keeps_its_saved_mode(tmp_path: Path) -> N
             self.closed = True
 
     audio = np.concatenate([silence(0.5), tone(2), silence(1)] * 30)
-    app = make_app(tmp_path, audio=audio)
-    app.pipeline._source_factory = lambda st: StoppableSource(st.id, audio)
+    app = make_app(tmp_path, source=lambda st: StoppableSource(st.id, audio))
     node = Running(app)
 
     def view() -> dict:
@@ -358,21 +358,19 @@ def test_a_station_started_listen_only_keeps_its_saved_mode(tmp_path: Path) -> N
 
 
 def test_without_models_stations_play_and_get_text_once_downloaded(tmp_path: Path) -> None:
-    app = make_app(tmp_path)
     audio = np.concatenate([silence(0.5), tone(2), silence(1)] * 30)
-    app.pipeline._source_factory = lambda st: SlowNowSource(st.id, audio)  # keeps running
+
+    def new_install(root: Path) -> ModelRegistry:  # model m listed, nothing downloaded
+        jobs = {"vad": ["m"], "asr": ["m"], "translate": ["m"]}
+        return ModelRegistry([ENTRY], jobs, models_dir=root / "models")
+
+    app = make_app(
+        tmp_path, source=lambda st: SlowNowSource(st.id, audio), models=new_install
+    )  # its sources keep running
     models = tmp_path / "node" / "models" / "m"
-    for f in models.iterdir():
-        f.unlink()
-    models.rmdir()  # as on a new install: nothing downloaded
-    app.plan.vad, app.plan.asr, app.plan.mt = None, {}, None
-    app._reload()
-    for sid in ("a", "b"):
-        app.plan.asr.pop(sid, None)
-        app._replan(app.config.get(sid), None)
     try:
         # The stations want text but can't have it yet: they play meanwhile, and say why.
-        assert "a" not in app.unavailable and app._startable("a")
+        assert "a" not in app.unavailable
         view = next(v for v in app.stations_view() if v["id"] == "a")
         assert view["available"] and view["transcribe"] and view["listen_only"]
         assert "models fetch" in view["reason"]
@@ -387,7 +385,7 @@ def test_without_models_stations_play_and_get_text_once_downloaded(tmp_path: Pat
         with pytest.raises(ChangeError, match="speech detector"):
             app.update_station("b", {"transcribe": True})  # by hand: refused, says what to fetch
 
-        models.mkdir()
+        models.mkdir(parents=True)
         (models / "x").write_bytes(b"")
         app.models_changed("m")  # what a finished download from the page calls
         assert app.plan.vad is not None and app.plan.mt is not None
@@ -416,7 +414,7 @@ def test_a_translation_language_the_translator_lacks_is_named_and_the_station_ru
         b = next(v for v in app.stations_view() if v["id"] == "b")
         assert b["available"] and not b["listen_only"] and b["translate_to_missing"] == ["uk"]
         assert b["reason"].startswith("Not translated into Ukrainian: m can't translate into it")
-        assert app._startable("b") and "b" not in app.unavailable
+        assert "b" not in app.unavailable
 
         with caplog.at_level("WARNING", logger="wavescribe.app"):
             view = app.add_station(

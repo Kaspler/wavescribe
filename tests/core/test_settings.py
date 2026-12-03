@@ -73,21 +73,23 @@ def test_toml_writer_quotes_keys_that_arent_bare(key: str) -> None:
     }
 
 
-def test_a_file_that_wouldnt_load_is_never_written(tmp_path: Path, monkeypatch) -> None:
+@pytest.mark.parametrize(
+    "wrong",
+    [
+        lambda data: dumps(data) + "= nothing\n",  # doesn't load
+        lambda data: dumps(data).replace("kitchen", "kitchenette"),  # loads, as something else
+    ],
+)
+def test_a_file_that_wouldnt_load_is_never_written(tmp_path: Path, wrong) -> None:
     path = tmp_path / "ui.toml"
-    s = Settings(path)
-    s.update(lambda d: d.setdefault("node", {}).update(name="kitchen"))
+    Settings(path).update(lambda d: d.setdefault("node", {}).update(name="kitchen"))
     before = path.read_text()
-    # As if the writer got a character wrong: what it produces doesn't read back.
-    monkeypatch.setattr("wavescribe.settings._string", lambda text: f'"{text}"')
+    s = Settings(path, writer=wrong)  # as if the writer got something wrong
     with pytest.raises(ConfigError, match="not saved"):
         s.update(lambda d: d["node"].update(name="kitchen\x7fmac"))
-    with pytest.raises(ConfigError, match="not saved"):
-        s.update(lambda d: d["node"].update(name='the "big" one'))  # loads, as something else
     assert path.read_text() == before and s.get("node") == {"name": "kitchen"}
     assert sorted(p.name for p in tmp_path.iterdir()) == ["ui.toml"]  # no temporary file left
-    monkeypatch.undo()
-    s.update(lambda d: d["node"].update(name="kitchen\x7fmac"))
+    Settings(path).update(lambda d: d["node"].update(name="kitchen\x7fmac"))
     assert Settings(path).get("node") == {"name": "kitchen\x7fmac"}
 
 

@@ -15,19 +15,19 @@ from pathlib import Path
 
 import pytest
 
-from tests.pipeline.test_pipeline import ENTRY
 from tests.support.app import Running, make_app, registry
+from tests.support.pipeline import ENTRY
 from tests.support.v1 import call, token
 from wavescribe import downloads
 from wavescribe.registry import Licenses, ModelRegistry
 
 STOP = pytest.param("POST", "/models/m/stop", "not_downloading", id="a stop with nothing to stop")
+NO_ROOM = pytest.param("POST", "/models/huge/fetch", "no_room", id="a download with no room for it")
 PAGE = [
-    pytest.param("POST", "/models/huge/fetch", "no_room", id="a download with no room for it"),
     pytest.param("GET", "/models/mine/remove", "own_model", id="what removing ones own frees"),
     pytest.param("POST", "/models/mine/remove", "own_model", id="removing ones own"),
 ]
-REFUSED = [*PAGE, STOP]
+REFUSED = [NO_ROOM, *PAGE, STOP]  # the page asks for a download through the API itself
 
 
 def models(root: Path) -> ModelRegistry:
@@ -81,6 +81,6 @@ def test_the_api_refuses_it_with_its_code(node: Running, method: str, path: str,
 
 @pytest.mark.parametrize(("method", "path", "code"), PAGE)
 def test_the_page_is_told_the_same_code(node: Running, method: str, path: str, code: str):
-    status, out = node.call(method, f"/api/manage{path}")
-    assert (status, out.get("code")) == (400, code), out
+    status, out = node.call(method, f"/api/v1{path}")  # the page's own rights, no token
+    assert (status, out.get("code")) == (409, code), out
     assert out["error"]

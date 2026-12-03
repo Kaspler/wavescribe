@@ -11,13 +11,15 @@ import json
 
 import pytest
 
-from tests.radio.test_live import fake_rtl, node  # noqa: F401 (fixtures)
 from tests.support.app import Running
+from tests.support.live import fake_rtl, node  # noqa: F401 (fixtures)
 from tests.support.v1 import call, token
 from wavescribe.radio import bandplan, confirmations
 from wavescribe.refusal import Refusal
 from wavescribe.web.v1 import ROUTES
+from wavescribe.web.v1.radio import SCAN_BODY, SCAN_MAX
 from wavescribe.web.v1.schema import validate
+from wavescribe.web.v1.table import MAX_BODY
 
 PMR = 446.00625
 
@@ -50,7 +52,7 @@ def test_tuning_by_hand_waits_for_its_kind_and_tells_activity_only_to_who_may_kn
     listed = call(node, "GET", "/radio/hand", every)[1]["receivers"]
     assert [r["id"] for r in listed] == ["x"] and listed[0]["open"]
     gone = call(node, "GET", "/radio/hand/zz", control)[1]
-    assert gone["code"] == "not_found" and "GET /api/v1/receivers lists them" in gone["error"]
+    assert gone["code"] == "not_found" and "There is no receiver" in gone["error"]
 
     status, st, _ = call(node, "DELETE", "/radio/hand/x", control)
     assert status == 200 and st["open"] is False and not node.app.live.is_open("x")
@@ -80,6 +82,25 @@ def test_a_scan_by_hand_skips_a_channel_and_ends_on_the_one_it_is_on(
     assert status == 403 and data["code"] == "not_given", data
     st = call(node, "DELETE", "/radio/hand/x/scan", every)[1]
     assert st["scan"] is None and st["open"]
+    call(node, "DELETE", "/radio/hand/x", every)
+
+
+def test_a_scan_by_hand_takes_every_channel_of_the_widest_band_heard_by_ear(
+    node: Running,  # noqa: F811
+) -> None:
+    """The 70 cm band's 2,401 channels at 12.5 kHz, a body near 26 KB: the list and its body
+    are as large as a scan may be (``SCAN_MAX``, ``SCAN_BODY``), and one channel more is not."""
+    every, admin = token(node, "control", all_kept=True), token(node, "admin")
+    assert call(node, "POST", "/radio/confirmations/private/listen", admin)[0] == 200
+    assert call(node, "POST", "/radio/hand/x", every, body={"mhz": PMR})[0] == 200
+    freqs = [round(420 + k * 0.0125, 5) for k in range(SCAN_MAX)]
+    body = {"freqs_mhz": freqs, "mode": "nfm"}
+    assert MAX_BODY < len(json.dumps(body)) <= SCAN_BODY
+    status, st, _ = call(node, "POST", "/radio/hand/x/scan", every, body=body)
+    assert status == 200 and st["scan"]["freqs_mhz"], st  # those its window holds
+    body["freqs_mhz"] = [*freqs, 450.0125]
+    status, data, _ = call(node, "POST", "/radio/hand/x/scan", every, body=body)
+    assert (status, data["code"]) == (400, "bad_request"), data
     call(node, "DELETE", "/radio/hand/x", every)
 
 

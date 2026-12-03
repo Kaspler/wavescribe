@@ -26,18 +26,17 @@ from typing import Any
 
 import pytest
 
-from tests.radio.test_radio_look import power_on_path
-from tests.setup.test_ready import ready_file, start_serve
+from tests.support.agent import Mcp
 from tests.support.app import Running, make_app
+from tests.support.commands import held
 from tests.support.fakes import FAKES_DIR
+from tests.support.look import power_on_path
+from tests.support.serve import ready_file, start_serve
 from tests.support.wait import wait_for
-from tests.tooling.test_running_commands import held
-from tests.web.test_agent import Mcp
 from wavescribe import control, setup, terms
 from wavescribe.agent.mcp import SCOPE, TERMS
 from wavescribe.cli import main
 from wavescribe.radio import service
-from wavescribe.radio.catalog import Catalog
 from wavescribe.sources import sdr
 from wavescribe.web.v1 import ROUTES
 
@@ -102,7 +101,6 @@ def home(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Iterator[Home]:
     app = make_app(tmp_path, stations={})
     app.settings.update(lambda d: (d.get("setup") or {}).pop("terms", None))
     r = Running(app)
-    r.app._radio = service.RadioService(r.app, Catalog(tmp_path / "radio"))
     h = tmp_path / "h"
     r.server.control_key = control.load_key(h / "data", create=True)
     try:
@@ -369,8 +367,9 @@ def test_a_first_run_with_no_screen_from_the_terms_to_following_the_radio_plan(
     acts = {
         m.group(1) for rec in caplog.records if (m := re.search(r"\bact=(\w+)", rec.getMessage()))
     }
-    # The country, the terms when the agent's admin token accepted them, the one confirmation.
-    assert acts == ({"region", "confirm"} if d.via == "cli" else {"region", "terms", "confirm"})
+    # The country, the terms (the agent's admin token, or the person's own command, both through
+    # the API), the one confirmation.
+    assert acts == {"region", "terms", "confirm"}
 
 
 def test_an_agent_refused_for_its_token_is_told_what_it_needs_and_who_makes_one(

@@ -8,7 +8,7 @@ import time
 
 import numpy as np
 
-from tests.radio.test_radio_watch_detect import BELOW, FS, PMR, Burst, air
+from tests.support.watch import BELOW, FS, PMR, Burst, air
 from wavescribe.dsp.activity import GUARD_HZ, MEASURED, ActivityDetector
 
 WIDTH = 12_500.0

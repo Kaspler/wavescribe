@@ -33,25 +33,9 @@ PAGE = (
 MANAGE = (
     "/status",
     "/stations",
-    "/home-language",
-    "/setup",
-    "/setup/terms",
-    "/setup/where",
-    "/setup/languages",
-    "/setup/kinds",
-    "/setup/receivers",
-    "/setup/ready",
-    "/setup/downloads",
-    "/models",
-    "/models/plan",
-    "/rules",
-    "/outputs",
-    "/deliveries",
-    "/receivers",
     "/radio",
     "/radio/confirmations",
     "/radio/plan",
-    "/jobs",
 )
 # What the page reads from /api/v1 (as the page on this machine, with no token).
 V1 = (
@@ -66,6 +50,21 @@ V1 = (
     "/rules",
     "/health",
     "/guides/videos",
+    "/radio/heard",
+    "/models/plan",
+    "/setup/downloads",
+    "/deliveries",
+    "/receivers",
+    "/terms",
+    "/models",
+    "/jobs",
+    "/home-language",
+    "/setup",
+    "/setup/where",
+    "/setup/languages",
+    "/setup/kinds",
+    "/setup/receivers",
+    "/setup/ready",
 )
 
 
@@ -95,7 +94,7 @@ def test_a_fresh_install_reaches_nothing_outside_this_mac(
         for path in V1:
             status, _ = r.call("GET", f"/api/v1{path}")
             assert status < 500, path
-        jobs = r.call("GET", "/api/manage/jobs")[1]
+        jobs = r.call("GET", "/api/v1/jobs")[1]
         assistant = jobs["jobs"]["assistant"]
         assert assistant["where"] == "built_in"  # where it runs until the person chooses
         assert {c for c, row in jobs["classes"].items() if row["online"]} == {"broadcast"}

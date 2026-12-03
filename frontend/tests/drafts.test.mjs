@@ -7,13 +7,13 @@ import {
   boxLanguage,
   boxPlaceholder,
   changedFields,
-  STATION_NAME_MAX,
   stationName,
   lines,
   needsWords,
   ruleBody,
   savedTerms,
 } from "../src/manage/drafts.ts";
+import { STATION_NAME_MAX } from "../src/lib/limits.ts";
 
 // A rule as GET /api/manage/rules lists it: alerts.toml's fields plus what the page is told.
 const fromFile = {

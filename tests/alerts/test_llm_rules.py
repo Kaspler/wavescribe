@@ -4,10 +4,18 @@ from pathlib import Path
 
 import pytest
 
-from tests.alerts.test_alerts import CONFIG, FakeActions, latest, settle, watched
-from tests.alerts.test_rules import RULES, pack
-from tests.pipeline.test_store import result
-from wavescribe.alerts import Alerter, merge_page, parse_alerts
+from tests.support.alerts import (
+    RULES,
+    FakeLlm,
+    asked,
+    checker,
+    latest,
+    make_alerter,
+    pack,
+    settle,
+    watched,
+)
+from tests.support.pipeline import result
 from wavescribe.rules import LlmRule, RuleSet, parse_rule
 from wavescribe.rules.llm import (
     MAX_QUOTED,
@@ -53,43 +61,6 @@ def test_rule_validation() -> None:
     ):
         with pytest.raises(ValueError):
             parse_rule(bad)
-
-
-class FakeLlm:
-    model_id = "fake-llm"
-
-    def __init__(self, reply: str) -> None:
-        self.reply = reply
-        self.prompts: list = []
-
-    def complete(self, messages, *, max_tokens=512, on_text=None) -> str:
-        self.prompts.append(messages)
-        return self.reply
-
-
-asked: list[dict] = []  # how the last checker's jobs were queued, beside ``jobs``
-
-
-def checker(llm: FakeLlm, rules: list[LlmRule], seen: list, clock=None):
-    jobs: list = []
-    asked.clear()
-
-    def submit(run, name, priority, station=None, **how):
-        jobs.append((name, priority, station))
-        asked.append(how)
-        run(llm)
-        return True
-
-    c = LlmRuleChecker(
-        lambda: rules,
-        submit,
-        lambda r, hits: seen.append((r, hits)),
-        interval_s=30,
-        max_chars=200,
-        clock=clock or (lambda: 0.0),
-        timer=False,
-    )
-    return c, jobs
 
 
 def test_llm_rules_read_a_stations_text_in_batches(tmp_path: Path) -> None:
@@ -158,15 +129,6 @@ def test_replies_are_parsed_leniently() -> None:
         {"real": True, "reason": "x"}
     ]
     assert parse_matches('Matches: [{"rule": "a", "line": 2}] done') == [{"rule": "a", "line": 2}]
-
-
-def make_alerter(tmp_path: Path, page_rules: list, store=None):
-    raw, rules, disabled = merge_page(CONFIG, {"rule": page_rules})
-    config = parse_alerts(raw, None, pack(tmp_path), rules, disabled)
-    actions, delivered = FakeActions(), []
-    alerter = Alerter(config, store=store, actions=actions, station_names={"a": "Rádio A"})
-    alerter.on_delivered = lambda a, sev, text, tr: delivered.append((a["rule"], sev, a["reason"]))
-    return alerter, actions, delivered
 
 
 def test_verified_keyword_rules_wait_for_the_llm_before_announcing(tmp_path: Path) -> None:

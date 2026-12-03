@@ -11,9 +11,9 @@ from typing import Any
 
 import pytest
 
-from tests.radio.test_radio_keeper import radio_app, stations
 from tests.support.app import BASE
 from tests.support.fakes.pipeline import LINGER_CAP_S, LingeringSource
+from tests.support.radio import radio_app, stations
 from tests.support.v1 import call, token
 from tests.support.wait import wait_for
 from wavescribe.config import Station

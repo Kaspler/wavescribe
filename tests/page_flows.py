@@ -33,7 +33,7 @@ ROOT = TESTS.parent
 sys.path.insert(0, str(ROOT))
 
 from tests import helpers, page_fixture, story_fixture  # noqa: E402 - a script: the repository goes on the path first
-from tests.tooling import test_story_fixture  # noqa: E402
+from tests.support.story import STORY  # noqa: E402
 
 FLOWS = ROOT / "frontend" / "flows"
 # The ports a serve or the Mac app on this machine takes by default: never the flows'.
@@ -81,7 +81,7 @@ def expectations(story: dict[str, Any]) -> dict[str, Any]:
 
 
 def story_flow(port: int, out: Path) -> dict[str, Any]:
-    story = test_story_fixture.STORY
+    story = STORY
     path = out / "story.json"
     path.write_text(json.dumps(story, ensure_ascii=False), encoding="utf-8")
     home = out / "story-home"

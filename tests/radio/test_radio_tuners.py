@@ -12,12 +12,13 @@ from pathlib import Path
 import pytest
 
 from tests.support.app import Running, make_app
+from tests.support.live import fake_rtl as fake_rtl  # a fixture
+from tests.support.live import tuner_read
 from tests.support.wait import wait_for
 from wavescribe.config import SdrDevice
 from wavescribe.dsp import check_tunable
 from wavescribe.radio import service
 from wavescribe.radio.bandplan import TUNERS
-from wavescribe.radio.catalog import Catalog
 from wavescribe.sources import sdr
 
 DEVICES = (
@@ -36,7 +37,6 @@ def node(tmp_path: Path, monkeypatch: pytest.MonkeyPatch):
         "station": [{"id": "s", "name": "S", "stream": "http://example.test/s"}],
     }
     r = Running(make_app(tmp_path, stations=raw))
-    r.app._radio = service.RadioService(r.app, Catalog(tmp_path / "radio"))
     yield r
     r.close()
 
@@ -58,7 +58,9 @@ def test_the_tuner_is_read_from_librtlsdrs_found_line(line: str, said: tuple) ->
     assert sdr.tuner_said(line) == said
 
 
-def fake_rtl(tmp_path: Path, monkeypatch: pytest.MonkeyPatch, tuners: str) -> sdr.RtlSdrDevice:
+def stand_in_dongle(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, tuners: str
+) -> sdr.RtlSdrDevice:
     exe = tmp_path / "rtl_sdr"
     fake = Path(__file__).parents[1] / "fake_rtl_sdr.py"
     exe.write_text(f'#!/bin/sh\nexec "{sys.executable}" "{fake}" "$@"\n')
@@ -90,7 +92,7 @@ def opened(dev: sdr.RtlSdrDevice, times: int = 1) -> None:
 def test_the_first_open_says_which_tuner_a_dongle_has_and_it_is_kept(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    dev = fake_rtl(tmp_path, monkeypatch, "TEST0003=Elonics E4000")
+    dev = stand_in_dongle(tmp_path, monkeypatch, "TEST0003=Elonics E4000")
     assert sdr.tuner_found("TEST0003") == (False, None)  # not opened yet: not checked
     opened(dev)
     assert sdr.tuner_found("TEST0003") == (True, "E4000")
@@ -104,9 +106,13 @@ def test_the_first_open_says_which_tuner_a_dongle_has_and_it_is_kept(
 def test_an_unknown_tuner_line_reads_as_not_checked(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    opened(fake_rtl(tmp_path, monkeypatch, "TEST0003=FCI 2580"))
+    dev = stand_in_dongle(tmp_path, monkeypatch, "TEST0003=FCI 2580")
+    opened(dev)
     assert sdr.tuner_found("TEST0003") == (False, None) and sdr.tuner_for("TEST0003") is None
-    assert "TEST0003" in sdr._tuners  # read, and not asked again
+    # Read, and not asked again: a later run naming a tuner that is listed changes nothing.
+    monkeypatch.setenv("FAKE_RTL_TUNERS", "TEST0003=Elonics E4000")
+    opened(dev, 2)
+    assert sdr.tuner_found("TEST0003") == (False, None)
 
 
 # -- the E4000's gap ------------------------------------------------------------------------------
@@ -131,16 +137,17 @@ def test_the_e4000s_gap_refuses_with_the_tuners_words() -> None:
 
 
 def test_a_receiver_with_an_e4000_refuses_its_gap_everywhere_it_is_tuned(
-    node: Running, monkeypatch: pytest.MonkeyPatch
+    fake_rtl: Path, node: Running, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    monkeypatch.setitem(sdr._tuners, "TEST0003", "E4000")
+    monkeypatch.setenv("FAKE_RTL_TUNERS", "TEST0003=Elonics E4000")
+    tuner_read(node, "c", 120.3)
     words = "doesn't tune 1100 to 1250 MHz: it tunes 52 to 1100 and 1250 to 2200 MHz"
     body = {"device": "c", "mhz": 1175, "language": "en"}
     status, err = node.call("POST", "/api/v1/radio/tune", body)
     assert status == 409 and err["code"] == "out_of_band"
     assert err["error"] == f"The receiver's E4000 tuner {words}."
-    status, err = node.call("POST", "/api/manage/live/c", {"mhz": 1175, "acknowledge": True})
-    assert status == 400 and words in err["error"]
+    status, err = node.call("POST", "/api/v1/radio/hand/c", {"mhz": 1175})
+    assert status == 409 and words in err["error"]
     status, err = node.call(
         "POST", "/api/manage/radio/scan", {"device": "c", "start_mhz": 1150, "stop_mhz": 1160}
     )

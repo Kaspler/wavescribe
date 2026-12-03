@@ -39,7 +39,7 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Any, NoReturn
 
-from wavescribe import partfiles
+from wavescribe import partfiles, platform
 from wavescribe.registry import (
     RETRY,
     TEMP_SUFFIX,
@@ -382,6 +382,10 @@ def _then(todo: str | None, retry: str) -> str:
     return f"{todo}, then {retry}." if todo else f"{retry[0].upper()}{retry[1:]}."
 
 
+def _unreached(host: str) -> str:
+    return f"this {platform.MACHINE} couldn't reach {host}, as when it is offline"
+
+
 def explain(entry: ModelEntry, exc: BaseException, *, folder: Path | None = None) -> str:
     """Why a download failed and what to do, in plain sentences a newcomer reads: the model by
     its name, one plain cause (this Mac couldn't reach the site, the download was cut off, the
@@ -406,7 +410,7 @@ def explain(entry: ModelEntry, exc: BaseException, *, folder: Path | None = None
         cert = next((e for e in chain if "CERTIFICATE_VERIFY_FAILED" in str(e)), None)
     if cert is not None:
         return said(
-            f"this Mac doesn't trust {host}'s certificate",
+            f"this {platform.MACHINE} doesn't trust {host}'s certificate",
             "Check the date and time; if a proxy or a security program inspects HTTPS, add its "
             "certificate to the system keychain",
         )
@@ -422,12 +426,12 @@ def explain(entry: ModelEntry, exc: BaseException, *, folder: Path | None = None
             return said(f"{host} is busy or having trouble", "Wait a few minutes")
         if status in (401, 403):
             return (
-                f"{head}{host} wants you to log in for it. Nothing on this Mac is broken; "
-                f"{what}. Log in there (`hf auth login`), then {retry}."
+                f"{head}{host} wants you to log in for it. Nothing on this {platform.MACHINE} is "
+                f"broken; {what}. Log in there (`hf auth login`), then {retry}."
             )
         return (
-            f"{head}{host} doesn't offer it now. Nothing on this Mac is broken; {what}. Trying "
-            f"again gets the same answer until {host} offers {named(entry)} again."
+            f"{head}{host} doesn't offer it now. Nothing on this {platform.MACHINE} is broken; "
+            f"{what}. Trying again gets the same answer until {host} offers {named(entry)} again."
         )
 
     if isinstance(exc, ModelError):  # ours, and plain sentences already
@@ -440,14 +444,12 @@ def explain(entry: ModelEntry, exc: BaseException, *, folder: Path | None = None
                     "downloads are switched off here (HF_HUB_OFFLINE is set)",
                     "Run it without HF_HUB_OFFLINE",
                 )
-            return said(
-                f"this Mac couldn't reach {host}, as when it is offline", "Check the internet"
-            )
+            return said(_unreached(host), "Check the internet")
     for e in chain:
         if _names(e) & _BROKE_OFF or isinstance(e, http.client.HTTPException):
             return said(f"the download from {host} was cut off", None)
     if "LocalEntryNotFoundError" in _names(exc):  # the library's word for "couldn't reach it"
-        return said(f"this Mac couldn't reach {host}, as when it is offline", "Check the internet")
+        return said(_unreached(host), "Check the internet")
     return said(UNEXPECTED, None)
 
 

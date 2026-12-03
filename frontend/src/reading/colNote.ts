@@ -5,6 +5,23 @@
 // last line was said. Plain functions, so they can be tested without a page; the words are in
 // strings.ts.
 
+import { kindLabel, kindName, type KindNames, type KindRules, kindsFor } from "../lib/kinds";
+import { T } from "./strings";
+
+/** Caught's empty line: which kinds' catches come here, and which a confirmation opens, from the
+ * server's kind_rules; the fixed line only for a server without them. */
+export function caughtNone(
+  rules: KindRules | null | undefined,
+  names: KindNames | null | undefined,
+): string {
+  const k = kindsFor(rules, "caught");
+  if (!k) return T.caughtNone;
+  return T.caughtNoneFor(
+    k.now.map((c) => kindName(names, c)),
+    k.after.map((a) => ({ label: kindLabel(names, a.kind), act: a.act })),
+  );
+}
+
 /** The fields of a running station's status this reads. */
 export interface LiveLike {
   connected?: boolean;

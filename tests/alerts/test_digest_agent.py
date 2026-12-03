@@ -9,8 +9,7 @@ from pathlib import Path
 
 import pytest
 
-from tests.alerts.test_digest import NOW, FakeLlm, kept, stocked
-from tests.web.test_agent import (
+from tests.support.agent import (
     ALERT_KEYS,
     DIGEST_COUNT_KEYS,
     DIGEST_KEYS,
@@ -19,7 +18,8 @@ from tests.web.test_agent import (
     UTTERANCE_KEYS,
     url_of,
 )
-from tests.web.test_digest_web import Serving
+from tests.support.digest import NOW, FakeLlm, Serving, kept, stocked
+from tests.support.http_server import LocalHTTPServer
 from wavescribe import __version__
 from wavescribe.alerts import Alert
 from wavescribe.cli import main
@@ -171,7 +171,7 @@ def test_the_command_explains_a_server_that_isnt_wavescribe(capsys) -> None:
         def log_message(self, *args) -> None:
             pass
 
-    server = http.server.ThreadingHTTPServer(("127.0.0.1", 0), Other)
+    server = LocalHTTPServer(("127.0.0.1", 0), Other)
     threading.Thread(target=server.serve_forever, daemon=True).start()
     url = f"http://127.0.0.1:{server.server_address[1]}"
     try:

@@ -7,23 +7,24 @@ suggested words) says so at once, in plain words, never after its time ran out a
 from __future__ import annotations
 
 import dataclasses
+import io
 import json
 import time
+import zipfile
 from pathlib import Path
 
+import numpy as np
 import pytest
 
-from tests.alerts.test_digest import NOW, STATIONS, talk
-from tests.pipeline.test_ask import llm_node, post_question, stocked_store
-from tests.pipeline.test_pipeline import ENTRY, PLAN, fake_pipeline
-from tests.pipeline.test_store import result
-from tests.pipeline.test_translation_pause import held, started
-from tests.radio.test_unverified import rule as keyword_rule
+from tests.support.alerts import rule as keyword_rule
+from tests.support.app import node as node  # a fixture
+from tests.support.ask import llm_node, post_question, stocked_store
+from tests.support.digest import LOCAL, NOW, STATIONS, talk
+from tests.support.pipeline import ENTRY, PLAN, fake_pipeline, result
+from tests.support.translation import held, started
 from tests.support.v1 import Unlimited, call, token
 from tests.support.wait import wait_for
-from tests.web.test_api_v1 import node as node  # a fixture
-from tests.web.test_digest_web import LOCAL
-from wavescribe import modelload
+from wavescribe import modelload, platform
 from wavescribe.ask import Asker
 from wavescribe.digest.answer import NoModel
 from wavescribe.digest.calls import model_of
@@ -48,7 +49,7 @@ def broken():
 
     a = PLAN.asr["a"]
     plan = dataclasses.replace(PLAN, asr={"a": a}, mt=(LLM, Path()))
-    from tests.pipeline.test_pipeline import station
+    from tests.support.pipeline import station
 
     pipeline = started(
         fake_pipeline([station("a")], plan, lambda r: None, held, translator_factory=load),
@@ -185,6 +186,33 @@ def test_why_a_model_couldnt_be_loaded_is_said_plainly(tmp_path: Path, error, go
     assert modelload.cause(error, path) == why
     said = modelload.sentence("Test LLM", why)
     assert "Test LLM" in said and not (str(error) and str(error) in said)
+
+
+@pytest.mark.parametrize("machine", ["Mac", "computer"])
+def test_weights_cut_short_in_an_npz_are_files_not_whole_and_downloaded_again(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, machine: str
+) -> None:
+    """Whisper's weights come as an npz, a zip: one cut short can't be opened as a zip. That
+    sentence, and the one for a model whose folder is gone, name the machine as the person
+    calls it (platform.MACHINE)."""
+    monkeypatch.setattr(platform, "MACHINE", machine)
+    whole = io.BytesIO()
+    np.savez(whole, w=np.zeros(4096, dtype=np.float32))
+    weights = tmp_path / "weights.npz"
+    weights.write_bytes(whole.getvalue()[: len(whole.getvalue()) // 2])
+    with pytest.raises(zipfile.BadZipFile) as cut:
+        np.load(weights)
+    assert modelload.cause(cut.value, tmp_path) == modelload.FILES
+    said = modelload.sentence("Test ASR", modelload.FILES)
+    assert said == (
+        f"Test ASR isn't whole on this {machine}: download it again under Settings → Languages"
+    )
+    assert "remove" not in said.lower()  # a download fetches again what isn't whole
+    gone = FileNotFoundError("model.safetensors")
+    assert modelload.cause(gone, tmp_path / "gone") == modelload.GONE
+    assert modelload.sentence("Test ASR", modelload.GONE) == (
+        f"Test ASR is no longer on this {machine}: download it again under Settings → Languages"
+    )
 
 
 def test_a_cause_wrapped_in_another_error_is_still_found() -> None:

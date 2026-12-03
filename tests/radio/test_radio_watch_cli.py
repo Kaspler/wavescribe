@@ -193,7 +193,7 @@ def test_minutes_are_checked_before_anything_else(
 def test_zero_minutes_is_until_ctrl_c_as_the_help_says(
     watch, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
 ) -> None:
-    from tests.radio.test_radio_watch_log import heard
+    from tests.support.catches import heard
 
     argv, _ = watch
     asked: list[float | None] = []

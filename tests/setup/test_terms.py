@@ -14,10 +14,10 @@ from pathlib import Path
 
 import pytest
 
-from tests.pipeline.test_pause import EndlessSource
-from tests.support.app import Running, make_app
+from tests.support.app import BASE, Running, make_app
+from tests.support.pause import EndlessSource
 from tests.support.wait import wait_for
-from wavescribe import cli, guides, outputs, terms
+from wavescribe import cli, guides, home, outputs, terms
 from wavescribe.agent import terms_cli
 from wavescribe.cli import build_parser, main
 from wavescribe.radio import scan
@@ -47,10 +47,9 @@ def sha(text: str) -> str:
     return hashlib.sha256(text.encode()).hexdigest()
 
 
-def endless(app):
-    """Stations that go on until stopped (the default source ends with its audio)."""
-    app.pipeline._source_factory = lambda st: EndlessSource(st.id)
-    return app
+def endless(st):
+    """A station's source that goes on until stopped (the default ends with its audio)."""
+    return EndlessSource(st.id)
 
 
 def running(app) -> set[str]:
@@ -84,7 +83,7 @@ def test_only_the_text_shown_is_accepted_and_a_changed_one_asks_again(
     monkeypatch.setattr(terms, "WHAT_CHANGED", {})  # the test's own versions, none said yet
     r = Running(make_app(tmp_path, stations={}))
     try:
-        status, v = r.call("GET", "/api/manage/setup/terms")
+        status, v = r.call("GET", "/api/v1/terms")
         assert status == 200 and v["version"] == "1" and v["sha256"] == sha(TEXT)
         assert (v["accepted"], v["changed"], v["accepted_previous"]) == (False, False, None)
         assert v["what_changed"] is None
@@ -93,31 +92,34 @@ def test_only_the_text_shown_is_accepted_and_a_changed_one_asks_again(
         for body, code in (
             ({"version": "1", "sha256": "0" * 64}, "terms_changed"),
             ({"version": "2", "sha256": sha(TEXT)}, "terms_changed"),
-            ({"version": "1"}, "bad_body"),
+            ({"version": "1"}, "bad_request"),
         ):
-            status, out = r.call("POST", "/api/manage/setup/terms/accept", body)
+            status, out = r.call("POST", "/api/v1/terms/accept", body)
             assert out["code"] == code and status in (400, 409), out
-        status, out = r.call(
-            "POST", "/api/manage/setup/terms/accept", {"version": "1", "sha256": "0" * 64}
-        )
+        status, out = r.call("POST", "/api/v1/terms/accept", {"version": "1", "sha256": "0" * 64})
         assert (status, out["version"], out["sha256"]) == (409, "1", sha(TEXT))
         assert r.app.settings.get("setup") is None  # nothing recorded
 
+        # How it was accepted is said only by the command on this machine, with its key.
+        shown = {"version": "1", "sha256": sha(TEXT)}
+        status, out = r.call("POST", "/api/v1/terms/accept", {**shown, "via": "cli"})
+        assert (status, out["code"]) == (403, "scope") and "terms accept" in out["error"]
+        assert r.app.settings.get("setup") is None
         # As the page accepts: through the API with no token, kept as the page's own.
         status, v = r.call("POST", "/api/v1/terms/accept", {"version": "1", "sha256": sha(TEXT)})
         assert status == 200 and v["accepted"] and v["accepted_at"] > 0 and v["via"] == "page"
         kept = r.app.settings.get("setup")["terms"]
         assert (kept["sha256"], kept["via"]) == (sha(TEXT), "page") and "token" not in kept
-        assert r.call("GET", "/api/manage/setup")[1]["steps"][0]["state"] == "done"
+        assert r.call("GET", "/api/v1/setup")[1]["steps"][0]["state"] == "done"
 
         changed = TEXT.replace("Version 1 ·", "Version 2 ·") + "More.\n"
         docs.write_text(changed)
-        v = r.call("GET", "/api/manage/setup/terms")[1]
+        v = r.call("GET", "/api/v1/terms")[1]
         assert (v["accepted"], v["changed"], v["version"]) == (False, True, "2")
         assert v["heading"] == "The terms of use have changed" and v["what_changed"] == []
         terms.WHAT_CHANGED["2"] = ("Outputs now ask first.",)
         try:
-            v = r.call("GET", "/api/manage/setup/terms")[1]
+            v = r.call("GET", "/api/v1/terms")[1]
         finally:
             del terms.WHAT_CHANGED["2"]
         assert v["what_changed"] == ["Outputs now ask first."]
@@ -127,10 +129,9 @@ def test_only_the_text_shown_is_accepted_and_a_changed_one_asks_again(
 
 
 def test_with_the_gate_off_nothing_waits(docs: Path, tmp_path: Path) -> None:
-    r = Running(endless(make_app(tmp_path, start=["a"])))
+    r = Running(make_app(tmp_path, start=["a"], source=endless))
     try:
         assert all(terms.terms_needed(a) is None for a in terms.GATED)
-        assert r.app._terms_held == []
         wait_for(lambda: running(r.app) == {"a"})
         r.app.start_station("b")
         wait_for(lambda: running(r.app) == {"a", "b"})
@@ -141,10 +142,10 @@ def test_with_the_gate_off_nothing_waits(docs: Path, tmp_path: Path) -> None:
 def test_until_accepted_nothing_receives_downloads_processes_or_sends(
     docs: Path, gate, tmp_path: Path, monkeypatch
 ) -> None:
-    r = Running(endless(make_app(tmp_path, start=["a"])))
+    r = Running(make_app(tmp_path, start=["a"], source=endless))
     try:
         app = r.app
-        assert app._terms_held == ["a"] and running(app) == set()  # serve itself started
+        assert running(app) == set()  # serve itself started; "a" waits for the terms
         refused = (
             ("POST", "/api/manage/stations/b/start", {}),  # writes
             ("POST", "/api/manage/stations/b/start", {"listen_only": True}),  # plays
@@ -154,14 +155,14 @@ def test_until_accepted_nothing_receives_downloads_processes_or_sends(
             ("POST", "/api/manage/radio/scan", {}),  # receivers
             ("POST", "/api/manage/receivers/rx/move", {"center_mhz": 100}),
             ("POST", "/api/v1/receivers/rx/monitor", {"on": True}),
-            ("POST", "/api/manage/radio/receivers/rx/check", {}),
+            ("POST", "/api/v1/radio/receivers/rx/check", {}),
             ("POST", "/api/manage/radio/look", {}),
-            ("POST", "/api/manage/live/rx/scan", {}),
-            ("POST", "/api/manage/models/m/fetch", {}),  # downloads
-            ("POST", "/api/manage/setup/downloads", {}),
+            ("POST", "/api/v1/radio/hand/rx/scan", {"freqs_mhz": [446.1]}),
+            ("POST", "/api/v1/models/m/fetch", {}),  # downloads
+            ("POST", "/api/v1/setup/downloads", {}),
             ("POST", "/api/v1/ask", {"question": "What was said?"}),  # processing
             ("POST", "/api/v1/digest", {}),
-            ("POST", "/api/manage/stations/a/translate-later", {}),
+            ("POST", "/api/v1/stations/a/translate-later", {}),
             ("POST", "/api/v1/outputs/hook/test", None),  # sending, as the page asks it
         )
         for method, path, body in refused:
@@ -182,8 +183,8 @@ def test_until_accepted_nothing_receives_downloads_processes_or_sends(
             "/api/state",
             "/api/guides",
             "/api/guides/terms",
-            "/api/manage/setup",
-            "/api/manage/setup/terms",
+            "/api/v1/setup",
+            "/api/v1/terms",
             "/api/manage/stations",
             "/healthz",
             "/feed/v1/utterances",
@@ -191,12 +192,11 @@ def test_until_accepted_nothing_receives_downloads_processes_or_sends(
             assert r.call("GET", path)[0] == 200, path
         assert r.call("GET", "/api/v1/catalog/stations?q=x")[1].get("code") != "terms"
         # Skipping the first run accepts nothing.
-        r.call("POST", "/api/manage/setup/skip", {})
+        r.call("POST", "/api/v1/setup/skip", {})
         assert terms.terms_needed("station") is not None
+        assert "a" not in running(app)  # held until then
 
-        status, _ = r.call(
-            "POST", "/api/manage/setup/terms/accept", {"version": "1", "sha256": sha(TEXT)}
-        )
+        status, _ = r.call("POST", "/api/v1/terms/accept", {"version": "1", "sha256": sha(TEXT)})
         assert status == 200
         wait_for(lambda: "a" in running(app))  # what was held starts
         assert all(terms.terms_needed(a) is None for a in terms.GATED)
@@ -276,7 +276,7 @@ def test_the_commands_the_gate_covers() -> None:
 def test_a_changed_text_lets_what_runs_carry_on_and_resume_after_a_restart(
     docs: Path, gate, tmp_path: Path
 ) -> None:
-    r = Running(endless(make_app(tmp_path, start=[])))
+    r = Running(make_app(tmp_path, start=[], source=endless))
     try:
         app = r.app
         terms.accept(app.settings, "1", sha(TEXT), via="api")
@@ -295,9 +295,8 @@ def test_a_changed_text_lets_what_runs_carry_on_and_resume_after_a_restart(
     finally:
         r.close()
 
-    again = Running(endless(make_app(tmp_path, "again", start=["a"], page=page)))
+    again = Running(make_app(tmp_path, "again", start=["a"], page=page, source=endless))
     try:
-        assert again.app._terms_held == []
         wait_for(lambda: running(again.app) == {"a"})  # resumed after the restart
     finally:
         again.close()
@@ -313,9 +312,8 @@ def test_an_unattended_install_accepts_from_the_environment(
     docs: Path, gate, tmp_path: Path, monkeypatch
 ) -> None:
     monkeypatch.setenv(terms.ENV, "1")
-    r = Running(endless(make_app(tmp_path, start=["a"])))
+    r = Running(make_app(tmp_path, start=["a"], source=endless))
     try:
-        assert r.app._terms_held == []
         kept = r.app.settings.get("setup")["terms"]
         assert (kept["version"], kept["sha256"], kept["via"]) == ("1", sha(TEXT), "env")
         wait_for(lambda: running(r.app) == {"a"})
@@ -347,6 +345,79 @@ def test_the_terminal_shows_the_terms_and_accepts_them_without_a_serve(
     assert (saved["version"], saved["sha256"], saved["via"]) == ("1", sha(TEXT), "cli")
     assert main(["--home", str(h), "terms"]) == 0
     assert capsys.readouterr().out.rstrip().endswith("Version 1: accepted.")
+
+
+def test_how_the_terms_were_accepted_is_kept_as_the_key_and_the_token_say(
+    docs: Path, gate, tmp_path: Path, monkeypatch, capsys, caplog
+) -> None:
+    """Through the API: the command with this machine's key says cli (named cli in the audit
+    line); run where the key isn't, it says where to run it and nothing is kept; a program with
+    the key and no token, saying nothing, is kept as api with no token id, never as the page;
+    a token sent with the key and `via` is refused and nothing is kept."""
+    from tests.support.v1 import audited, token
+    from wavescribe import control
+    from wavescribe.control import KEY_HEADER, load_key
+
+    caplog.set_level("INFO", logger="wavescribe.api.audit")
+    r = Running(make_app(tmp_path, stations={}))
+    there = tmp_path / "home"
+    (there / "data").mkdir(parents=True)
+    monkeypatch.chdir(there)
+    monkeypatch.setenv("WAVESCRIBE_HOME", str(there))
+    held = home.hold("serve")
+    shown = {"version": "1", "sha256": sha(TEXT)}
+    try:
+        held.note(url=r.url + "/")
+        key = r.server.control_key = load_key(there / "data", create=True)
+        monkeypatch.setattr(control, "DATA_DIR", tmp_path / "elsewhere")  # no key here
+        assert main(["terms", "accept", "--version", "1"]) == 1
+        err = capsys.readouterr().err
+        assert "said only with this machine's control key" in err and "its --home" in err
+        assert r.app.settings.get("setup") is None
+
+        admin = token(r, "admin")
+        held_key = {KEY_HEADER: key, "Authorization": f"Bearer {admin}"}
+        status, out = r.call("POST", "/api/v1/terms/accept", {**shown, "via": "cli"}, held_key)
+        assert (status, out["code"]) == (403, "scope")  # judged by the token
+        assert r.app.settings.get("setup") is None
+
+        status, v = r.call("POST", "/api/v1/terms/accept", shown, {KEY_HEADER: key})
+        assert status == 200 and v["via"] == "api", v
+        kept = r.app.settings.get("setup")["terms"]
+        assert kept["via"] == "api" and kept.get("token") is None
+
+        monkeypatch.setattr(control, "DATA_DIR", there / "data")  # run in Wavescribe's folder
+        assert main(["terms", "accept", "--version", "1"]) == 0
+        assert r.app.settings.get("setup")["terms"]["via"] == "cli"
+        wait_for(lambda: audited(caplog, "POST /api/v1/terms/accept 200", "token=cli", "act=terms"))
+    finally:
+        held.release()
+        r.close()
+
+
+def test_a_refusal_of_scope_is_said_in_the_servers_words(monkeypatch, capsys) -> None:
+    """Only a refusal for want of the control key turns into where to run the command; a
+    refusal of `scope` keeps the server's own sentence."""
+    from wavescribe.agent import terms_cli
+    from wavescribe.agent.client import Refused
+
+    def refuse(code: str | None):
+        def ask(*_a, **_k):
+            raise Refused(403, "the server's own sentence", code)
+
+        return ask
+
+    view = {"version": "1", "sha256": "0" * 64}
+    monkeypatch.setattr(terms_cli, "ask", refuse("scope"))
+    with pytest.raises(Refused) as said:
+        terms_cli._accept(object(), view, "cli")
+    assert not isinstance(said.value, terms_cli.KeyRefused)
+    assert said.value.message == "the server's own sentence"
+
+    monkeypatch.setattr(terms_cli, "ask", refuse(None))
+    with pytest.raises(terms_cli.KeyRefused) as said:
+        terms_cli._accept(object(), view, "cli")
+    assert said.value.message.startswith("the control key didn't match")
 
 
 def test_a_person_at_a_terminal_is_asked(
@@ -393,12 +464,9 @@ def test_before_any_acceptance_nothing_goes_online_or_listens(
     receiver listens (the ear, a scan, a look around, a waterfall), whichever way it is asked:
     the page, the API (and so its tools), or the service itself. The directory saved here and
     the settings stay open. What an older acceptance covers carries on, as before."""
-    from types import SimpleNamespace
-
     from tests.support.v1 import call, token
     from wavescribe.catalog import models as model_hub
     from wavescribe.catalog import stations as directory
-    from wavescribe.radio import views
     from wavescribe.sources import sdr
 
     def online(*_a, **_k):
@@ -415,24 +483,24 @@ def test_before_any_acceptance_nothing_goes_online_or_listens(
     ):
         monkeypatch.setattr(module, name, online)
     monkeypatch.setattr("urllib.request.urlopen", online)
-    r = Running(make_app(tmp_path))
+    receiver = {"id": "rx", "serial": "SIM00001", "center_mhz": 100.0, "gain_db": 30}
+    r = Running(make_app(tmp_path, stations={**BASE, "device": [receiver]}))
     try:
         app = r.app
         refused = (
             ("GET", "/api/v1/catalog/stations?q=x&online=true", None),  # as the page asks
             ("POST", "/api/v1/catalog/stations/refresh", None),
-            ("GET", "/api/manage/catalog/models?q=whisper", None),
+            ("GET", "/api/v1/catalog/models?q=whisper", None),
             (
                 "POST",
-                "/api/manage/catalog/models",
+                "/api/v1/catalog/models",
                 {"model": {"repo": "a/b", "sha": "0" * 40}, "capability": "asr"},
             ),
-            ("POST", "/api/manage/playlist", {"url": "http://example.org/a.m3u"}),
             ("POST", "/api/v1/playlist", {"url": "http://example.org/a.m3u"}),
             ("POST", "/api/v1/probe", {"url": "http://example.org/a"}),
-            ("POST", "/api/manage/remote/probe", {"url": "http://example.org"}),
+            ("POST", "/api/v1/remote/probe", {"url": "http://example.org"}),
             ("POST", "/api/manage/ear", {"mhz": 156.8}),
-            ("POST", "/api/manage/ear/scan", {"freqs_mhz": [446.00625]}),
+            ("POST", "/api/v1/radio/ear/scan", {"freqs_mhz": [446.00625]}),
             ("POST", "/api/v1/rules/suggest", {"terms": ["fire"], "languages": ["en"]}),
         )
         for method, path, body in refused:
@@ -460,8 +528,8 @@ def test_before_any_acceptance_nothing_goes_online_or_listens(
         for start in (app.radio.start_scan, app.radio.start_look):  # however it is asked
             with pytest.raises(terms.TermsNeeded):
                 start({})
-        receiver = SimpleNamespace(id="rx", serial="SIM00001")
-        assert views.Views(app)._open(receiver, 0.0) is None  # no picture, nothing opened
+        status, out = r.call("GET", "/api/manage/radio/receivers/rx/waterfall")
+        assert status == 200 and not out["viewing"] and out["rows"] == []  # nothing opened
         # What another Wavescribe pushes waits at the sender.
         monkeypatch.setattr(feed, "grant", lambda h, q, scope: feed.Grant("t1"))
         status, out = r.call("POST", "/feed/v1/ingest", {"type": "batch", "events": []})
@@ -469,7 +537,7 @@ def test_before_any_acceptance_nothing_goes_online_or_listens(
         # Open: what stays on this Mac.
         status, out = r.call("GET", "/api/v1/catalog/stations?q=x")
         assert status == 200 and out["source"] in ("snapshot", "none")
-        status, out = r.call("POST", "/api/manage/playlist", {"text": "#EXTM3U\nhttp://a/b\n"})
+        status, out = r.call("POST", "/api/v1/playlist", {"text": "#EXTM3U\nhttp://a/b\n"})
         assert status == 200 and out["entries"][0]["url"] == "http://a/b"
 
         # An older version accepted: what was set up under it carries on, as before.

@@ -13,8 +13,9 @@ from pathlib import Path
 
 import pytest
 
-from tests.radio.test_radio_keeper import radio_app, sky, stations  # noqa: F401 (sky: a fixture)
 from tests.support.app import Running, make_app
+from tests.support.app import node as node  # a fixture
+from tests.support.radio import radio_app, sky, stations  # noqa: F401 (sky: a fixture)
 from tests.support.v1 import audited, call, token
 from tests.support.wait import wait_for
 from wavescribe.app import UNCONFIRMED
@@ -23,13 +24,6 @@ from wavescribe.web.v1.schema import validate, walk
 from wavescribe.web.v1.table import MAX_BODY, SCOPES, Limiter, Route, nullable, s
 
 PROXIED = {"X-Forwarded-For": "192.0.2.7"}  # through a proxy: another machine's request
-
-
-@pytest.fixture
-def node(tmp_path: Path):
-    r = Running(make_app(tmp_path))
-    yield r
-    r.close()
 
 
 @pytest.fixture
@@ -291,6 +285,19 @@ def test_every_page_route_has_a_v1_route_or_a_stated_reason() -> None:
     )
 
 
+def test_a_page_route_with_a_part_it_may_leave_out_is_two_to_cover() -> None:
+    """One page route that serves a path with and without its last part (forget one frequency
+    the scans found, or all of them) is two things a person can do: each needs its own v1
+    route, so the parity can't count one as the other."""
+    pattern = r"^/api/manage/radio/heard(?:/(?P<freq>[0-9]+))?$"
+    assert parity.manage_keys("DELETE", pattern) == (
+        "DELETE /radio/heard/{freq}",
+        "DELETE /radio/heard",
+    )
+    v1 = {r.key for r in ROUTES}  # the page's route is gone; each has its own v1 route
+    assert {"DELETE /radio/heard/{freq}", "DELETE /radio/heard"} <= v1
+
+
 def test_every_route_is_declared_whole_and_its_example_fits() -> None:
     for r in ROUTES:
         assert r.scope in (*SCOPES, None), r.key
@@ -396,7 +403,7 @@ def test_the_api_description_is_served_without_a_token(node: Running) -> None:
 def test_alerts_since_0_are_every_alert_kept_not_the_recent_few(
     heard: Running, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    from tests.core.test_app import alert_on
+    from tests.support.kept import alert_on
     from wavescribe.web import server as web_server
 
     seg = heard.app.store.recent("b")[-1]["id"]
@@ -574,7 +581,7 @@ def test_settings_are_read_with_read_and_changed_only_with_admin(node: Running) 
     status, data, _ = call(node, "POST", "/home-language", admin, {"translate_to": ["fr", "sw"]})
     assert status == 200 and data["translate_to"] == ["fr", "sw"]
     status, data, _ = call(node, "POST", "/home-language", admin, {"translate_to": ["?"]})
-    assert status == 409 and data["code"] == "bad_language"
+    assert status == 400 and data["code"] == "bad_language"
     # What can hold another service's secret is admin's to read.
     assert call(node, "GET", "/outputs", control)[1]["needs"] == "admin"
     assert call(node, "GET", "/outputs", admin)[0] == 200
@@ -653,8 +660,8 @@ def test_a_licence_is_accepted_only_by_its_own_call_and_named_in_the_audit_line(
 ) -> None:
     import dataclasses
 
-    from tests.pipeline.test_pipeline import ENTRY
     from tests.support.app import registry
+    from tests.support.pipeline import ENTRY
     from wavescribe.registry import Licenses, ModelRegistry
 
     def models(root: Path) -> ModelRegistry:
@@ -712,7 +719,8 @@ def test_a_token_makes_and_revokes_tokens_only_within_what_it_may_do_itself(
     assert call(node, "GET", "/status", made["token"])[0] == 200
     assert call(node, "POST", "/tokens", admin, {"scopes": ["push"]})[0] == 201
     status, data, _ = call(node, "POST", "/tokens", admin, {"scopes": ["admin"]})
-    assert (status, data["code"]) == (400, "bad_request")  # full trust is the person's to give
+    assert (status, data["code"]) == (403, "scope")  # full trust is the person's to give
+    assert "token make --scope admin" in data["error"]
     other_admin = node.app.create_token("person's", ["admin"])["id"]
     status, data, _ = call(node, "DELETE", f"/tokens/{other_admin}", admin)
     assert (status, data["code"]) == (403, "scope") and "wavescribe token revoke" in data["error"]
@@ -834,7 +842,7 @@ def test_a_digest_asked_for_wrongly_says_what_to_change_by_its_own_code(node: Ru
 
 
 def test_kept_summaries_say_an_ai_model_wrote_them_and_which(node: Running) -> None:
-    from tests.alerts.test_past_summaries import made
+    from tests.support.digest import made
 
     store = node.app.hub.store
     assert store is not None
@@ -856,7 +864,7 @@ def test_a_digest_the_token_may_not_read_is_none_to_it_when_read_aloud(
     digest read aloud, even where the copy kept in the store carries none of those words."""
     from types import SimpleNamespace
 
-    from tests.alerts.test_past_summaries import made
+    from tests.support.digest import made
     from wavescribe.digest.answer import Digest
     from wavescribe.digest.request import Request
 
@@ -1031,7 +1039,7 @@ def test_the_first_run_is_walked_with_a_control_token_and_accepts_nothing_by_its
     assert call(node, "POST", "/setup/goals", read, body={"goals": []})[1]["code"] == "scope"
     assert call(node, "POST", "/setup/goals", control, body={"goals": []})[0] == 200
     status, data, _ = call(node, "POST", "/setup/goals", control, body={"goals": ["nope"]})
-    assert (status, data["code"]) == (409, "unknown_goal")
+    assert (status, data["code"]) == (400, "unknown_goal")  # no such goal ever exists
     assert call(node, "POST", "/setup/skip", control)[0] == 200
     assert call(node, "GET", "/terms", read)[1]["accepted"] is False  # skipping accepts nothing
 
@@ -1095,3 +1103,12 @@ def test_a_model_route_lists_the_code_it_refuses_with(method: str, path: str, co
 
 def test_no_model_route_lists_a_code_nothing_answers_with() -> None:
     assert not [r.path for r in ROUTES if "no_room_on_page" in r.refusals]
+
+
+def test_a_number_in_a_query_is_a_finite_one(node: Running) -> None:
+    """``nan`` or ``inf`` where a route takes a number is refused as the query's fault, as any
+    other word there is: a 400, never the domain's own refusal of what it can't use."""
+    control = token(node, "control")
+    for q in ("lo=nan&hi=99", "lo=97&hi=inf", "lo=-inf&hi=99"):
+        status, data, _ = call(node, "GET", f"/radio/scans?{q}", control)
+        assert (status, data["code"]) == (400, "bad_request"), (q, data)

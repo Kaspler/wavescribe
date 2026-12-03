@@ -10,6 +10,8 @@ from pathlib import Path
 import pytest
 
 from tests.support.app import Running, make_app
+from tests.support.v1 import audited
+from tests.support.wait import wait_for
 from wavescribe import token_cli
 from wavescribe.cli import main
 from wavescribe.control import KEY_HEADER, load_key
@@ -36,25 +38,24 @@ def test_behind_a_proxy_only_the_key_makes_a_request_this_machines(
         node.server.behind_proxy = True  # serve --behind-proxy: loopback is no proof any more
         node.server.control_key = key = load_key(tmp_path / "data", create=True)
         body = {"label": "x", "scopes": ["read"]}
-        assert node.call("POST", "/api/manage/tokens", body)[0] == 403
+        assert node.call("POST", "/api/v1/tokens", body)[0] == 401  # nobody's: no page here
         wrong = {KEY_HEADER: key[:-1] + ("A" if key[-1] != "A" else "B")}
-        assert node.call("POST", "/api/manage/tokens", body, headers=wrong)[0] == 403
-        assert node.call("POST", "/api/manage/tokens", body, headers={KEY_HEADER: "é"})[0] == 403
-        status, made = node.call("POST", "/api/manage/tokens", body, headers={KEY_HEADER: key})
-        assert status == 200 and made["token"].startswith("wst_")
+        assert node.call("POST", "/api/v1/tokens", body, headers=wrong)[0] == 401
+        assert node.call("POST", "/api/v1/tokens", body, headers={KEY_HEADER: "é"})[0] == 401
+        status, made = node.call("POST", "/api/v1/tokens", body, headers={KEY_HEADER: key})
+        assert status == 201 and made["token"].startswith("wst_")
         # A proxy on this machine forwarding the key's header still needs the key itself.
         proxied = {"X-Forwarded-For": "203.0.113.5"}
-        status, refused = node.call("GET", "/api/manage/outputs", headers=proxied)
+        status, refused = node.call("GET", "/api/manage/stations", headers=proxied)
         assert status == 403 and "through a proxy" in refused["error"]
         assert "LAN" not in refused["error"] and "wavescribe token" in refused["error"]
         status, refused = node.call("POST", "/api/pause", {}, headers=proxied)
         assert status == 403 and "through a proxy" in refused["error"]
-        assert (
-            node.call("GET", "/api/manage/outputs", headers={**proxied, KEY_HEADER: key})[0] == 200
-        )
+        assert node.call("GET", "/api/v1/tokens", headers=proxied)[0] == 401
+        assert node.call("GET", "/api/v1/tokens", headers={**proxied, KEY_HEADER: key})[0] == 200
         # The key counts from this machine's address only.
         monkeypatch.setattr(web, "_loopback", lambda _host: False)
-        assert node.call("GET", "/api/manage/outputs", headers={KEY_HEADER: key})[0] == 403
+        assert node.call("GET", "/api/v1/tokens", headers={KEY_HEADER: key})[0] == 401
     finally:
         node.close()
 
@@ -84,6 +85,70 @@ def test_token_make_list_and_revoke(
             main(["token", "revoke", "ffff", "--url", url])
         assert main(["token", "--url", url, "revoke", made["id"]]) == 0
         assert node.app.tokens_view() == [] and not node.app.check_token(token, "read")
+    finally:
+        node.close()
+
+
+def test_only_the_person_on_the_machine_makes_an_admin_or_a_remote_token(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    """`wavescribe token` (no token, this machine's control key) gives full trust and use from
+    other machines, named `cli` in the audit line; the page without the key, and a token sent
+    with the key, never do."""
+    node = Running(make_app(tmp_path))
+    data = tmp_path / "data"
+    monkeypatch.setattr(token_cli, "DATA_DIR", data)
+    url = node.url.replace("127.0.0.1", "localhost")
+    caplog.set_level("INFO", logger="wavescribe.api.audit")
+    try:
+        key = node.server.control_key = load_key(data, create=True)
+        args = ["token", "--url", url, "make", "--scope", "admin", "--remote", "--label", "mine"]
+        assert main(args) == 0
+        admin = capsys.readouterr().out.strip()
+        [made] = node.app.tokens_view()
+        assert (
+            made["scopes"] == ["admin"] and made["remote"] and node.app.check_token(admin, "admin")
+        )
+        wait_for(lambda: audited(caplog, "POST /api/v1/tokens 201", "token=cli", "act=token"))
+
+        wide = {"label": "w", "scopes": ["admin"], "remote": True}
+        status, refused = node.call("POST", "/api/v1/tokens", wide)  # the page: no key
+        assert (status, refused["code"]) == (403, "scope"), refused
+        status, refused = node.call("POST", "/api/v1/tokens", {"remote": True})
+        assert (status, refused["code"]) == (403, "scope"), refused
+        assert refused["error"].startswith("without a token, remote is given only")
+        assert "this token" not in refused["error"] and "token make --remote" in refused["error"]
+        _, control = node.call("POST", "/api/v1/tokens", {"scopes": ["control"]})
+        held = {KEY_HEADER: key, "Authorization": f"Bearer {control['token']}"}
+        for body in (wide, {"scopes": ["control"], "remote": True}):
+            status, refused = node.call("POST", "/api/v1/tokens", body, headers=held)
+            assert (status, refused["code"]) == (403, "scope"), refused  # judged by its token
+        assert len(node.app.tokens_view()) == 2
+
+        assert main(["token", "--url", url, "revoke", made["id"]]) == 0  # and revokes it
+        assert not node.app.check_token(admin, "admin")
+    finally:
+        node.close()
+
+
+def test_a_label_is_at_most_60_characters_and_the_server_says_why_not(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    node = Running(make_app(tmp_path))
+    data = tmp_path / "data"
+    monkeypatch.setattr(token_cli, "DATA_DIR", data)
+    url = node.url.replace("127.0.0.1", "localhost")
+    try:
+        node.server.control_key = load_key(data, create=True)
+        with pytest.raises(SystemExit) as refused:
+            main(["token", "--url", url, "make", "--label", "x" * 61])
+        assert "60" in str(refused.value) and "control key" not in str(refused.value)
+        assert node.app.tokens_view() == []  # nothing made
+        assert main(["token", "--url", url, "make", "--label", "x" * 60]) == 0
+        assert [t["label"] for t in node.app.tokens_view()] == ["x" * 60]
     finally:
         node.close()
 
@@ -154,10 +219,10 @@ def test_agent_tools_reach_the_controls_behind_a_proxy_with_the_key(
         node.server.behind_proxy = True
         node.server.control_key = load_key(data, create=True)
         with pytest.raises(Refused) as refused:  # run from a folder without the key
-            Client(url).open("GET", "/api/manage/outputs", control=True)
-        assert refused.value.status == 403
+            Client(url).open("GET", "/api/v1/outputs", control=True)
+        assert refused.value.status == 401
         monkeypatch.setattr(control, "DATA_DIR", data)  # run from Wavescribe's folder
-        with Client(url).open("GET", "/api/manage/outputs", control=True) as resp:
+        with Client(url).open("GET", "/api/v1/outputs", control=True) as resp:
             assert resp.status == 200
     finally:
         node.close()

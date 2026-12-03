@@ -23,8 +23,9 @@ import numpy as np
 import pytest
 
 import wavescribe.pipeline as pipeline_module
-from tests.alerts.test_digest import add
-from tests.pipeline.test_pipeline import PLAN, EnergyVad, FakeTranscriber, ListSource, station
+from tests.support.audio import EnergyVad
+from tests.support.digest import add
+from tests.support.pipeline import PLAN, FakeTranscriber, ListSource, station
 from tests.support.wait import wait_for
 from wavescribe.asr import Transcript
 from wavescribe.clock import Clock
@@ -40,7 +41,7 @@ from wavescribe.digest.calls import (
 )
 from wavescribe.digest.digester import Digester
 from wavescribe.digest.prompts import CHOICE_TOKENS
-from wavescribe.pipeline import LLM_JOB_PRIORITY, LlmJob, Pipeline, Result, _WorkQueue
+from wavescribe.pipeline import Pipeline, Result
 from wavescribe.rules import LlmRule
 from wavescribe.rules.llm import (
     RULES_DUE_PRIORITY,
@@ -51,6 +52,7 @@ from wavescribe.rules.llm import (
 )
 from wavescribe.segment import Utterance
 from wavescribe.store import Store
+from wavescribe.workers.queue import LLM_JOB_PRIORITY, LlmJob, WorkQueue
 
 NOW = 1_772_625_600.0  # when the digest's window ends; the simulation starts there
 READ_TOKENS_S = 380.0  # Qwen3.5-9B, 4-bit, on an M1 Max: a prompt is read at this rate
@@ -129,8 +131,8 @@ class World:
     def keep_idle(self) -> None:
         """With nothing else queued, time passes half a second at a time."""
         assert self.run is not None
-        q = self.run.pipeline._mt_q
-        if not self.idle_queued and not self.closed and q.qsize() < q.maxsize:
+        waiting = self.run.pipeline.status()["mt_queue"]
+        if not self.idle_queued and not self.closed and waiting < pipeline_module.MT_QUEUE_MAX:
             self.idle_queued = self.run.pipeline.request_llm(self._idle, "idle", float("inf"))
 
     def _idle(self, _llm) -> None:
@@ -573,7 +575,7 @@ def job(name: str, **kw) -> LlmJob:
 
 def test_work_that_was_put_off_goes_up_when_its_time_comes() -> None:
     now = [0.0]
-    q = _WorkQueue(10, lambda item: False, lambda entry: None, clock=lambda: now[0])
+    q = WorkQueue(10, lambda item: False, lambda entry: None, clock=lambda: now[0])
     rules = job("llm-rules", urgent_at=60.0, urgent=RULES_DUE_PRIORITY)
     digest = job("digest", urgent_at=120.0, urgent=DIGEST_DUE_PRIORITY)
     line, question = object(), job("ask")

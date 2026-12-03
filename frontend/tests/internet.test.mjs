@@ -1,6 +1,7 @@
 // The Internet place: a directory station's line, what a pasted link is, whether an address is
 // kept, and what Hear it can do now.
 import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
 import { test } from "node:test";
 import {
   formatWords,
@@ -8,11 +9,16 @@ import {
   keptAt,
   linkKind,
   trialName,
-  ADDRESS_MAX,
-  TRIAL_NAME_MAX,
   rowMeta,
   sameAddress,
 } from "../src/shell/internet.ts";
+import {
+  ADDRESS_LONG,
+  ADDRESS_LONG_ADD,
+  ADDRESS_MAX,
+  TRIAL_NAME_MAX,
+  addressLong,
+} from "../src/lib/limits.ts";
 
 const names = { es: "Spanish", ca: "Catalan", fr: "French" };
 const lang = (t) => names[t] || t;
@@ -45,6 +51,26 @@ test("a pasted link tells itself apart", () => {
   assert.equal(linkKind(at(ADDRESS_MAX)), "address");
   assert.equal(linkKind(at(ADDRESS_MAX + 1)), "long");
   assert.equal(linkKind(`${at(ADDRESS_MAX + 1)}.m3u`), "long");
+  // said in one sentence wherever it would be sent: pasted, Hear in the directory, Keep's check
+  assert.equal(addressLong(at(ADDRESS_MAX)), null);
+  assert.equal(addressLong(at(ADDRESS_MAX + 1)), ADDRESS_LONG);
+  assert.match(ADDRESS_LONG, /longer than 2,000 characters/);
+  const src = (f) => readFileSync(new URL(`../src/${f}`, import.meta.url), "utf8");
+  assert.match(
+    src("shell/InternetPage.tsx"),
+    /setRes\(\{ kind: "trouble", text: ADDRESS_LONG \}\)/,
+  );
+  assert.match(
+    src("shell/InternetPage.tsx"),
+    /const long = addressLong\(url\);\s+if \(long\) \{\s+H\.error\[url\] = long;/,
+  );
+  assert.match(
+    src("shell/KeepDialog.tsx"),
+    /else if \(addressLong\(url\)\) setTrouble\(\{ text: ADDRESS_LONG_ADD, anyway: known \}\);/,
+  );
+  // Add offers to add it anyway, and a station's own link has no bound: it plays once added
+  assert.match(ADDRESS_LONG_ADD, /more than Wavescribe checks\. .*, or add it anyway\.$/);
+  assert.doesNotMatch(ADDRESS_LONG_ADD, /plays/);
   assert.equal(linkKind("https://radio.example/live/index.m3u8"), "address");
   assert.equal(linkKind("https://radio.example/stations.m3u"), "playlist");
   assert.equal(linkKind("http://radio.example/listen.pls?id=4"), "playlist");

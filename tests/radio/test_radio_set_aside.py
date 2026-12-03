@@ -16,8 +16,20 @@ from pathlib import Path
 
 import pytest
 
-from tests.radio.test_radio_claims import power  # noqa: F401
-from tests.radio.test_radio_dropouts import (  # noqa: F401
+from tests.support.app import Running
+from tests.support.look import LOOK, done, two  # noqa: F401
+from tests.support.radio import (  # noqa: F401
+    SKY,
+    A,
+    B,
+    heard,
+    power,
+    radio_app,
+    sky,
+    stations,
+    view,
+)
+from tests.support.receivers import (  # noqa: F401
     centre,
     covering,
     pinned_to_a,
@@ -26,9 +38,6 @@ from tests.radio.test_radio_dropouts import (  # noqa: F401
     usb,
     written_by,
 )
-from tests.radio.test_radio_keeper import SKY, A, B, heard, radio_app, sky, stations, view  # noqa: F401
-from tests.radio.test_radio_look import LOOK, done, two  # noqa: F401
-from tests.support.app import Running
 from tests.support.wait import wait_for
 from wavescribe.config import SdrDevice
 from wavescribe.radio import keeper
@@ -232,13 +241,14 @@ def test_the_ear_on_it_stops_and_says_why_and_everything_refuses_it_after(
 
         def refused(method: str, path: str, body: dict | None = None) -> dict:
             status, err = r.call(method, path, body)
-            assert (status, err.get("code")) == (400, "set_aside"), (path, status, err)
+            refusal = 409 if path.startswith("/api/v1/") else 400  # each API's own status for it
+            assert (status, err.get("code")) == (refusal, "set_aside"), (path, status, err)
             return err
 
         assert refused("POST", "/api/manage/ear", {"mhz": 145.5})["receiver"] == "b"
         refused("POST", "/api/manage/ear", {"mhz": 92.4, "receiver": "b"})
-        refused("POST", "/api/manage/ear/scan", {"freqs_mhz": [145.5]})
-        refused("POST", "/api/manage/live/b", {"mhz": 145.5})
+        refused("POST", "/api/v1/radio/ear/scan", {"freqs_mhz": [145.5]})
+        refused("POST", "/api/v1/radio/hand/b", {"mhz": 145.5})
         refused("POST", "/api/manage/radio/scan", {"device": "b", "band": "fm"})
         refused("POST", "/api/manage/receivers/b/move", {"center_mhz": 100.0})
         refused(
@@ -246,7 +256,7 @@ def test_the_ear_on_it_stops_and_says_why_and_everything_refuses_it_after(
             "/api/manage/receivers/b/move",
             {"center_mhz": 100.0, "look": True, "take": True},
         )  # nor lent to look
-        refused("POST", "/api/manage/radio/receivers/b/check")  # Check my setup
+        refused("POST", "/api/v1/radio/receivers/b/check")  # Check my setup
         err = refused("POST", LOOK, {})  # A writes Valley: B would have been the free one
         assert err["receivers"] == ["b"] and "receiver B is set aside" in err["error"]
         assert r.call("GET", "/api/manage/radio")[1]["look_around"]["set_aside"] == ["b"]
@@ -380,7 +390,7 @@ def test_the_command_sets_it_aside_and_takes_it_back_through_the_running_serve(
     monkeypatch: pytest.MonkeyPatch,
     capsys: pytest.CaptureFixture[str],
 ) -> None:
-    from tests.tooling.test_running_commands import held, run
+    from tests.support.commands import held, run
 
     r = radio_app(tmp_path, stations(devices=(A, B)), ["valley", "hill"])
     h = tmp_path / "h"

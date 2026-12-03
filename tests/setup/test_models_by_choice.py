@@ -11,11 +11,10 @@ from pathlib import Path
 import pytest
 
 from tests.support.app import Running, make_app
+from tests.support.models import MACHINE
 from wavescribe.catalog import models as cat
 from wavescribe.registry import ModelEntry, ModelRegistry
 
-# The machine is fixed, so that what fits doesn't depend on the one the tests run on.
-MACHINE = cat.Machine("Apple M1 Max", 64.0, 32, 8, 2, "27.0.1", 400, 51.8)
 SIZES = {"vad-x": 0.0023, "gate-x": 0.004, "speech-x": 2.34, "writer-x": 5.54, "words-x": 2.75}
 BACKENDS = {"writer-x": "mlx-lm", "words-x": "ctranslate2-madlad"}
 CAPS = {
@@ -73,7 +72,7 @@ def same_machine(monkeypatch) -> None:
 
 def offered(r: Running) -> tuple[dict[str, list[str]], dict[str, list[str]], str | None]:
     """``recommended`` and ``optional`` as model ids per job, and the model that writes."""
-    status, view = r.call("GET", "/api/manage/models")
+    status, view = r.call("GET", "/api/v1/models")
     assert status == 200, view
     ids = {k: [p["id"] for p in v] for k, v in view["recommended"].items()}
     opt = {k: [p["id"] for p in v] for k, v in view["optional"].items()}
@@ -84,7 +83,7 @@ def download_gb(r: Running) -> float:
     """What "Download what's missing" would fetch (frontend/src/lib/models.ts, neededModels):
     the detector and the filter, then the first choice of each recommended job, if none of
     that job's models is installed."""
-    view = r.call("GET", "/api/manage/models")[1]
+    view = r.call("GET", "/api/v1/models")[1]
     by_id = {e["id"]: e for e in view["models"]}
     want = {view["chains"]["vad"][0], view["chains"]["gate"][0]}
     for picks in view["recommended"].values():
@@ -111,7 +110,7 @@ def test_no_translator_is_offered_until_a_language_is_chosen_to_translate_into(
         r.call("POST", "/api/manage/stations", {"name": "Dos", **STREAM})
         assert offered(r) == ({"es-ES": ["speech-x"]}, optional, "writer-x")
         assert download_gb(r) == 2.35
-        r.call("POST", "/api/manage/home-language", {"translate_to": []})  # None
+        r.call("POST", "/api/v1/home-language", {"translate_to": []})  # None
         assert offered(r) == ({"es-ES": ["speech-x"]}, optional, "writer-x")
         assert download_gb(r) == 2.35
 
@@ -120,14 +119,14 @@ def test_no_translator_is_offered_until_a_language_is_chosen_to_translate_into(
         wanted = {"es-ES": ["speech-x"], "translation": ["writer-x", "words-x"]}
         assert offered(r) == (wanted, {}, "writer-x")
         assert download_gb(r) == 7.89
-        assert r.call("DELETE", "/api/manage/stations/tres")[0] == 200
+        assert r.call("DELETE", "/api/v1/stations/tres")[0] == 200
         assert offered(r) == ({"es-ES": ["speech-x"]}, optional, "writer-x")
         # Translated, into its own language only: nothing to translate.
         r.call("POST", "/api/manage/stations", {"name": "Cuatro", **STREAM, "translate_to": ["es"]})
         assert offered(r)[0] == {"es-ES": ["speech-x"]}
 
         # The home's languages: Dos follows them, and summaries are written in them.
-        r.call("POST", "/api/manage/home-language", {"translate_to": ["fr"]})
+        r.call("POST", "/api/v1/home-language", {"translate_to": ["fr"]})
         assert offered(r) == (wanted, {}, "writer-x")
     finally:
         r.close()
@@ -291,7 +290,7 @@ def test_a_station_whose_language_is_detected_is_offered_a_whisper_that_tells_la
     try:
         auto = {"name": "Uno", **STREAM, "language": "auto", "languages": ["es", "pt"]}
         assert r.call("POST", "/api/manage/stations", auto)[0] == 200
-        view = r.call("GET", "/api/manage/models")[1]
+        view = r.call("GET", "/api/v1/models")[1]
         tells = {e["id"]: e["tells_languages"] for e in view["models"] if e["capability"] == "asr"}
         # Not downloaded: the Whisper that knows several languages will; the others won't.
         assert tells == {"words-only": False, "whisper-many": True, "whisper-en": False}
@@ -301,7 +300,7 @@ def test_a_station_whose_language_is_detected_is_offered_a_whisper_that_tells_la
         # Downloaded, the model on disk says: one that turns out English-only is no longer
         # offered, and nothing else is.
         download(tmp_path, "whisper-many", 51_864)
-        view = r.call("GET", "/api/manage/models")[1]
+        view = r.call("GET", "/api/v1/models")[1]
         assert view["recommended"]["auto"] == []
         assert not {e["id"]: e for e in view["models"]}["whisper-many"]["tells_languages"]
     finally:

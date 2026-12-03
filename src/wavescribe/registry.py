@@ -336,7 +336,7 @@ class ModelRegistry:
     ) -> ModelRegistry:
         text = resources.files("wavescribe").joinpath("models.toml").read_text(encoding="utf-8")
         raw = tomllib.loads(text)
-        entries = [_parse_entry(m) for m in raw.get("model", [])]
+        entries = [parse_entry(m) for m in raw.get("model", [])]
         chains = raw.get("chains", {})
         if catalog is not None and catalog.exists():
             ids = {e.id for e in entries}
@@ -352,7 +352,7 @@ class ModelRegistry:
                 found = []
             for m in found:
                 try:
-                    entry = replace(_parse_entry(m), origin="catalog")
+                    entry = replace(parse_entry(m), origin="catalog")
                 except ModelError as e:
                     log.warning("%s: %s", catalog, e)
                     continue
@@ -845,7 +845,9 @@ def _parse_local_entry(raw: dict[str, Any], path: Path) -> ModelEntry:
     )
 
 
-def _parse_entry(raw: dict[str, Any]) -> ModelEntry:
+def parse_entry(raw: dict[str, Any]) -> ModelEntry:
+    """One ``[[model]]`` table, as models.toml or the catalogue writes it, as an entry; a field
+    missing or that doesn't fit is a ``ModelError``."""
     required = ("id", "capability", "backend", "source", "upstream", "license", "license_url")
     missing = [k for k in (*required, "tier", "languages") if k not in raw]
     if missing:

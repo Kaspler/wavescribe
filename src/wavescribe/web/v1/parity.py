@@ -18,19 +18,25 @@ MISSING = "missing"
 EXEMPT: dict[str, tuple[str, str]] = {}
 
 
-def manage_key(method: str, pattern: str) -> str:
+# An optional last part of a page route's pattern: ``(?:/(?P<freq>[0-9]+))?``.
+OPTIONAL = re.compile(r"\(\?:(/\(\?P<\w+>[^)]*\))\)\?")
+
+
+def manage_keys(method: str, pattern: str) -> tuple[str, ...]:
     """A page route as this file names it: ``POST /stations/{id}/{action}`` for the pattern
-    ``^/api/manage/stations/(?P<id>…)/(?P<action>start|stop)$``; an optional last part is
-    named as if given."""
+    ``^/api/manage/stations/(?P<id>…)/(?P<action>start|stop)$``. One with an optional last
+    part is two, the path with it and the path without it (forget one frequency, or all):
+    each is something a person does, and each needs its own v1 route."""
     path = pattern.removeprefix("^/api/manage").removesuffix("$")
-    path = re.sub(r"\(\?:(/\(\?P<\w+>[^)]*\))\)\?", r"\1", path)
-    return f"{method} {re.sub(r'\(\?P<(\w+)>[^)]*\)', r'{\1}', path)}"
+    forms = (OPTIONAL.sub(r"\1", path), OPTIONAL.sub("", path))
+    named = (re.sub(r"\(\?P<(\w+)>[^)]*\)", r"{\1}", form) for form in dict.fromkeys(forms))
+    return tuple(f"{method} {p}" for p in named)
 
 
 def manage_routes() -> list[str]:
     from wavescribe.web import api
 
-    return [manage_key(m, p.pattern) for m, p, _fn in api.ROUTES]
+    return [key for m, p, _fn in api.ROUTES for key in manage_keys(m, p.pattern)]
 
 
 def problems() -> list[str]:

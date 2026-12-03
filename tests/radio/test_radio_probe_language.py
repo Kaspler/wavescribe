@@ -14,7 +14,7 @@ from typing import Any
 import numpy as np
 import pytest
 
-from tests.radio.test_radio_probe import VALLEY, chosen, gate_file, keeper, mark, run_probe, scorer
+from tests.support.probe import VALLEY, chosen, gate_file, keeper, mark, run_probe, scorer
 from wavescribe.radio import confirmations, ladder, marking
 from wavescribe.radio.marks import Mark, Marks
 from wavescribe.radio.probe import Prober, Target

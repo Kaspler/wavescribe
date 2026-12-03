@@ -65,6 +65,14 @@ class FakeClock(Clock):
         with self._turn:
             return len(self._asleep)
 
+    def sleeping(self, name: str) -> bool:
+        """Whether the thread called ``name`` sleeps on it now, or there is none: it isn't
+        doing anything else (a receiver's try, say) meanwhile."""
+        with self._turn:
+            if any(t.name == name for t in self._asleep):
+                return True
+        return not any(t.name == name and t.is_alive() for t in threading.enumerate())
+
     def settle(self, timeout: float | None = None) -> None:
         """Back once every thread that has slept on it has done what fell due when it last
         moved: it has woken since, seen the time, and sleeps on it again; or it waits on

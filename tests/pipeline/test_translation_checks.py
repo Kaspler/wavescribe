@@ -9,16 +9,8 @@ from pathlib import Path
 import numpy as np
 import pytest
 
-from tests.pipeline.test_pipeline import (
-    PLAN,
-    EnergyVad,
-    FakeTranscriber,
-    FakeTranslator,
-    run_with,
-    station,
-)
-from tests.pipeline.test_segmenter import silence, tone
-from tests.pipeline.test_store import result
+from tests.support.audio import EnergyVad, silence, tone
+from tests.support.pipeline import PLAN, FakeTranscriber, FakeTranslator, result, run_with, station
 from wavescribe.pipeline import Pipeline
 from wavescribe.store import Store
 from wavescribe.translate.checks import (
@@ -335,7 +327,7 @@ def test_the_store_keeps_why_a_translation_was_left_out(tmp_path: Path) -> None:
 
 
 def test_a_following_machine_takes_a_left_out_flag_for_every_translation() -> None:
-    from tests.web.test_remote import EVENT, NOW
+    from tests.support.remote import EVENT, NOW
     from wavescribe.remote import read_utterance
 
     tags = [f"x{i:02}-Latn-AQ" for i in range(32)]

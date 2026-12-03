@@ -203,7 +203,7 @@ def accept(
     if not isinstance(version, str) or not isinstance(sha256, str):
         raise TermsError(
             "Say the version and the sha256 of the text you accept, as "
-            "GET /api/manage/setup/terms gives them.",
+            "GET /api/v1/terms gives them.",
             "bad_body",
         )
     if version != text.version or sha256.lower() != text.sha256:

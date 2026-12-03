@@ -42,3 +42,26 @@ def test_the_switches_are_set_on_import() -> None:
 
     assert os.environ["ORT_DISABLE_TELEMETRY"] == "1"
     assert os.environ["HF_HUB_DISABLE_TELEMETRY"] == "1"
+
+
+def test_the_program_a_person_runs_passes_the_switches_to_what_it_starts(tmp_path: Path) -> None:
+    """Through the command line: a scan starts rtl_power, here a stand-in that writes down the
+    switches it was given. The shell gives none, so they come from Wavescribe."""
+    from tests.page_fixture import prepare
+
+    env = prepare(tmp_path)
+    for switch in ("HF_HUB_DISABLE_TELEMETRY", "ORT_DISABLE_TELEMETRY"):
+        env.pop(switch, None)
+    told, tool = tmp_path / "told.txt", tmp_path / "bin" / "rtl_power"
+    tool.rename(tool.with_name("rtl_power.stand-in"))
+    tool.write_text(
+        "#!/bin/sh\n"
+        f'echo "$HF_HUB_DISABLE_TELEMETRY $ORT_DISABLE_TELEMETRY" >> "{told}"\n'
+        f'exec "{tool.with_name("rtl_power.stand-in")}" "$@"\n'
+    )
+    tool.chmod(0o755)
+    scan = [sys.executable, "-m", "wavescribe", "radio", "scan", "a", "fm"]
+    subprocess.run(
+        [*scan, "--config", "stations.toml"], env=env, cwd=tmp_path, timeout=120, check=True
+    )
+    assert set(told.read_text().splitlines()) == {"1 1"}  # each time it ran

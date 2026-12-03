@@ -14,8 +14,8 @@ from pathlib import Path
 
 import pytest
 
-from tests.pipeline.test_store import result
-from tests.radio.test_radio_keeper import A, radio_app, sky, stations  # noqa: F401
+from tests.support.pipeline import result
+from tests.support.radio import A, radio_app, sky, stations  # noqa: F401
 from tests.support.wait import wait_for
 from wavescribe.config import ConfigError, parse_stations, radio_policy
 from wavescribe.radio import bandplan, confirmations, scope
@@ -165,7 +165,7 @@ def test_alerts_on_radio_not_meant_for_the_public_stay_here_until_it_may_leave()
 
 
 def test_an_alert_heard_on_broadcast_too_leaves_without_naming_what_stays_here() -> None:
-    from tests.pipeline.test_pipeline import station
+    from tests.support.pipeline import station
 
     news, harbour = station("news"), replace(station("harbour"), privacy="utility")
     mixed = {
@@ -369,7 +369,7 @@ def test_choosing_where_to_look_around_asks_nothing(tmp_path: Path) -> None:
     try:
         private = [g["id"] for g in r.app.radio.view()["groups"] if "private" in g["classes"]]
         assert private
-        status, got = r.call("POST", "/api/manage/radio/look_around", {"groups": private})
+        status, got = r.call("POST", "/api/v1/radio/look_around", {"groups": private})
         assert status == 200, got
         assert set(private) <= set(got["look_around"]["looked"])
     finally:
@@ -389,7 +389,7 @@ def test_an_old_file_s_quote_in_alerts_is_left_out(caplog: pytest.LogCaptureFixt
 def test_the_command_confirms_and_takes_back_through_the_running_serve(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
 ) -> None:
-    from tests.tooling.test_running_commands import held, run
+    from tests.support.commands import held, run
 
     r = radio_app(tmp_path, stations(), [])
     h = tmp_path / "h"
@@ -477,8 +477,6 @@ def test_a_draft_that_confirms_a_kind_and_is_never_saved_leaves_listening_to_it_
     import os
 
     from tests.support.app import Running, make_app
-    from wavescribe.radio import service
-    from wavescribe.radio.catalog import Catalog
 
     stand_in = tmp_path / "bin" / "rtl_sdr"  # no real receiver opens, whatever is let through
     stand_in.parent.mkdir()
@@ -486,7 +484,6 @@ def test_a_draft_that_confirms_a_kind_and_is_never_saved_leaves_listening_to_it_
     stand_in.chmod(0o755)
     monkeypatch.setenv("PATH", f"{stand_in.parent}{os.pathsep}{os.environ['PATH']}")
     node = Running(make_app(tmp_path))
-    node.app._radio = service.RadioService(node.app, Catalog(tmp_path / "radio"))
     try:
         node.app.settings.update(lambda d: d.setdefault("radio", {}).update(region="cept"))
         dongle = {"id": "x", "serial": "SN0042", "center_mhz": 445.85, "gain_db": 30}
@@ -495,8 +492,8 @@ def test_a_draft_that_confirms_a_kind_and_is_never_saved_leaves_listening_to_it_
         given = {"listen": {"at": 1.0, "by": "page"}}
         draft.setdefault("radio", {}).setdefault("confirmed", {})["private"] = given
         node.app._effective(draft)  # tried, as a change is before it is saved; never saved
-        status, err = node.call("POST", "/api/manage/live/x", {"mhz": 446.00625})
-        assert status == 400 and err["code"] == "acknowledge", err
+        status, err = node.call("POST", "/api/v1/radio/hand/x", {"mhz": 446.00625})
+        assert status == 409 and err["code"] == "acknowledge", err
         assert not node.app.policies.now().confirmed("private", "listen")
     finally:
         node.app.live.close_all()

@@ -66,7 +66,7 @@ def roles(app: App) -> dict[str, dict[str, Any]]:
 
 def set_role(app: App, device_id: str, role: object) -> dict[str, Any]:
     """Set what receiver ``device_id`` is for, or None to go back to the default
-    (``POST /api/manage/receivers/<id>/role``). Nothing is stopped, retuned or restarted."""
+    (``POST /api/v1/receivers/<id>/role``). Nothing is stopped, retuned or restarted."""
     if all(d.id != device_id for d in app.config.devices):
         raise RoleError(f"There is no receiver {device_id!r}.", "unknown_receiver")
     if role is not None and role not in ROLES:

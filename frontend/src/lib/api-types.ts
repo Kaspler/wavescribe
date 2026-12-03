@@ -301,7 +301,7 @@ export interface UpdateStation {
   };
 }
 
-/** DELETE /api/v1/stations/{id} (control token): Delete a station; what it wrote stays, until How long it's kept removes it. Refusal codes: not_found, stopping */
+/** DELETE /api/v1/stations/{id} (control token): Delete a station; what it wrote stays, until How long it's kept removes it. Refusal codes: not_found, from_file, stopping */
 export interface DeleteStation {
   params: {
     id: string;
@@ -1084,7 +1084,7 @@ export interface GetJobs {
   };
 }
 
-/** POST /api/v1/jobs/{job} (admin token): Set where a job runs: built_in, a model program (address, model) or online. Refusal codes: bad_source, unknown_job */
+/** POST /api/v1/jobs/{job} (admin token): Set where a job runs: built_in, a model program (address, model) or online. Refusal codes: unknown_job */
 export interface SetJob {
   params: {
     job: "assistant";
@@ -1200,10 +1200,10 @@ export interface ForgetJobKey {
   };
 }
 
-/** POST /api/v1/online/{cls} (admin token): Whether a kind of radio other than broadcast may go to a model online. Refusal codes: unconfirmed, fixed, unknown_class, bad_value */
+/** POST /api/v1/online/{cls} (admin token): Whether a kind of radio other than broadcast may go to a model online. Refusal codes: unconfirmed, fixed, bad_value */
 export interface SetOnlineClass {
   params: {
-    cls: string;
+    cls: "broadcast" | "amateur" | "utility" | "private" | "digital";
   };
   body: {
     on: boolean;
@@ -1223,10 +1223,10 @@ export interface GetSetup {
   };
 }
 
-/** POST /api/v1/setup/steps/{id} (control token): Mark a step of the first run done or skipped (null: to do). Refusal codes: unknown_step, bad_state, terms_step */
+/** POST /api/v1/setup/steps/{id} (control token): Mark a step of the first run done or skipped (null: to do). Refusal codes: terms_step */
 export interface SetSetupStep {
   params: {
-    id: string;
+    id: "terms" | "intro" | "where" | "goals" | "languages" | "kinds" | "equipment" | "models" | "stations" | "alerts" | "ready" | "along_the_way";
   };
   body: {
     state: "done" | "skipped" | null;
@@ -1253,7 +1253,7 @@ export interface RestartSetup {
   };
 }
 
-/** POST /api/v1/setup/goals (control token): Choose what Wavescribe is for here (goals such as fm_radio, translate); [] none. Refusal codes: bad_goals, unknown_goal */
+/** POST /api/v1/setup/goals (control token): Choose what Wavescribe is for here (goals such as fm_radio, translate); [] none. Refusal codes: unknown_goal */
 export interface SetSetupGoals {
   body: {
     goals: string[];
@@ -1305,10 +1305,10 @@ export interface SetSetupLanguages {
   answer: Record<string, unknown>;
 }
 
-/** POST /api/v1/setup/jobs/{job} (control token): Decline a job knowingly (translation, rules_in_words, summaries), or take that back. Refusal codes: not_declinable, bad_body */
+/** POST /api/v1/setup/jobs/{job} (control token): Decline a job knowingly (translation, rules_in_words, summaries), or take that back */
 export interface SetSetupJob {
   params: {
-    job: string;
+    job: "translation" | "rules_in_words" | "summaries";
   };
   body: {
     declined: boolean;
@@ -1346,7 +1346,7 @@ export interface GetSetupDownloads {
   answer: Record<string, unknown>;
 }
 
-/** POST /api/v1/setup/downloads (admin token): Download the ready order's missing models one batch after another, or only `ids`; each model's licence is checked, none accepted. Refusal codes: downloads_running, nothing_to_download, bad_ids, not_found, scope, terms */
+/** POST /api/v1/setup/downloads (admin token): Download the ready order's missing models one batch after another, or only `ids`; each model's licence is checked, none accepted. Refusal codes: downloads_running, nothing_to_download, not_found, scope, terms */
 export interface StartSetupDownloads {
   body?: {
     ids?: string[];
@@ -1987,6 +1987,10 @@ export interface GetWaterfall {
 
 /** GET /api/v1/radio (control token): The Radio page's view: the region and its bands, the receivers, what was heard (as far as this token may be given it), the scan, the spurs and what is kept of each kind of radio */
 export interface GetRadio {
+  query?: {
+    /** also what is plugged in (dongles, listing, usb_seen, usb_held), which comes anyway where no receiver is set up */
+    dongles?: boolean;
+  };
   answer: {
     region: string;
     bands?: Array<Record<string, unknown>>;
@@ -2064,6 +2068,17 @@ export interface GetRadio {
     policies?: Record<string, unknown>;
     groups?: Array<Record<string, unknown>>;
     look_around?: Record<string, unknown>;
+    dongles?: Array<Record<string, unknown>>;
+    /** why the dongles couldn't be listed; only when that failed, as dongles is */
+    listing?: {
+      /** the plain reason */
+      error: string;
+      /** the first line of the listing tool's own output that says it; empty for none */
+      detail: string;
+    };
+    /** how many RTL-SDR dongles the system itself sees on USB, receivers set up included; null where that can't be told; as dongles is */
+    usb_seen?: number | null;
+    usb_held?: Array<Record<string, unknown>>;
   };
 }
 
@@ -2403,7 +2418,7 @@ export interface CancelLook {
   };
 }
 
-/** POST /api/v1/radio/look_around (control token): Choose where to look around; it asks nothing, whatever the groups hold. Refusal codes: not_offered, unknown_group */
+/** POST /api/v1/radio/look_around (control token): Choose where to look around; it asks nothing, whatever the groups hold. Refusal codes: not_offered, unknown_group, no_groups */
 export interface ChooseLookAround {
   body: {
     /** the groups to look in, by id, in the order to sweep them where it costs no time */
@@ -3076,7 +3091,7 @@ export interface ChangeAntenna {
   };
 }
 
-/** DELETE /api/v1/radio/antennas/{id} (control token): Delete an antenna added on the page or here; the receivers it fed have none. Refusal codes: not_found */
+/** DELETE /api/v1/radio/antennas/{id} (control token): Delete an antenna added on the page or here; the receivers it fed have none. Refusal codes: not_found, from_file */
 export interface DeleteAntenna {
   params: {
     id: string;
@@ -3193,7 +3208,7 @@ export interface SetReceiverRole {
   };
 }
 
-/** GET /api/v1/radio/receivers/{id}/check (control token): A receiver's last check of its setup, and what a check would do now. Refusal codes: bad_request */
+/** GET /api/v1/radio/receivers/{id}/check (control token): A receiver's last check of its setup, and what a check would do now. Refusal codes: not_found, bad_request */
 export interface GetCheck {
   params: {
     id: string;
@@ -3211,7 +3226,7 @@ export interface GetCheck {
   };
 }
 
-/** POST /api/v1/radio/receivers/{id}/check (control token): Check a receiver's setup: its stations stop for a few seconds and start again. Refusal codes: paused, looking, scanning, hearing, live, terms */
+/** POST /api/v1/radio/receivers/{id}/check (control token): Check a receiver's setup: its stations stop for a few seconds and start again. Refusal codes: not_found, paused, looking, scanning, hearing, live, terms */
 export interface CheckReceiver {
   params: {
     id: string;
@@ -3221,7 +3236,7 @@ export interface CheckReceiver {
   };
 }
 
-/** DELETE /api/v1/radio/receivers/{id}/check (control token): Stop a receiver's check; its stations start again */
+/** DELETE /api/v1/radio/receivers/{id}/check (control token): Stop a receiver's check; its stations start again. Refusal codes: not_found */
 export interface CancelCheck {
   params: {
     id: string;
@@ -3593,7 +3608,7 @@ export interface EnableRule {
   answer: Record<string, unknown>;
 }
 
-/** POST /api/v1/rules/{id}/mute (admin token): Mute a rule for an hour, until tomorrow or until switched back on (for: null). Refusal codes: bad_body */
+/** POST /api/v1/rules/{id}/mute (admin token): Mute a rule for an hour, until tomorrow or until switched back on (for: null). Refusal codes: not_found */
 export interface MuteRule {
   params: {
     id: string;
@@ -3719,11 +3734,11 @@ export interface ListTokens {
   };
 }
 
-/** POST /api/v1/tokens (admin token): Make a read, control or push token, never wider than this one; shown once. Refusal codes: scope */
+/** POST /api/v1/tokens (admin token): Make a read, control or push token, never wider than the one asking; an admin token, or one used from other machines, only for the person on the Wavescribe machine; shown once. Refusal codes: scope */
 export interface MakeToken {
   body?: {
     label?: string;
-    scopes?: Array<"read" | "push" | "control">;
+    scopes?: Array<"read" | "push" | "control" | "admin">;
     all_kept?: boolean;
     remote?: boolean;
   };
@@ -3792,6 +3807,8 @@ export interface AcceptTerms {
   body: {
     version: string;
     sha256: string;
+    /** how the person accepted, said only with this machine's control key and no token, as the `terms` command sends them: `cli` (at the Terminal) or `env` (WAVESCRIBE_ACCEPT_TERMS=1) */
+    via?: "cli" | "env";
   };
   answer: {
     /** false: this install has no terms to show (install it again) */

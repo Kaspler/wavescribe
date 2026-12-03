@@ -104,6 +104,14 @@ def limit_cache() -> None:
         event(log, "mlx_cache_limit", gb=gb, default_gb=round(previous / GIB, 1))
 
 
+def forget_limit() -> None:
+    """Forgets that the limit was set: the next ``limit_cache`` sets it again, as a process's
+    first load does."""
+    global _limited
+    with _lock:
+        _limited = False
+
+
 def clear_cache() -> None:
     """MLX's cache of freed buffers back to the system, if MLX is in use. macOS takes the pages
     back within about a second, not at once (docs/MEASUREMENTS.md)."""

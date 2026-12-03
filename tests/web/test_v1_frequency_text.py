@@ -8,8 +8,8 @@ from pathlib import Path
 
 import pytest
 
-from tests.radio.test_radio_antennas import file_with
 from tests.support.app import Running, make_app
+from tests.support.receivers import file_with
 from tests.support.v1 import call, token
 from wavescribe.radio import service
 

@@ -363,3 +363,14 @@ test("the first start's languages no station speaks get their speech model in Se
     /onAirSpeech\(m, onAir\)/,
   );
 });
+
+test("the model hub is searched through /api/v1; words longer than it takes are said so, not cut or sent", () => {
+  const src = readFileSync(new URL("../src/manage/Models.tsx", import.meta.url), "utf8");
+  assert.doesNotMatch(src, /maxLength=\{MODEL_SEARCH_MAX\}/);
+  assert.match(
+    src,
+    /const long = modelSearchLong\(q\);\s+if \(long\) throw new Error\(long\);\s+const capability[^\n]*\n\s+const r = await v1\("GET", "\/api\/v1\/catalog\/models"/,
+  );
+  assert.match(src, /v1\("GET", "\/api\/v1\/catalog\/models", \{ query: \{ q, capability \} \}\)/);
+  assert.match(src, /v1\("POST", "\/api\/v1\/catalog\/models", \{/);
+});

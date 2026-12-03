@@ -1,0 +1,12 @@
+Wavescribe: opening it the first time
+
+Wavescribe isn't signed by a registered developer, so macOS asks before the first open:
+
+1. Drag Wavescribe into Applications, then open it from Applications.
+   macOS says it could not verify the app: click Done.
+2. Open System Settings > Privacy & Security. At the bottom it says Wavescribe was
+   blocked: click Open Anyway and confirm. The first open checks the whole app and
+   takes a little while.
+3. The window shows the page, and Wavescribe's icon is in the menu bar.
+
+The Mac app's guide, in the app under Help > Wavescribe Help, says the rest.

@@ -12,12 +12,11 @@ from pathlib import Path
 import numpy as np
 import pytest
 
-from tests.alerts.test_alerts import CONFIG, FakeActions, latest, newest
-from tests.alerts.test_rules import pack
-from tests.pipeline.test_pipeline import PLAN, FakeTranscriber, FakeTranslator, station
-from tests.pipeline.test_segmenter import EnergyVad
-from tests.radio.test_rds import bits_of, mpx, name_groups
+from tests.rds_groups import bits_of, mpx, name_groups
+from tests.support.alerts import CONFIG, FakeActions, latest, newest, pack
+from tests.support.audio import EnergyVad
 from tests.support.fakes.clock import FakeClock
+from tests.support.pipeline import PLAN, FakeTranscriber, FakeTranslator, station
 from tests.support.wait import wait_for
 from wavescribe.alerts import Alerter, parse_alerts
 from wavescribe.alerts.cap import NS, to_cap
@@ -96,7 +95,7 @@ class Rig:
 
 
 def test_a_silent_station_raises_one_alert_and_says_once_when_it_is_back(tmp_path: Path) -> None:
-    rig = Rig(tmp_path, SILENCE, translations={"en": "unused", "uk": "Немає звуку з Rádio A."})
+    rig = Rig(tmp_path, SILENCE, translations={"en": "unused", "de": "Kein Ton von Rádio A."})
     rig.tick()
     rig.live["a"] = dict(DOWN)
     rig.tick()
@@ -105,7 +104,7 @@ def test_a_silent_station_raises_one_alert_and_says_once_when_it_is_back(tmp_pat
     rig.tick(5)
     assert rig.actions.calls == [
         ("notify", "CRITICAL · station-silent · Rádio A", "No audio from Rádio A for 5 minutes."),
-        ("speak", "Lesya", "Немає звуку з Rádio A."),  # the voice's intro is for words heard
+        ("speak", "Anna", "Kein Ton von Rádio A."),  # the voice's intro is for words heard
     ]
     [alert] = rig.alerts()
     assert (alert["kind"], alert["language"], alert["quote"], alert["terms"]) == (

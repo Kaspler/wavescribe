@@ -14,8 +14,17 @@ from pathlib import Path
 
 import pytest
 
-from tests.radio.test_radio_claims import power  # noqa: F401
-from tests.radio.test_radio_dropouts import (  # noqa: F401 (plug, usb: fixtures)
+from tests.support.radio import (  # noqa: F401
+    A,
+    B,
+    heard,
+    power,
+    radio_app,
+    sky,
+    stations,
+    view,
+)
+from tests.support.receivers import (  # noqa: F401 (plug, usb: fixtures)
     C,
     centre,
     covering,
@@ -26,7 +35,6 @@ from tests.radio.test_radio_dropouts import (  # noqa: F401 (plug, usb: fixtures
     usb,
     written_by,
 )
-from tests.radio.test_radio_keeper import A, B, heard, radio_app, sky, stations, view  # noqa: F401
 from tests.support.wait import wait_for
 
 MOVED_OFF = "Waits for A: you moved B, which was covering it, elsewhere."
@@ -218,10 +226,10 @@ def test_the_persons_next_move_or_use_of_the_receiver_lifts_it(
             back = undo(r, "b")  # back where it covered: it hears them there
             assert round(back["receiver"]["center_mhz"] * 1e6) == there and back["waiting"] == []
         elif how == "hand tuner":
-            status, st = r.call("POST", "/api/manage/live/b", {"mhz": 98.3, "from": "listen"})
+            status, st = r.call("POST", "/api/v1/radio/hand/b", {"mhz": 98.3, "from": "listen"})
             assert status == 200 and st["open"], st
             assert "b" not in r.app.keeper.moved_off
-            assert r.call("DELETE", "/api/manage/live/b")[0] == 200
+            assert r.call("DELETE", "/api/v1/radio/hand/b")[0] == 200
         else:
             r.app.radio.start_scan({"device": "b", "start_mhz": 97.0, "stop_mhz": 99.0})
             assert "b" not in r.app.keeper.moved_off

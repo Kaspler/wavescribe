@@ -3,7 +3,7 @@ from dataclasses import replace
 
 import pytest
 
-from tests.pipeline.test_pipeline import station
+from tests.support.pipeline import station
 from wavescribe.radio import bandplan
 from wavescribe.radio.bandplan import (
     BANDS_PATH,

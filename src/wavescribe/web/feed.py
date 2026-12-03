@@ -65,7 +65,7 @@ from wavescribe.units import GB
 if TYPE_CHECKING:
     from wavescribe.web.server import Handler
 
-_REQUEST = object()  # what may be read is as the request says (``Handler._exports``)
+_REQUEST = object()  # what may be read is as the request says (``Handler.exports``)
 NDJSON = "application/x-ndjson; charset=utf-8"
 log = logging.getLogger(__name__)
 
@@ -304,7 +304,7 @@ def handle_get(h: Handler, path: str, query: dict[str, str]) -> bool:
     if path == "/healthz":
         hub = h.server.hub
         ready = bool(hub.pipeline and hub.pipeline.ready)
-        h._json(
+        h.send_json(
             {"ok": ready, "version": __version__},
             HTTPStatus.OK if ready else HTTPStatus.SERVICE_UNAVAILABLE,
         )
@@ -312,13 +312,13 @@ def handle_get(h: Handler, path: str, query: dict[str, str]) -> bool:
     if path != "/metrics" and not path.startswith("/feed/v1/"):
         return False
     g = grant(h, query, "read")
-    if not h._let_in(g):
+    if not h.let_in(g):
         return True
     if g is not None and g.token is not None and path in CONTENT and _terms_refused(h):
         return True
     if path == "/metrics":
         body = metrics(h).encode()
-        h._send(HTTPStatus.OK, body, "text/plain; version=0.0.4; charset=utf-8")
+        h.send_body(HTTPStatus.OK, body, "text/plain; version=0.0.4; charset=utf-8")
     elif path == "/feed/v1/events":
         events(h, query)
     elif path == "/feed/v1/utterances":
@@ -328,11 +328,11 @@ def handle_get(h: Handler, path: str, query: dict[str, str]) -> bool:
     elif path == "/feed/v1/catches":
         catches(h, query)
     elif path == "/feed/v1/stations":
-        h._json(stations(h))
+        h.send_json(stations(h))
     elif path == "/feed/v1/node":
-        h._json(node(h))
+        h.send_json(node(h))
     else:
-        h._json({"error": "no such feed endpoint"}, HTTPStatus.NOT_FOUND)
+        h.send_json({"error": "no such feed endpoint"}, HTTPStatus.NOT_FOUND)
     return True
 
 
@@ -350,7 +350,7 @@ def _terms_refused(h: Handler) -> bool:
     refusal = terms.terms_needed("send", carrying_on=True)
     if refusal is None:
         return False
-    h._json({"error": str(refusal), "code": "terms"}, HTTPStatus.CONFLICT)
+    h.send_json({"error": str(refusal), "code": "terms"}, HTTPStatus.CONFLICT)
     return True
 
 
@@ -362,21 +362,21 @@ def handle_post(h: Handler, path: str, query: dict[str, str]) -> bool:
         return False
     app = h.server.hub.app
     if app is None:
-        h._json({"error": "this run can't take pushed events"}, HTTPStatus.CONFLICT)
+        h.send_json({"error": "this run can't take pushed events"}, HTTPStatus.CONFLICT)
         return True
     if (pushed := grant(h, query, "push")) is None:
-        h._unauthorised("pushing needs a feed token with the push scope")
+        h.send_unauthorised("pushing needs a feed token with the push scope")
         return True
     from wavescribe import terms
 
     # What another Wavescribe pushes becomes stations here: not before the terms are accepted.
     # The sender keeps it and tries again (an older acceptance lets it carry on).
     if (refusal := terms.terms_needed("station", carrying_on=True)) is not None:
-        h._json({"error": str(refusal), "code": "terms"}, HTTPStatus.CONFLICT)
+        h.send_json({"error": str(refusal), "code": "terms"}, HTTPStatus.CONFLICT)
         return True
     ctype = (h.headers.get("Content-Type") or "").split(";")[0].strip().lower()
     if ctype != "application/json":  # a page can't send this cross-site without asking first
-        h._json(
+        h.send_json(
             {"error": "send JSON (Content-Type: application/json)"},
             HTTPStatus.UNSUPPORTED_MEDIA_TYPE,
         )
@@ -386,29 +386,29 @@ def handle_post(h: Handler, path: str, query: dict[str, str]) -> bool:
     except ValueError:
         length = -1
     if length < 0:
-        h._json({"error": "bad Content-Length"}, HTTPStatus.BAD_REQUEST)
+        h.send_json({"error": "bad Content-Length"}, HTTPStatus.BAD_REQUEST)
         return True
     if length > MAX_INGEST:
-        h._json({"error": "too large"}, HTTPStatus.REQUEST_ENTITY_TOO_LARGE)
+        h.send_json({"error": "too large"}, HTTPStatus.REQUEST_ENTITY_TOO_LARGE)
         return True
     try:
         body = jsonsafe.loads(h.rfile.read(length) or b"{}")
         counts = app.ingest(body, sender=pushed.token)  # its cap counts what this token made
     except Refusal as e:  # nothing kept, with a code: other_token
         if e.code is None:
-            h._json({"error": str(e)[:300]}, HTTPStatus.BAD_REQUEST)
+            h.send_json({"error": str(e)[:300]}, HTTPStatus.BAD_REQUEST)
         else:
-            h._json({"error": str(e), **fields(e)}, HTTPStatus.CONFLICT)
+            h.send_json({"error": str(e), **fields(e)}, HTTPStatus.CONFLICT)
         return True
     except ValueError as e:  # not JSON, or an event that isn't taken: the message says which
-        h._json({"error": str(e)[:300]}, HTTPStatus.BAD_REQUEST)
+        h.send_json({"error": str(e)[:300]}, HTTPStatus.BAD_REQUEST)
         return True
     except TypeError:  # a shape the checks didn't foresee: nothing internal goes back
-        h._json({"error": "malformed events"}, HTTPStatus.BAD_REQUEST)
+        h.send_json({"error": "malformed events"}, HTTPStatus.BAD_REQUEST)
         return True
     # 200 even when some events were refused: an error status would make the sender retry
     # the whole batch and repeat the events that were taken.
-    h._json(counts)
+    h.send_json(counts)
     return True
 
 
@@ -422,9 +422,9 @@ def ticket(h: Handler) -> None:
     app = h.server.hub.app
     token_id = app.token_id(token_of(h, {}), "read", here=h._here()) if app is not None else None
     if token_id is None:
-        h._unauthorised("a ticket is had for a read token, sent as Authorization: Bearer …")
+        h.send_unauthorised("a ticket is had for a read token, sent as Authorization: Bearer …")
         return
-    h._json({"ticket": h.server.hub.tickets.issue(token_id), "expires_in": TICKET_TTL_S})
+    h.send_json({"ticket": h.server.hub.tickets.issue(token_id), "expires_in": TICKET_TTL_S})
 
 
 def _context(h: Handler) -> tuple[dict[str, Any], dict[str, Any]]:
@@ -443,7 +443,7 @@ def _via(h: Handler) -> Callable[[str], list[str]]:
 def node(h: Handler) -> dict[str, Any]:
     hub = h.server.hub
     _, n = _context(h)
-    leaving = h._exports()  # another machine counts only the stations it is shown
+    leaving = h.exports()  # another machine counts only the stations it is shown
     shown = [s for s in hub.config.stations if leaving is None or s.id in leaving.stations]
     langs = sorted({t for s in shown for t in s.translation_targets})
     return {
@@ -453,7 +453,7 @@ def node(h: Handler) -> dict[str, Any]:
         "stations": len(shown),
         "translation_languages": langs,
         "store": hub.store is not None,
-        "ask": h._ask_unavailable() is None,
+        "ask": h.ask_unavailable() is None,
     }
 
 
@@ -461,7 +461,7 @@ def stations(h: Handler, leaving: Any = _REQUEST) -> list[dict[str, Any]]:
     """The stations, without the ones whose radio stays here when another machine asks
     (``leaving``: what may leave, None for all; by default as the request says)."""
     hub = h.server.hub
-    leaving = h._exports() if leaving is _REQUEST else leaving
+    leaving = h.exports() if leaving is _REQUEST else leaving
     ok = None if leaving is None else leaving.stations
     status = hub.status()
     running = status.get("stations", {})
@@ -523,7 +523,7 @@ def utterances(h: Handler, query: dict[str, str]) -> None:
     try:
         rows = _select(h, query)
     except (ValueError, OverflowError) as e:  # not a number, or one too large for the store
-        h._json({"error": f"bad parameter: {e}"}, HTTPStatus.BAD_REQUEST)
+        h.send_json({"error": f"bad parameter: {e}"}, HTTPStatus.BAD_REQUEST)
         return
     stations_, node_ = _context(h)
     langs = _list(query.get("langs"))
@@ -534,7 +534,7 @@ def utterances(h: Handler, query: dict[str, str]) -> None:
     fmt = query.get("format", "json")
     if fmt == "ndjson":
         body = "".join(to_json(e) + "\n" for e in events_)
-        h._send(HTTPStatus.OK, body.encode(), "application/x-ndjson; charset=utf-8")
+        h.send_body(HTTPStatus.OK, body.encode(), "application/x-ndjson; charset=utf-8")
     elif fmt == "csv":
         out = io.StringIO()
         cols = langs or sorted({k for e in events_ for k in e["translations"]})
@@ -571,7 +571,7 @@ def utterances(h: Handler, query: dict[str, str]) -> None:
         h.end_headers()
         h.wfile.write(body)
     else:
-        h._json(events_)
+        h.send_json(events_)
 
 
 def alerts(h: Handler, query: dict[str, str]) -> None:
@@ -580,7 +580,7 @@ def alerts(h: Handler, query: dict[str, str]) -> None:
     try:
         since = _epoch(query, "since")
     except ValueError as e:
-        h._json({"error": f"bad parameter: {e}"}, HTTPStatus.BAD_REQUEST)
+        h.send_json({"error": f"bad parameter: {e}"}, HTTPStatus.BAD_REQUEST)
         return
     leaving = hub.exports()
     # Catching up (``since``) reads further back than the recent ones a page shows: a client
@@ -588,7 +588,7 @@ def alerts(h: Handler, query: dict[str, str]) -> None:
     found = hub.alerts(leaving) if since is None else hub.alerts(leaving, ALERTS_SINCE_MAX)
     rows = [a for a in found if since is None or (a.get("last_at") or 0) >= since]
     langs = _list(query.get("langs"))
-    h._json(
+    h.send_json(
         [
             alert_event(a, stations_, node_, languages=langs, context=_before(hub, a, leaving))
             for a in rows
@@ -630,9 +630,9 @@ def catches(h: Handler, query: dict[str, str]) -> None:
     try:
         args = catch_filter(query)
     except ValueError as e:
-        h._json({"error": str(e)}, HTTPStatus.BAD_REQUEST)
+        h.send_json({"error": str(e)}, HTTPStatus.BAD_REQUEST)
         return
-    h._json(hub.store.catches(**args, exports=hub.exports()) if hub.store else [])
+    h.send_json(hub.store.catches(**args, exports=hub.exports()) if hub.store else [])
 
 
 def _before(hub: Any, alert: dict[str, Any], leaving: Any) -> list[dict[str, Any]]:
@@ -677,7 +677,7 @@ def events(  # noqa: C901 - subscribe, read the mark, replay, then live: one str
     want = set(_list(query.get("events")) or ["utterance", "alert"])
     allowed = notify_allowed(h)
     if "notify" in want and not allowed:
-        h._json({"error": NOTIFY_HERE_ONLY, "code": "notify_here_only"}, HTTPStatus.FORBIDDEN)
+        h.send_json({"error": NOTIFY_HERE_ONLY, "code": "notify_here_only"}, HTTPStatus.FORBIDDEN)
         return
     # The program on this machine says the person turned its notifications off: none is posted
     # another way while this stream is open (alerts/notify.py); from anywhere else, ignored
@@ -689,20 +689,20 @@ def events(  # noqa: C901 - subscribe, read the mark, replay, then live: one str
         since = _epoch(query, "since")
         start = _start(h, query)
     except ValueError as e:
-        h._json({"error": f"bad parameter: {e}"}, HTTPStatus.BAD_REQUEST)
+        h.send_json({"error": f"bad parameter: {e}"}, HTTPStatus.BAD_REQUEST)
         return
     from wavescribe.web.server import TooManyViewers, lan_downloads
 
     try:  # followers on other machines count towards the same cap as the page's
         q = hub.subscribe(lan=not h._is_local(), marked=True)
     except TooManyViewers:
-        h._busy("too many programs on other machines are following along; try again later")
+        h.send_busy("too many programs on other machines are following along; try again later")
         return
     token = h.token_id
     ended = hub.hold(token, q)  # revoking the token it came with ends it
     if ended is None:
         hub.unsubscribe(q)
-        h._unauthorised()
+        h.send_unauthorised()
         return
     leaving_ = exports_now()
     try:
@@ -945,7 +945,7 @@ def metrics(h: Handler) -> str:
     hub = h.server.hub
     status = hub.status()
     lines: list[str] = []
-    leaving = h._exports()
+    leaving = h.exports()
     ok = None if leaving is None else leaving.stations  # no station whose radio stays here
 
     def shown(rows: dict[str, Any]) -> dict[str, Any]:

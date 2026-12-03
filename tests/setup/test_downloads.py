@@ -1,6 +1,7 @@
 # SPDX-License-Identifier: Apache-2.0
 """Model downloads started from the page. The download is a stand-in child process: no network."""
 
+import os
 import sys
 import time
 from pathlib import Path
@@ -11,17 +12,16 @@ from wavescribe import downloads
 
 
 def test_a_download_still_running_stops_with_serve(tmp_path: Path, monkeypatch) -> None:
-    endless = [sys.executable, "-c", "import time; time.sleep(60)"]
-    monkeypatch.setattr(downloads, "fetch_command", lambda _model: endless)
+    folder = tmp_path / "models" / "m"
+    monkeypatch.setattr(downloads, "fetch_command", lambda _model: _child(folder))
     finished: list[str] = []
     fetching = downloads.Downloads(registry(tmp_path), on_done=finished.append)
     assert fetching.start("m")["state"] == "running"
-    wait_for(lambda: "m" in fetching._procs)
-    child = fetching._procs["m"]
+    child = _pid(folder)
 
     started = time.monotonic()
     fetching.close()
-    assert child.poll() is not None and time.monotonic() - started < 3
+    assert _gone(child) and time.monotonic() - started < 3
     wait_for(lambda: fetching.status()["m"]["state"] == "failed")
     assert fetching.status()["m"]["error"] == "stopped when Wavescribe stopped"
     assert finished == []
@@ -33,9 +33,12 @@ def test_a_download_still_running_stops_with_serve(tmp_path: Path, monkeypatch) 
 def test_a_download_that_fails_shows_the_command_lines_sentence_on_the_page(
     tmp_path: Path, monkeypatch
 ) -> None:
+    """The sentence calls the machine what it is: here one that isn't a Mac."""
     import urllib.error
 
-    from wavescribe import modelfetch
+    from wavescribe import modelfetch, platform
+
+    monkeypatch.setattr(platform, "MACHINE", "computer")
 
     reg = registry(tmp_path)
     refused = urllib.error.URLError(ConnectionRefusedError(61, "Connection refused"))
@@ -50,7 +53,7 @@ def test_a_download_that_fails_shows_the_command_lines_sentence_on_the_page(
     error = fetching.status()["m"]["error"]
     # The whole sentence, with what the page offers in place of "run the same command again".
     assert error == sentence.replace("run the same command again", "start the download again")
-    assert error.startswith("Couldn't download m: this Mac couldn't reach ")
+    assert error.startswith("Couldn't download m: this computer couldn't reach ")
     assert error.endswith("start the download again and it downloads only what is missing.")
     assert "Traceback" not in error and "command" not in error
 
@@ -114,6 +117,21 @@ def _parts(folder: Path, suffix: str) -> list[str]:
     return sorted(p.name for p in folder.glob("*" + suffix))
 
 
+def _pid(folder: Path) -> int:
+    """The stand-in download's process id, from the part-file it names itself in."""
+    [name] = wait_for(lambda: _parts(folder, ".incomplete"))
+    return int(name.split(".")[1])
+
+
+def _gone(pid: int) -> bool:
+    """Whether process ``pid`` has ended and been waited for."""
+    try:
+        os.kill(pid, 0)
+    except ProcessLookupError:
+        return True
+    return False
+
+
 def test_a_download_stopped_on_the_page_keeps_what_the_next_one_continues(
     tmp_path: Path, monkeypatch
 ) -> None:
@@ -122,12 +140,11 @@ def test_a_download_stopped_on_the_page_keeps_what_the_next_one_continues(
     finished: list[str] = []
     fetching = downloads.Downloads(registry(tmp_path), on_done=finished.append)
     fetching.start("m")
-    wait_for(lambda: _parts(folder, ".incomplete"))
-    child = fetching._procs["m"]
+    child = _pid(folder)
 
     started = time.monotonic()
     job = fetching.stop("m")
-    assert time.monotonic() - started < 3 and child.poll() is not None
+    assert time.monotonic() - started < 3 and _gone(child)
     assert job["state"] == "stopped" and job["error"] is None
     assert job["note"] == "what was downloaded is kept: Continue goes on from there"
     assert fetching.status()["m"]["state"] == "stopped" and finished == []
@@ -188,7 +205,7 @@ def test_the_page_stops_a_download_only_from_this_machine(tmp_path: Path, monkey
     try:
         folder = tmp_path / "node" / "models" / "m"
         monkeypatch.setattr(downloads, "fetch_command", lambda _model: _child(folder))
-        assert node.call("POST", "/api/manage/models/m/fetch")[0] == 200
+        assert node.call("POST", "/api/v1/models/m/fetch")[0] == 200
         wait_for(lambda: _parts(folder, ".incomplete"))
         # Another website's form (no header), and a request a proxy forwards: a token is
         # asked for, as of another machine.
@@ -200,7 +217,7 @@ def test_the_page_stops_a_download_only_from_this_machine(tmp_path: Path, monkey
 
         status, job = node.call("POST", stop)  # as the page asks it
         assert status == 200 and job["state"] == "stopped" and "Continue" in job["note"]
-        status, models = node.call("GET", "/api/manage/models")
+        status, models = node.call("GET", "/api/v1/models")
         assert models["downloads"]["m"]["state"] == "stopped"
         status, refused = node.call("POST", "/api/v1/models/other/stop")  # no such model
         assert (status, refused["code"]) == (404, "not_found")
@@ -304,15 +321,15 @@ def test_the_models_view_says_what_is_left_to_download_and_the_room_for_it(
         part.write_bytes(b"p" * 30_000_000)  # what a stopped download kept
         cut = part.parent / "tmp1a2b3c.incomplete"  # a download that lost its power: no resume
         cut.write_bytes(b"c" * 4_000_000)
-        [big] = node.call("GET", "/api/manage/models")[1]["models"]
+        [big] = node.call("GET", "/api/v1/models")[1]["models"]
         assert not big["installed"]
         # The page names it and leads its row with what it does (models.toml's name, summary).
         assert (big["name"], big["summary"]) == ("Big model", "Writes down speech in any language")
         assert (big["have_bytes"], big["left_bytes"]) == (30_000_000, 70_000_000)
         assert (big["cut_bytes"], big["free_bytes"]) == (4_000_000, 50_000_000)
         assert big["disk"] == str(part.stat().st_dev)
-        status, refused = node.call("POST", "/api/manage/models/big/fetch")
-        assert status == 400 and refused["error"].startswith(
+        status, refused = node.call("POST", "/api/v1/models/big/fetch")
+        assert (status, refused["code"]) == (409, "no_room") and refused["error"].startswith(
             "Not enough room on the disk: 70 MB to download and 50 MB free at "
         )
     finally:

@@ -239,8 +239,6 @@ def set_online(app: Any, cls: str, on: object) -> dict[str, Any]:
     from wavescribe.radio import confirmations
     from wavescribe.refusal import Refusal
 
-    if cls not in bandplan.POLICIES:
-        raise JobError(f"{cls!r} isn't a kind of radio", "unknown_class")
     if not isinstance(on, bool):
         raise JobError("on: true or false", "bad_value")
     if cls == "broadcast":

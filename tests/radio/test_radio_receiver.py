@@ -16,12 +16,12 @@ import numpy as np
 import pytest
 
 from tests.fake_world import World
+from tests.support.session import LANDED, RATE, Dongle
 from wavescribe.config import SdrDevice, SdrTuning
 from wavescribe.dsp.wfm import iq_from_u8
 from wavescribe.radio.receiver import LINE_BINS, LINES_PER_S, ReceiverSession
 from wavescribe.sources.sdr import RtlSdrDevice, SdrChannelSource
 
-RATE = 2_400_000
 SKY = {
     "transmitters": [
         {"kind": "wfm", "mhz": 92.4, "ps": "VALLEY"},
@@ -30,18 +30,6 @@ SKY = {
         {"kind": "line", "mhz": 91.3, "level": 0.02},
     ]
 }
-
-
-class Dongle:
-    """Just what a session asks of its dongle."""
-
-    def __init__(self, center_hz: int) -> None:
-        self.config = SdrDevice("a", "SIM00001", center_hz, 20.0)
-        self.load = 0.0
-
-    def attach(self, _consumer: object) -> None: ...
-
-    def detach(self, _consumer: object) -> None: ...
 
 
 class Sky:
@@ -231,9 +219,6 @@ def test_a_voice_between_channels_is_caught_and_a_raised_floor_hides_it() -> Non
     caught = caught_talking()
     assert caught and all(abs(f - 446_057_100) < 1_500 for f in caught)
     assert caught_talking(noise=0.08) == []
-
-
-LANDED = 446.0571
 
 
 def landing_on(transmitters: list[dict], seconds: float) -> list:

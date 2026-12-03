@@ -232,3 +232,18 @@ export function stoppedWords(
     ? said.trim()
     : "What is heard on it no longer leaves this Mac.";
 }
+
+/** A kind's row under What may go online (manage/WhereModels.tsx), as the server gives it: a kind
+ * that can't be switched says where it always is (`fixed`); one that can, what its switch says
+ * (`label`): going, waiting for its confirmation, or staying here. */
+export function onlineWords(row: { switchable?: boolean; online?: boolean; waits?: boolean }): {
+  fixed: string | null;
+  label: string;
+} {
+  if (!row.switchable)
+    return { fixed: row.online ? "Always goes" : "Stays on this Mac", label: "" };
+  return {
+    fixed: null,
+    label: row.online ? "Goes" : row.waits ? "Waits for your confirmation" : "Stays here",
+  };
+}

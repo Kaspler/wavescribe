@@ -1,7 +1,15 @@
 // Choosing a language by its name in English, in the language itself, or its tag.
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { LANGS, canonicalTag, findLangs, pick, resolveLang } from "../src/lib/lang.ts";
+import {
+  LANGS,
+  canonicalTag,
+  findLangs,
+  originalBeside,
+  pick,
+  resolveLang,
+  shownLang,
+} from "../src/lib/lang.ts";
 
 test("a name in English, in the language itself, or a tag finds it", () => {
   assert.equal(findLangs("ukr", LANGS)[0], "uk");
@@ -59,4 +67,24 @@ test("a line is shown in the reader's language: translated, or as heard when it 
     "in its own language",
   );
   assert.deepEqual(pick(line("es-ES"), spanish, "en"), ["in es-ES", "es-ES", "untranslated"]);
+});
+
+test("each reader picks the language to read in, with or without the original beside it", () => {
+  const st = { language: "es", translate_to: ["de", "fr"] };
+  // reading in German: with the original asked for, every line's original is beside it
+  const de = shownLang(st, "de");
+  assert.equal(de, "de");
+  assert.equal(originalBeside(true, de, st.language, null), "all");
+  // without it, none; a line clicked shows its own original only
+  assert.equal(originalBeside(false, de, st.language, null), null);
+  assert.equal(originalBeside(false, de, st.language, "line-3"), "one");
+  // another reader, in French, makes their own choice
+  assert.equal(originalBeside(true, shownLang(st, "fr"), st.language, null), "all");
+  // reading as heard: there is nothing beside the original, whatever is asked
+  const heard = shownLang(st, "es");
+  assert.equal(heard, "es");
+  assert.equal(originalBeside(true, heard, st.language, null), null);
+  assert.equal(originalBeside(false, heard, st.language, "line-3"), null);
+  // a reader with no language of their own reads it as heard
+  assert.equal(originalBeside(true, shownLang(st, null), st.language, null), null);
 });

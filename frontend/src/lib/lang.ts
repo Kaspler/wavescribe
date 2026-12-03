@@ -57,6 +57,20 @@ export function shownLang(st: Station, readerLang: string | null): string {
   return st.translate_to.find((t) => sameLang(t, readerLang)) || st.translate_to[0] || st.language;
 }
 
+/** What of the original is beside a paragraph read in `shown`, for a station heard in `heardIn`:
+ * every line's ("all") where the reader asked for the original (`src`, their own choice), else
+ * only the line they clicked (`reveal`, "one"); nothing where they read it as heard. */
+export function originalBeside(
+  src: boolean,
+  shown: string,
+  heardIn: string,
+  reveal: string | null,
+): "all" | "one" | null {
+  if (sameLang(shown, heardIn)) return null;
+  if (src) return "all";
+  return reveal ? "one" : null;
+}
+
 export type Shown = "" | "pending" | "untranslated";
 /** [text, its language, state] for one utterance in the language shown for its station. A line
  * heard in that language already (one a station in language "auto" told apart) is as it is. */

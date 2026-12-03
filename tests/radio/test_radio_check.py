@@ -4,129 +4,22 @@ sweeps of FM broadcast; and the page's route, which stops what runs on a receive
 check and starts it again."""
 
 import threading
-from collections.abc import Callable, Sequence
+from collections.abc import Sequence
 from pathlib import Path
 from types import SimpleNamespace
 from typing import Any
 
-import numpy as np
 import pytest
 
 from tests.support.app import Running, make_app
+from tests.support.check import OWN, SERIAL, STATIONS, FakeProbe, deaf, heard_world, run, stopped_at
+from tests.support.look import LOOK, power_on_path
 from tests.support.wait import wait_for
 from wavescribe.radio import check, service
 from wavescribe.radio import scan as scanner
 from wavescribe.radio.antennas import Antenna
-from wavescribe.radio.catalog import Catalog
+from wavescribe.radio.bandplan import REGIONS
 from wavescribe.radio.check import OK, PROBLEM, SKIPPED, Check, Subject
-
-SERIAL = "SN0042"
-STATIONS = [88.3 + 1.7 * k for k in range(10)]  # MHz: ten stations across the band
-OWN = check.OWN_FLOOR_DB["R828D"]
-
-# A world: what a sweep at a gain hears, as (floor dB, [(MHz, dB over the floor)]).
-World = Callable[[float], tuple[float, list[tuple[float, float]]]]
-
-
-def heard_world(snr: float = 25.0, above_own: float = 15.0) -> World:
-    """A receiver that hears: ten stations, the floor ``above_own`` over its own at the
-    reference gain, everything following the gain."""
-
-    def world(gain: float) -> tuple[float, list[tuple[float, float]]]:
-        return OWN + above_own + (gain - 40.2), [(f, snr) for f in STATIONS]
-
-    return world
-
-
-def sweep_of(
-    lo: int, hi: int, bin_hz: float, floor: float, stations: list[tuple[float, float]]
-) -> scanner.Sweep:
-    freqs = np.arange(lo, hi, bin_hz, dtype=float)
-    rng = np.random.default_rng(7)
-    db = floor + rng.normal(0, 0.3, len(freqs))
-    for mhz, snr in stations:
-        near = np.abs(freqs - mhz * 1e6)
-        db = np.where(near <= 75_000, floor + snr - near / 75_000 * 3, db)
-    return scanner.Sweep(lo, hi, bin_hz, freqs, db, 1.0)
-
-
-class FakeProbe(check.Probe):
-    def __init__(
-        self,
-        world: World | None = None,
-        *,
-        usb: Any = "plugged in",
-        seen: int | None = 1,
-        held: dict[str, Any] | None = None,
-        tool: bool = True,
-        tuner: tuple[bool, str | None] = (True, "R828D"),
-        fail: Exception | None = None,
-        listing: dict[str, str] | None = None,
-        names: int = 0,
-        gate: threading.Event | None = None,
-    ) -> None:
-        self.world = world or heard_world()
-        self._usb = {SERIAL: None} if usb == "plugged in" else usb
-        self._seen, self._held, self._tool, self._tuner = seen, held, tool, tuner
-        self.fail, self._listing, self.names, self.gate = fail, listing, names, gate
-        self.sweeps: list[float] = []
-        self.serial = SERIAL
-
-    def usb(self) -> dict[str, Any] | None:
-        return self._usb
-
-    def usb_seen(self) -> int | None:
-        return self._seen
-
-    def held(self, serial: str) -> dict[str, Any] | None:
-        return self._held
-
-    def tool(self) -> bool:
-        return self._tool
-
-    def mac_app(self) -> bool:
-        return False
-
-    def listing(self) -> dict[str, str] | None:
-        return self._listing
-
-    def tuner(self, serial: str) -> tuple[bool, str | None]:
-        return self._tuner
-
-    def sweep(self, serial, lo, hi, *, gain_db, bin_hz, ppm, cancel):  # type: ignore[override]
-        assert serial == self.serial
-        if self.gate is not None:
-            self.gate.wait(5)
-        if cancel.is_set():
-            raise scanner.Cancelled("cancelled")
-        if self.fail is not None:
-            raise self.fail
-        self.sweeps.append(gain_db)
-        floor, stations = self.world(gain_db)
-        return sweep_of(lo, hi, bin_hz, floor, stations)
-
-    def name(self, serial, found, *, gain_db, ppm, cancel):  # type: ignore[override]
-        for k, s in enumerate(f for f in found if f.mode == "wfm"):
-            if k < self.names:
-                s.rds = {"ps": f"NAME{k}", "pi": f"P{k}"}
-
-
-def run(probe: FakeProbe | None = None, **subject: Any) -> dict[str, dict[str, Any]]:
-    c = Check(
-        Subject(**{"id": "a", "serial": SERIAL, "gain_db": 30.0, "region": "cept", **subject}),
-        probe or FakeProbe(),
-    )
-    c.run()
-    assert c.state == "done", c.error
-    return {s["id"]: s for s in c.steps}
-
-
-def stopped_at(steps: dict[str, dict[str, Any]], step: str, finding: str) -> dict[str, Any]:
-    """The check found ``finding`` at ``step`` and went no further."""
-    order = list(steps)
-    assert steps[step]["state"] == PROBLEM and steps[step]["finding"] == finding, steps[step]
-    assert all(steps[s]["state"] == SKIPPED for s in order[order.index(step) + 1 :])
-    return steps[step]["numbers"]
 
 
 def test_a_receiver_that_hears_passes_every_step() -> None:
@@ -216,17 +109,6 @@ def test_a_tuner_not_listed_is_taken_as_an_r820t() -> None:
 
 
 # -- 4: does it hear FM broadcast? -------------------------------------------------------------
-
-
-def deaf(floor_above_own: float, stations: int = 0, at_ref: int | None = None) -> World:
-    """A receiver that hears ``stations`` (``at_ref`` at the reference gain), its floor
-    ``floor_above_own`` over its own at the reference gain."""
-
-    def world(gain: float) -> tuple[float, list[tuple[float, float]]]:
-        n = at_ref if at_ref is not None and 40 <= gain <= 41 else stations
-        return OWN + floor_above_own + (gain - 40.2), [(f, 20.0) for f in STATIONS[:n]]
-
-    return world
 
 
 def test_only_its_own_noise_is_not_connected() -> None:
@@ -520,12 +402,23 @@ def test_cancelled_midway() -> None:
 def radio(tmp_path: Path, monkeypatch: pytest.MonkeyPatch):
     monkeypatch.setattr(service.holders, "held_elsewhere", dict)  # never this Mac's dongles
     r = Running(make_app(tmp_path))
-    r.app._radio = service.RadioService(r.app, Catalog(tmp_path / "radio"))
     r.app.settings.update(lambda d: d.setdefault("radio", {}).update(region="cept"))
     dongle = {"id": "x", "serial": SERIAL, "center_mhz": 98.0, "gain_db": 30}
     assert r.call("POST", "/api/v1/receivers", dongle)[0] == 200
     yield r
     r.close()
+
+
+@pytest.mark.parametrize("region", REGIONS)
+def test_a_check_says_first_it_keeps_the_receiver_about_15_seconds(
+    radio: Running, region: str
+) -> None:
+    """The guides' "takes the receiver away from its stations for about 15 seconds": what a
+    check says before it starts, over each region's FM band."""
+    radio.app.settings.update(lambda d: d["radio"].update(region=region))
+    status, before = radio.call("GET", "/api/v1/radio/receivers/x/check")
+    assert status == 200, before
+    assert 10 <= before["before"]["seconds"] <= 20, before
 
 
 def test_the_route_holds_the_receiver_while_it_checks_and_gives_it_back(
@@ -534,16 +427,13 @@ def test_the_route_holds_the_receiver_while_it_checks_and_gives_it_back(
     gate = threading.Event()
     probe = FakeProbe(gate=gate)
     monkeypatch.setattr(check, "Probe", lambda: probe)
-    resumed: list[Any] = []
-    real_resume = radio.app.radio._resume
-    monkeypatch.setattr(radio.app.radio, "_resume", lambda p: (resumed.append(p), real_resume(p)))
 
-    status, before = radio.call("GET", "/api/manage/radio/receivers/x/check")
+    status, before = radio.call("GET", "/api/v1/radio/receivers/x/check")
     assert status == 200 and before["check"] is None
     assert before["before"]["pauses"] == [] and before["before"]["refusal"] is None
     assert 5 <= before["before"]["seconds"] <= 60
 
-    status, out = radio.call("POST", "/api/manage/radio/receivers/x/check")
+    status, out = radio.call("POST", "/api/v1/radio/receivers/x/check")
     assert status == 200 and out["check"]["state"] == "running"
     # While it runs: the keeper sees it held, the receivers list says so, a second POST gives
     # the same run, and a scan is refused.
@@ -551,32 +441,43 @@ def test_the_route_holds_the_receiver_while_it_checks_and_gives_it_back(
     rx = radio.call("GET", "/api/manage/radio")[1]["receivers"][0]
     assert rx["busy_code"] == "check" and rx["checking"] is True
     assert (
-        radio.call("POST", "/api/manage/radio/receivers/x/check")[1]["check"]["started"]
+        radio.call("POST", "/api/v1/radio/receivers/x/check")[1]["check"]["started"]
         == (out["check"]["started"])
     )
     status, err = radio.call("POST", "/api/manage/radio/scan", {"device": "x", "band": "fm"})
     assert status == 400 and err["code"] == "checking"
 
     gate.set()
-    wait_for(
-        lambda: radio.call("GET", "/api/manage/radio/receivers/x/check")[1]["check"]["restored"]
-    )
-    done = radio.call("GET", "/api/manage/radio/receivers/x/check")[1]["check"]
+    wait_for(lambda: radio.call("GET", "/api/v1/radio/receivers/x/check")[1]["check"]["restored"])
+    done = radio.call("GET", "/api/v1/radio/receivers/x/check")[1]["check"]
     assert done["state"] == "done" and [s["state"] for s in done["steps"]] == [OK] * 7
-    assert resumed == [None] and radio.app.keeper.held_by("x") is None
+    # given back with nothing of its own to start again: it had no stations to pause
+    assert radio.app.keeper.held_by("x") is None and done["paused"] == []
+    rx = radio.call("GET", "/api/v1/radio")[1]["receivers"][0]
+    assert rx["busy_code"] is None and not rx["checking"]
 
 
 def test_the_route_refuses_while_the_person_uses_the_receiver(
-    radio: Running, monkeypatch: pytest.MonkeyPatch
+    radio: Running, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    monkeypatch.setattr(radio.app.radio, "_look_holds", lambda rid: rid == "x")
-    status, err = radio.call("POST", "/api/manage/radio/receivers/x/check")
-    assert status == 400 and err["code"] == "looking"
-    assert (
-        radio.call("GET", "/api/manage/radio/receivers/x/check")[1]["before"]["refusal"]["code"]
-        == "looking"
-    )
-    assert radio.call("POST", "/api/manage/radio/receivers/nope/check")[0] == 400
+    power_on_path(tmp_path, monkeypatch)
+    monkeypatch.setenv("FAKE_POWER_HANG", "1")  # the look's sweep holds X until it is stopped
+    status, job = radio.call("POST", LOOK, {"groups": ["amateur"], "rds": False})
+    assert status == 200, job
+    try:
+
+        def refusal() -> dict | None:
+            return radio.call("GET", "/api/v1/radio/receivers/x/check")[1]["before"]["refusal"]
+
+        assert wait_for(refusal, 10)["code"] == "looking"
+        status, err = radio.call("POST", "/api/v1/radio/receivers/x/check")
+        assert status == 409 and err["code"] == "looking"
+    finally:
+        radio.call("DELETE", LOOK)
+    for method in ("GET", "POST", "DELETE"):  # a receiver nobody set up, as every route
+        status, err = radio.call(method, "/api/v1/radio/receivers/nope/check")
+        assert (status, err["code"]) == (404, "not_found"), (method, err)
+        assert err["error"] == "There is no receiver 'nope'."
 
 
 def test_the_clients_read_of_a_check_carries_the_header_the_server_asks_for(
@@ -585,6 +486,6 @@ def test_the_clients_read_of_a_check_carries_the_header_the_server_asks_for(
     from wavescribe.agent.client import Client, Refused
 
     client = Client(radio.url)
-    assert client.manage("/api/manage/radio/receivers/x/check")["check"] is None
-    with pytest.raises(Refused, match="missing X-Wavescribe header"):
-        client.get("/api/manage/radio/receivers/x/check")  # what doctor did first
+    assert client.manage("/api/v1/radio/receivers/x/check")["check"] is None
+    with pytest.raises(Refused, match="this needs a token"):  # nobody's, without the header
+        client.get("/api/v1/radio/receivers/x/check")  # what doctor did first

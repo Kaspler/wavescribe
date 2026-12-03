@@ -12,17 +12,18 @@ from pathlib import Path
 
 import pytest
 
-from tests.radio.test_radio_keeper import radio_app, sky, stations  # noqa: F401 (sky: a fixture)
 from tests.support.app import Running, make_app
+from tests.support.live import tuner_read
+from tests.support.radio import radio_app, stations
+from tests.support.radio import sky as sky  # a fixture
+from tests.support.receivers import file_with
 from tests.support.v1 import call, token
 from tests.support.wait import wait_for
 from wavescribe.config import ConfigError, parse_stations
 from wavescribe.radio import service
 from wavescribe.radio.antennas import KINDS_PATH, AntennaError, build, catalogue, kinds, reach
 from wavescribe.radio.bandplan import R82XX, region_bands
-from wavescribe.radio.catalog import Catalog
 from wavescribe.radio.reach import QUARTER_WAVE
-from wavescribe.sources import sdr
 
 # Kinds made for fixed bands, as the catalogue has them (tuned, near; MHz).
 FIXED = {
@@ -49,28 +50,12 @@ ROW = {"band", "level", "why", "score", "fit"}
 TEXTS = {"tuned", "place"}
 # What the radio view has always given of a kind, and still gives as it was.
 LEGACY = {"key", "name", "group", "picture", "size", "suits_mhz", "weak_mhz", "note"}
-DEVICES = (
-    {"id": "a", "serial": "TEST0001", "center_mhz": 92.0, "gain_db": 20},
-    {"id": "b", "serial": "TEST0002", "center_mhz": 446.1, "gain_db": 20},
-    {"id": "c", "serial": "TEST0003", "center_mhz": 120.3, "gain_db": 20},
-)
-
-
-def file_with(**more: object) -> dict:
-    return {
-        "defaults": {"language": "es-ES", "translate_to": ["en"]},
-        "radio": {"region": "cept", **more.pop("radio", {})},  # type: ignore[dict-item]
-        "device": list(DEVICES),
-        "station": [{"id": "s", "name": "S", "stream": "http://example.test/s"}],
-        **more,
-    }
 
 
 @pytest.fixture
 def node(tmp_path: Path, monkeypatch: pytest.MonkeyPatch):
     monkeypatch.setattr(service.holders, "held_elsewhere", dict)  # never this Mac's dongles
     r = Running(make_app(tmp_path, stations=file_with()))
-    r.app._radio = service.RadioService(r.app, Catalog(tmp_path / "radio"))
     yield r
     r.close()
 
@@ -233,7 +218,7 @@ def test_reach_is_the_tuner_cut_by_the_antenna() -> None:
 
 
 def test_the_radio_view_gives_kinds_antennas_tuners_and_reach(
-    node: Running, monkeypatch: pytest.MonkeyPatch
+    sky: Path, node: Running, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     view = radio(node)
     assert [k["key"] for k in view["antenna_kinds"]] == list(kinds())
@@ -291,8 +276,9 @@ def test_the_radio_view_gives_kinds_antennas_tuners_and_reach(
     }
     assert a["gains_db"] == list(R82XX.gains_db) and a["gains_db"][:2] == [0.9, 1.4]
 
-    monkeypatch.setitem(sdr._tuners, "TEST0001", "R828D")
-    monkeypatch.setitem(sdr._tuners, "TEST0003", "E4000")
+    monkeypatch.setenv("FAKE_RTL_TUNERS", "TEST0003=Elonics E4000")  # A's says R828D
+    tuner_read(node, "a", 92.0)
+    tuner_read(node, "c", 120.3)
     view = radio(node)
     assert receiver(view, "a")["tuner"] == "R828D" and receiver(view, "a")["tuner_checked"]
     c = receiver(view, "c")
@@ -411,7 +397,7 @@ def test_antennas_are_made_changed_linked_and_deleted_on_the_page(node: Running)
 
 
 def test_linking_an_antenna_retunes_and_restarts_nothing(
-    sky: Path,  # noqa: F811 (the fixture, imported above)
+    sky: Path,
     tmp_path: Path,
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
@@ -424,10 +410,9 @@ def test_linking_an_antenna_retunes_and_restarts_nothing(
         live = {sid: r.app.pipeline._live[sid].source for sid in ("valley", "hill")}
 
         def no(*a: object, **k: object) -> None:
-            raise AssertionError("a link reloaded or reconciled")
+            raise AssertionError("a link reconciled")
 
-        monkeypatch.setattr(r.app, "_reload", no)
-        monkeypatch.setattr(r.app.keeper, "reconcile", no)
+        monkeypatch.setattr(r.app.keeper, "reconcile", no)  # a reload shows as new sources
         made = r.call("POST", "/api/v1/radio/antennas", {"kind": "fm"})[1]["antenna"]
         status, rx = r.call("POST", "/api/v1/receivers/a", {"antenna": made["id"]})
         assert status == 200 and rx["antenna"] == "fm"
@@ -452,7 +437,7 @@ def test_tuning_outside_what_the_antenna_is_made_for_is_allowed(node: Running) -
 
 
 def test_the_picker_previews_an_antenna_before_it_is_saved(
-    node: Running, monkeypatch: pytest.MonkeyPatch
+    sky: Path, node: Running, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     path = "/api/v1/radio/antenna_reach"
     status, out = node.call("GET", f"{path}?kind=rod&size_cm=52&place=indoors")
@@ -475,7 +460,8 @@ def test_the_picker_previews_an_antenna_before_it_is_saved(
     coated = node.call("GET", f"{path}?kind=rod&size_cm=52&place=window&coated_glass=true")[1]
     assert level(coated["reach"], "2m") == "unlikely"
     # On a receiver's own tuner: the E4000's gap is left out of where it is tuned.
-    monkeypatch.setitem(sdr._tuners, "TEST0003", "E4000")
+    monkeypatch.setenv("FAKE_RTL_TUNERS", "TEST0003=Elonics E4000")
+    tuner_read(node, "c", 120.3)
     gap = node.call("GET", f"{path}?kind=discone&receiver=c")[1]
     assert not any(x["lo"] < 1200 < x["hi"] for x in gap["tuned_mhz"])
     assert any(
@@ -527,7 +513,6 @@ def test_the_stations_file_may_hold_antennas_and_links_and_the_page_wins(
     links = {"a": {"antenna": "roof"}, "c": {"antenna": "roof"}}
     raw = file_with(antenna=[roof], radio={"receiver": links})
     r = Running(make_app(tmp_path, stations=raw))
-    r.app._radio = service.RadioService(r.app, Catalog(tmp_path / "radio"))
     try:
         view = radio(r)
         [roof] = view["antennas"]
@@ -547,7 +532,7 @@ def test_the_stations_file_may_hold_antennas_and_links_and_the_page_wins(
         assert r.call("POST", "/api/v1/receivers/c", {"antenna": "roof"})[0] == 200
         assert "receiver" not in tomllib.loads(r.app.settings.path.read_text()).get("radio", {})
         status, err = r.call("DELETE", "/api/v1/radio/antennas/roof")
-        assert status == 409 and "stations.toml" in err["error"]
+        assert (status, err["code"]) == (409, "from_file") and "stations.toml" in err["error"]
         # A page antenna on A, over the file's link: deleting it leaves A with none.
         r.call("POST", "/api/v1/radio/antennas", {"name": "Spare", "kind": "whip"})
         assert r.call("POST", "/api/v1/receivers/a", {"antenna": "spare"})[0] == 200

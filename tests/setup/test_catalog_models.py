@@ -31,7 +31,7 @@ from wavescribe.catalog.models import (
     speed_hint,
     to_registry_entry,
 )
-from wavescribe.registry import Licenses, ModelEntry, ModelRegistry, _parse_entry
+from wavescribe.registry import Licenses, ModelEntry, ModelRegistry, parse_entry
 
 GIB = 2**30
 M1_MAX_64 = Machine("Apple M1 Max", 64.0, 32, 8, 2, "27.0.1", 400, 55662788608 / GIB)
@@ -484,7 +484,7 @@ def test_to_registry_entry_passes_registry_validation(hub: FakeHub) -> None:
     found = {m.repo: m for m in search_hf("", "asr")}
     whisper = found["example-org/whisper-large-v3-turbo-asr-fp16-c"]
     raw = to_registry_entry(whisper, "asr")
-    entry = _parse_entry(raw)
+    entry = parse_entry(raw)
     assert entry.id == "whisper-large-v3-turbo-asr-fp16-c"
     assert (entry.source, entry.revision) == (f"hf:{whisper.repo}", whisper.sha)
     assert (entry.license, entry.tier, entry.backend) == ("MIT", "default", "mlx-audio")
@@ -495,9 +495,9 @@ def test_to_registry_entry_passes_registry_validation(hub: FakeHub) -> None:
     for value in raw.values():
         assert isinstance(value, str | bool) or all(isinstance(v, str) for v in value)
 
-    nemotron = _parse_entry(to_registry_entry(found["example-org/nemotron-asr-streaming-d"], "asr"))
+    nemotron = parse_entry(to_registry_entry(found["example-org/nemotron-asr-streaming-d"], "asr"))
     assert nemotron.license == "LicenseRef-OpenMDW-1.1" and nemotron.gated
-    mms = _parse_entry(to_registry_entry(found["example-org/mms-asr-e"], "asr"))
+    mms = parse_entry(to_registry_entry(found["example-org/mms-asr-e"], "asr"))
     assert (mms.tier, mms.license, mms.languages) == ("restricted", "CC-BY-NC-4.0", ("*",))
     with pytest.raises(ValueError, match="isn't offered"):
         to_registry_entry(found["example-org/whisper-small-mlx-b"], "asr")
@@ -565,7 +565,7 @@ def test_registry_entry_for_an_opt_in_model_needs_acceptance(tmp_path: Path) -> 
         languages=("en", "de"),
         offered=True,
     )
-    entry = _parse_entry(to_registry_entry(llama, "translate"))
+    entry = parse_entry(to_registry_entry(llama, "translate"))
     registry = ModelRegistry([entry], {}, tmp_path, Licenses(tmp_path / "accepted.json"))
     assert not registry.licenses.accepted(entry)
     assert entry.license == "LicenseRef-Llama3.2"
@@ -654,7 +654,7 @@ def test_a_registry_entry_takes_its_tier_from_the_licence_not_the_caller() -> No
         languages=(),
         offered=True,
     )
-    assert _parse_entry(to_registry_entry(claimed, "asr")).tier == "restricted"
+    assert parse_entry(to_registry_entry(claimed, "asr")).tier == "restricted"
     with pytest.raises(ValueError, match="isn't offered: its licence is 'other'"):
         to_registry_entry(dataclasses.replace(claimed, license="other"), "asr")
 

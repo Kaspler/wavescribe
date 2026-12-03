@@ -9,7 +9,6 @@ restart forgets it, and what an earlier version wrote of it goes at start."""
 from __future__ import annotations
 
 import json
-import logging
 import sqlite3
 import time
 from pathlib import Path
@@ -17,15 +16,15 @@ from pathlib import Path
 import numpy as np
 import pytest
 
-from tests.alerts.test_rules import pack
-from tests.pipeline.test_pipeline import FakeTranscriber, FakeTranslator
-from tests.pipeline.test_segmenter import EnergyVad, silence
+from tests.support.alerts import pack
 from tests.support.app import ALERTS, BASE, Running, make_app, registry
+from tests.support.audio import EnergyVad, silence
 from tests.support.fakes.pipeline import NowSource
+from tests.support.logs import json_log as json_log  # a fixture
+from tests.support.pipeline import FakeTranscriber, FakeTranslator
 from tests.support.wait import wait_for
 from wavescribe.app import App
 from wavescribe.config import parse_stations
-from wavescribe.log import JsonFormatter
 from wavescribe.radio import service
 from wavescribe.radio.bandplan import apply_policies
 from wavescribe.radio.catalog import LEFT_OUT, Catalog
@@ -93,28 +92,10 @@ def peak_at(scan: dict, hz: float) -> float:
 
 
 @pytest.fixture
-def json_log(tmp_path: Path):
-    """The app log as serve writes it (``wavescribe.jsonl``: JSON lines, INFO and up)."""
-    path = tmp_path / "wavescribe.jsonl"
-    handler = logging.FileHandler(path, encoding="utf-8")
-    handler.setLevel(logging.INFO)
-    handler.setFormatter(JsonFormatter())
-    root = logging.getLogger("wavescribe")
-    level = root.level
-    root.setLevel(logging.DEBUG)
-    root.addHandler(handler)
-    yield path
-    root.removeHandler(handler)
-    root.setLevel(level)
-    handler.close()
-
-
-@pytest.fixture
 def radio(tmp_path: Path, monkeypatch: pytest.MonkeyPatch):
     """The serve app with one receiver, whose scans of PMR446 find channel 1 busy."""
     monkeypatch.setattr(service.holders, "held_elsewhere", dict)  # never this Mac's dongles
     r = Running(make_app(tmp_path))
-    r.app._radio = service.RadioService(r.app, Catalog(tmp_path / "radio"))
     r.app.settings.update(lambda d: d.setdefault("radio", {}).update(region="cept"))
     dongle = {"id": "x", "serial": "SN0042", "center_mhz": 445.85, "gain_db": 30}
     assert r.call("POST", "/api/v1/receivers", dongle)[0] == 200
@@ -187,7 +168,7 @@ def test_by_default_a_private_find_is_shown_and_never_reaches_the_disk(
     radio.app.store.add_catch(private_catch(time.time()))  # what a watch caught there
     radio.app.marks.save()  # as serve does now and then, and when it stops
 
-    root = tmp_path / "radio"
+    root = tmp_path / "node" / "radio"
     assert not any(t in written(root) for t in TRACES)
     assert scan_files(root) == {}  # a scan of private radio alone: no file at all
     assert private_rows(tmp_path / "node" / "w.db") == NONE
@@ -327,7 +308,7 @@ def test_setting_private_radio_back_to_never_takes_it_off_the_disk_at_once(
     keep = radio.call("POST", "/api/manage/radio/policy/private", {"text_days": 7})
     assert keep[0] == 200
     scan_pmr(radio)
-    root, db = tmp_path / "radio", tmp_path / "node" / "w.db"
+    root, db = tmp_path / "node" / "radio", tmp_path / "node" / "w.db"
     assert str(PMR1) in json.loads((root / "heard.json").read_text("utf-8"))["entries"]
     assert any(t in written(root) for t in TRACES)  # kept: written
     radio.app.store.add_catch(private_catch(time.time()))

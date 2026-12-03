@@ -1,8 +1,8 @@
 // A band's view, for a band whose channels talk now and then: Hear whoever talks (the ear goes
 // round the band's channels in one receiver's window and plays whichever one someone talks on:
-// POST /api/manage/ear/scan) and Watch this band (a watch station writes down whatever is said on
-// them). Which channels, on which receiver, and the words the band's view, Now playing and Caught
-// say them in. Plain functions, so they can be tested without a page.
+// POST /api/v1/radio/ear/scan) and Watch this band (a watch station writes down whatever is said
+// on them). Which channels, on which receiver, and the words the band's view, Now playing and
+// Caught say them in. Plain functions, so they can be tested without a page.
 import { type Band, bandLabel } from "../manage/bands";
 import { talksNowAndThen } from "../manage/catches";
 import { hears } from "../manage/dial";
@@ -22,6 +22,37 @@ export const SCAN_NAME = "Hear whoever talks";
 /** Whether a band's view offers either: narrowband voice that isn't broadcast (which talks all the
  * time) or digital (which gives only noise). */
 export const talksSometimes = (b: Pick<Band, "mode" | "privacy">) => talksNowAndThen(b);
+
+/** The sentence the band's tick shows, and the kind of radio it is about: a refusal's for
+ * another kind than the band's (`privacy`), else the rule's (`ruled`) for the band's kind, else a
+ * refusal's for the kind it named; none otherwise. A tick confirms only that kind (ear.ts
+ * scanThroughV1). */
+export function bandTick(
+  ruled: string | null,
+  privacy: string,
+  refused: { code: string | null; says?: string | null; kind?: string | null } | null,
+): { says: string | null; kind: string | null } {
+  const asked =
+    refused?.code === "acknowledge" && refused.says
+      ? { says: refused.says, kind: refused.kind ?? null }
+      : null;
+  if (asked && asked.kind !== privacy) return asked;
+  if (ruled) return { says: ruled, kind: privacy };
+  return asked ?? { says: null, kind: null };
+}
+
+/** Whether the person's tick, given for the kind `okFor` (null: not given), stands for the
+ * sentence shown now (`shown`, from bandTick): only for the very kind it was given for (`ok`).
+ * Watch this band goes by it (`acked`) only where that sentence is about the band's own kind
+ * (`privacy`); otherwise it asks for its own (undefined). */
+export function tickedFor(
+  okFor: string | null,
+  shown: { says: string | null; kind: string | null },
+  privacy: string,
+): { ok: boolean; acked: boolean | undefined } {
+  const ok = okFor != null && okFor === shown.kind;
+  return { ok, acked: shown.says && shown.kind === privacy ? ok : undefined };
+}
 
 /** The band's channels, lowest first: its own list where it has one (walkie-talkies), else its
  * raster from its start (the mode's usual step where it gives none), to five decimals. */

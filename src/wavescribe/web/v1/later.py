@@ -56,7 +56,6 @@ EXAMPLE = {
     name="list_later_translations",
     scope="read",
     tag="translation",
-    covers=("GET /translate-later",),
     summary="The requests to translate stored lines afterwards: those not finished, and "
     "those finished in the last ten minutes, oldest first",
     response=obj(["requests"], requests=arr(REQUEST)),
@@ -73,7 +72,6 @@ def _list(call: Call) -> Any:
     gate="assistant",
     scope="control",
     tag="translation",
-    covers=("POST /stations/{id}/translate-later",),
     summary="Translate a station's stored lines that have no translation, behind live work",
     body=obj(
         (),
@@ -112,7 +110,6 @@ def _start(call: Call) -> Any:
     name="cancel_later_translation",
     scope="control",
     tag="translation",
-    covers=("DELETE /translate-later/{id}",),
     path_params={"id": JOB_ID},
     summary="Stop a request to translate later: the line under way finishes, no other starts",
     response=obj(["request"], request=REQUEST),

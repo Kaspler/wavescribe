@@ -10,21 +10,22 @@ from pathlib import Path
 import numpy as np
 
 from tests.helpers import requires_ffmpeg
-from tests.pipeline.test_pipeline import (
+from tests.support.audio import EnergyVad, silence, tone
+from tests.support.elsewhere import ElsewhereConnection
+from tests.support.pipeline import (
     PLAN,
-    EnergyVad,
     FakeTranscriber,
     FakeTranslator,
     ListSource,
-    silence,
+    result,
     station,
-    tone,
 )
 from tests.support.wait import wait_for
+from tests.support.web import idle_server, request
 from wavescribe.config import StationsConfig
-from wavescribe.pipeline import Pipeline, fan_out
+from wavescribe.pipeline import Pipeline, Result, fan_out
 from wavescribe.store import Store
-from wavescribe.web.server import Handler, WebHub, WebServer
+from wavescribe.web.server import WebHub, WebServer
 
 
 def start_server(
@@ -49,17 +50,6 @@ def start_server(
     runner = threading.Thread(target=lambda: pipeline.run(until_idle=False), daemon=True)
     runner.start()
     return server, hub, pipeline
-
-
-def request(
-    server: WebServer, method: str, path: str, headers: dict[str, str] | None = None
-) -> tuple[int, bytes]:
-    conn = http.client.HTTPConnection(*server.server_address, timeout=10)
-    if headers is None:
-        headers = {"X-Wavescribe": "1"} if method == "POST" else {}
-    conn.request(method, path, headers=headers)
-    resp = conn.getresponse()
-    return resp.status, resp.read()
 
 
 def test_page_state_start_station_and_live_events() -> None:
@@ -178,12 +168,12 @@ def test_store_backs_history_search_and_replay(tmp_path: Path) -> None:
         store.close()
 
 
-def test_lan_viewers_are_read_only(monkeypatch) -> None:
+def test_lan_viewers_are_read_only() -> None:
     server, hub, pipeline = start_server(np.concatenate([tone(2), silence(1)]))
-    monkeypatch.setattr(Handler, "_is_local", lambda _self: False)
     try:
-        assert json.loads(request(server, "GET", "/api/state")[1])["can_control"] is False
-        status, body = request(server, "POST", "/api/pause")
+        state = json.loads(request(server, "GET", "/api/state", elsewhere=True)[1])
+        assert state["can_control"] is False
+        status, body = request(server, "POST", "/api/pause", elsewhere=True)
         assert status == 403 and b"read-only" in body
         assert hub.status()["stations"] == {}
     finally:
@@ -209,14 +199,21 @@ def test_check_port_refuses_a_port_another_program_holds_on_loopback() -> None:
 
 
 def test_history_is_kept_per_station() -> None:
+    from dataclasses import replace
+
     from wavescribe.web import server as web
+
+    def said(sid: str, seq: int, t: float) -> Result:
+        r = result(sid, "words", t)
+        r.utterance = replace(r.utterance, seq=seq)
+        return r
 
     hub = WebHub(StationsConfig((station("a"), station("b")), Path("t.toml")), PLAN, {})
     for i in range(web.RECENT_PER_STATION + 5):
-        hub._remember({"key": f"a:{i}", "station": "a", "t_start": 100.0 + i})
-    hub._remember({"key": "b:0", "station": "b", "t_start": 50.0})
+        hub.on_result(said("a", i, 100.0 + i))
+    hub.on_result(said("b", 0, 50.0))
     recent = hub.state()["recent"]
-    assert recent[0]["key"] == "b:0"  # the quiet station's line survives the chatty one
+    assert recent[0]["key"] == "b:s0"  # the quiet station's line survives the chatty one
     assert len(recent) == web.RECENT_PER_STATION + 1
 
 
@@ -235,8 +232,7 @@ def test_audio_tap_fans_out_pcm_only_to_listeners() -> None:
 
 
 def test_alerts_feed_and_cap_export(tmp_path: Path) -> None:
-    from tests.alerts.test_alerts import make, settle
-    from tests.pipeline.test_store import result
+    from tests.support.alerts import make, settle
 
     store = Store(tmp_path / "w.db")
     alerter, _, _, _, seen = make(tmp_path, {"en": "Water cut tomorrow in Vila Nova."}, store=store)
@@ -262,17 +258,8 @@ def test_alerts_feed_and_cap_export(tmp_path: Path) -> None:
         store.close()
 
 
-def idle_server(store: Store | None = None, *, behind_proxy: bool = False):
-    hub = WebHub(StationsConfig((station("a"),), Path("t.toml")), PLAN, {}, store=store)
-    server = WebServer(("127.0.0.1", 0), hub, behind_proxy)
-    threading.Thread(target=server.serve_forever, daemon=True).start()
-    return server, hub
-
-
 def test_history_opens_around_one_utterance_with_a_bounded_limit(tmp_path: Path) -> None:
     """Show in the transcript, from an alert or a search hit: the words around it."""
-    from tests.pipeline.test_store import result
-
     store = Store(tmp_path / "w.db")
     ids = [store.add_transcript(result("a", f"frase {i}", 1000.0 + i)) for i in range(400)]
     server, hub = idle_server(store)
@@ -421,15 +408,15 @@ def test_other_machines_get_only_so_many_live_streams(monkeypatch) -> None:
     from wavescribe.web import server as web
 
     monkeypatch.setattr(web, "MAX_REMOTE_SUBSCRIBERS", 1)
-    monkeypatch.setattr(Handler, "_is_local", lambda _self: False)
     server, hub = idle_server()
     try:
-        conn = http.client.HTTPConnection(*server.server_address, timeout=10)
+        conn = ElsewhereConnection(server)
         conn.request("GET", "/api/events")
         assert conn.getresponse().status == 200
-        status, body = request(server, "GET", "/api/events")
+        status, body = request(server, "GET", "/api/events", elsewhere=True)
         assert status == 503 and b"too many pages" in body
-        assert request(server, "GET", "/api/state")[0] == 200  # the rest of the page works
+        # the rest of the page works
+        assert request(server, "GET", "/api/state", elsewhere=True)[0] == 200
         hub.unsubscribe(hub.subscribe())  # and so does following along on this machine
         conn.close()
     finally:
@@ -445,18 +432,16 @@ def test_closing_the_hub_ends_every_live_stream() -> None:
     assert here.get_nowait() is None and there.get_nowait() is None
 
 
+@requires_ffmpeg
 def test_other_machines_get_only_so_many_recordings_decoded_at_once(
     tmp_path: Path, monkeypatch
 ) -> None:
-    from tests.pipeline.test_store import result
     from wavescribe.store import AudioArchive
 
     store = Store(tmp_path / "w.db", archive=AudioArchive(tmp_path / "audio"))
-    segment = store.add_transcript(result("a", "Bom dia", 1000.0))
+    segment = store.add_transcript(result("a", "Bom dia", time.time()))
     assert segment is not None and store.archive is not None
-    store.archive.root.mkdir(parents=True, exist_ok=True)  # the archive's thread may not have yet
-    (store.archive.root / "a.ogg").write_bytes(b"OggS")
-    store._saved(segment, "a.ogg", 4)
+    wait_for(lambda: store.audio_file(segment) is not None)  # its sound, kept as it was heard
     decoding, finish = threading.Event(), threading.Event()
 
     def slow_decode(_path: Path) -> bytes:
@@ -470,19 +455,18 @@ def test_other_machines_get_only_so_many_recordings_decoded_at_once(
     answers: list[int] = []
     wav = f"/api/segments/{segment}/audio.wav"
     try:
-        first = threading.Thread(target=lambda: answers.append(request(server, "GET", wav)[0]))
-        monkeypatch.setattr(Handler, "_is_local", lambda _self: False)
+        first = threading.Thread(
+            target=lambda: answers.append(request(server, "GET", wav, elsewhere=True)[0])
+        )
         first.start()
         assert decoding.wait(10)
-        status, body = request(server, "GET", wav)
+        status, body = request(server, "GET", wav, elsewhere=True)
         assert status == 503 and b"try again" in body
-        monkeypatch.setattr(Handler, "_is_local", lambda _self: True)
         finish.set()
         assert request(server, "GET", wav)[0] == 200  # this machine never waits its turn
         first.join(10)
         assert answers == [200]
-        monkeypatch.setattr(Handler, "_is_local", lambda _self: False)
-        assert request(server, "GET", wav)[0] == 200  # the place is free again
+        assert request(server, "GET", wav, elsewhere=True)[0] == 200  # the place is free again
     finally:
         finish.set()
         hub.close()
@@ -491,8 +475,6 @@ def test_other_machines_get_only_so_many_recordings_decoded_at_once(
 
 
 def test_a_time_window_goes_on_by_since_id_and_misses_nothing(tmp_path: Path) -> None:
-    from tests.pipeline.test_store import result
-
     store = Store(tmp_path / "w.db")
     now = time.time()
     # Station b runs a few seconds behind: its utterance starts before a's second one, and is
@@ -538,7 +520,7 @@ def test_ids_in_urls_take_plain_digits_only(tmp_path: Path) -> None:
         store.close()
 
 
-def test_why_a_model_did_not_load_stays_on_this_machine(monkeypatch) -> None:
+def test_why_a_model_did_not_load_stays_on_this_machine() -> None:
     def unloadable(_entry, _path):
         raise OSError("no such file: /home/owner/models/whisper/weights.npz")
 
@@ -551,8 +533,8 @@ def test_why_a_model_did_not_load_stays_on_this_machine(monkeypatch) -> None:
         [(model, why)] = here.items()
         assert "/home/owner" in why
 
-        monkeypatch.setattr(Handler, "_is_local", lambda _self: False)
-        errors = json.loads(request(server, "GET", "/api/state")[1])["status"]["models"]["errors"]
+        there = json.loads(request(server, "GET", "/api/state", elsewhere=True)[1])
+        errors = there["status"]["models"]["errors"]
         assert list(errors) == [model] and "owner" not in errors[model]
         assert "log on the Wavescribe machine" in errors[model]
         live = hub.for_lan("status", hub.status())

@@ -11,13 +11,13 @@ from pathlib import Path
 
 import pytest
 
-from tests.core.test_app import heard
-from tests.radio.test_radio_keeper import radio_app
 from tests.support.app import BASE, Running
 from tests.support.fakes.pipeline import LINGER_CAP_S, PROMPT_S, LingeringSource
+from tests.support.feed import TOOK, push_as
+from tests.support.kept import heard
+from tests.support.radio import radio_app
 from tests.support.v1 import call, token
 from tests.support.wait import wait_for
-from tests.web.test_feed_push_sender import TOOK, push_as
 from wavescribe.config import Station
 
 MOVED = "http://example.test/a-moved"

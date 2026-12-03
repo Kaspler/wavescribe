@@ -1,4 +1,4 @@
-// The journey as the server keeps it (GET /api/manage/setup), loaded once for the app shell, which
+// The journey as the server keeps it (GET /api/v1/setup), loaded once for the app shell, which
 // opens the journey first while it isn't finished and this home isn't in use yet.
 import { v1 } from "../lib/http";
 import { emit } from "../lib/store";

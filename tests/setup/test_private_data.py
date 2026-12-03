@@ -16,7 +16,7 @@ from pathlib import Path
 import pytest
 
 from tests.helpers import free_port
-from tests.setup.test_ready import ready_file, serve_env
+from tests.support.serve import ready_file, serve_env
 from wavescribe import platform
 
 pytestmark = pytest.mark.skipif(not platform.OWNER_RIGHTS, reason="no owner rights here")

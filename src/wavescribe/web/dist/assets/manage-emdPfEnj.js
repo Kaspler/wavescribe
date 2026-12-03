@@ -1,0 +1,1 @@
+import{ol as e}from"./index-BDEBGhK1.js";var t=e({});export{t};

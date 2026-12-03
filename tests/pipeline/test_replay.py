@@ -5,8 +5,7 @@ from pathlib import Path
 
 import pytest
 
-from tests.alerts.test_alerts import CONFIG
-from tests.alerts.test_rules import pack, tracked_example
+from tests.support.alerts import CONFIG, pack, tracked_example
 from wavescribe.alerts import parse_alerts
 from wavescribe.alerts.replay import replay
 

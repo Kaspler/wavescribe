@@ -17,72 +17,7 @@ import pytest
 
 from tests.helpers import free_port
 from tests.story_fixture import StoryError, load_story, running
-
-STORY: dict[str, Any] = {
-    "start": "2026-12-02T09:30:00",
-    "stations": {
-        "fjordlys": {"name": "Radio Fjordlys", "ps": "FJORDLYS", "lang": "da", "source": "radio"},
-        "pineta": {"name": "Radio Pineta", "lang": "it", "source": "internet"},
-    },
-    "lines": [
-        {
-            "id": "e-1",
-            "at_s": -1200,
-            "station": "fjordlys",
-            "text": "Færgen sejler en time senere i eftermiddag.",
-            "translations": {"en": "The ferry sails an hour later this afternoon."},
-        },
-        {
-            "id": "e-2",
-            "at_s": -600,
-            "station": "pineta",
-            "text": "Il mercato si sposta in piazza domani.",
-            "translations": {"en": "The market moves to the square tomorrow."},
-        },
-        {
-            "id": "l-1",
-            "at_s": 0.5,
-            "station": "fjordlys",
-            "text": "Broen ved havnen er lukket i dag.",
-            "translations": {"en": "The bridge by the harbour is closed today."},
-        },
-        {
-            "id": "l-2",
-            "at_s": 1.5,
-            "station": "pineta",
-            "text": "Stasera concerto gratuito in piazza.",
-            "translations": {"en": "A free concert in the square tonight."},
-        },
-    ],
-    "rules": [{"id": "bridge-closed", "words": ["lukket"], "languages": ["da"]}],
-    "alert": {"line": "l-1"},
-    "described_rules": [
-        {"id": "ferry", "text": "Tell me when the ferry times change.", "matches": ["e-1"]}
-    ],
-    "summary": {
-        "at_s": -300,
-        "points": [
-            {"text": "The ferry sails an hour later this afternoon.", "lines": ["e-1"]},
-            {"text": "The market moves to the square tomorrow.", "lines": ["e-2"]},
-        ],
-    },
-    "ask": [
-        {
-            "question": "What did they say about the ferry?",
-            "answer": "It sails an hour later this afternoon.",
-            "sources": ["e-1"],
-        }
-    ],
-    "suggest": {"da": ["lukket", "omkørsel"]},
-    "scenes": {
-        "fresh": {"home": "fresh"},
-        "one": {
-            "receivers": {"a": {"antenna": "dipole", "size_cm": 75}},
-            "memory_gb": 16,
-            "free_gb": 80,
-        },
-    },
-}
+from tests.support.story import STORY
 
 
 @pytest.fixture
@@ -135,7 +70,7 @@ def test_a_fresh_home_opens_on_the_terms_with_nothing_set_and_nothing_plugged_in
     with running(story, "fresh", free_port(), tmp_path / "fresh") as f:
         assert wait_for_event(f.directory, "ready")["home"] == "fresh"
         assert call(f.url + "api/state")["stations"] == []
-        steps = {s["id"]: s["state"] for s in call(f.url + "api/manage/setup")["steps"]}
+        steps = {s["id"]: s["state"] for s in call(f.url + "api/v1/setup")["steps"]}
         assert steps["terms"] != "done"
         plugs = {p.name: p.read_text() for p in (f.directory / "plug").iterdir()}
         assert set(plugs.values()) == {"missing"}
@@ -190,4 +125,4 @@ def test_the_page_flows_script_loads() -> None:
     """The nightly page flows run tests/page_flows.py as a script, which no test collects: it
     loads, so a test file moved or renamed under it is noticed here, not on the night."""
     flows = importlib.import_module("tests.page_flows")
-    assert flows.test_story_fixture.STORY
+    assert flows.STORY  # the story, from tests/support/story.py

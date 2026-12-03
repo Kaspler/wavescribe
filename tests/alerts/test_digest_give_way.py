@@ -12,9 +12,10 @@ import numpy as np
 import pytest
 
 import wavescribe.pipeline as pipeline_module
-from tests.alerts.test_digest import NOW, STATIONS, FakeLlm, stocked
-from tests.pipeline.test_pipeline import PLAN, EnergyVad, FakeTranscriber, ListSource
+from tests.support.audio import EnergyVad
+from tests.support.digest import NOW, STATIONS, FakeLlm, stocked
 from tests.support.fakes.clock import FakeClock
+from tests.support.pipeline import PLAN, FakeTranscriber, ListSource
 from tests.support.wait import wait_for
 from wavescribe.digest.answer import Busy, Cancelled
 from wavescribe.digest.calls import DIGEST_PRIORITY, GIVE_WAY_TIMES, model_of

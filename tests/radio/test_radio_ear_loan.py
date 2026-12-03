@@ -14,10 +14,16 @@ from pathlib import Path
 
 import pytest
 
-from tests.radio.test_radio_claims import power  # noqa: F401
-from tests.radio.test_radio_dropouts import plug  # noqa: F401
-from tests.radio.test_radio_keeper import A, B, radio_app, sky, stations  # noqa: F401
 from tests.support.app import Running
+from tests.support.radio import (  # noqa: F401
+    A,
+    B,
+    power,
+    radio_app,
+    sky,
+    stations,
+)
+from tests.support.receivers import plug  # noqa: F401
 from tests.support.v1 import call, token
 from tests.support.wait import wait_for
 from wavescribe.radio import ear as ears

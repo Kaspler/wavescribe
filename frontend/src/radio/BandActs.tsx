@@ -22,6 +22,8 @@ import type { Watching } from "./CaughtList";
 import {
   bandChannels,
   bandOfWatch,
+  bandTick,
+  tickedFor,
   channelNo,
   channelsIn,
   channelWords,
@@ -129,7 +131,11 @@ export interface BandActsProps {
  * for meanwhile (`told`): a button waiting for it points at it, never ticks it. */
 interface Tick {
   tick: string | null;
+  /** The kind of radio the sentence is about. */
+  tickKind: string | null;
   ok: boolean;
+  /** The tick as Watch goes by it (scan.ts tickedFor). */
+  acked: boolean | undefined;
   told: Told;
 }
 const TICK_ID = "rd-band-tick";
@@ -143,11 +149,16 @@ export function BandActs(p: BandActsProps) {
   const here = useWatchesHere(),
     rx = watchDevice(b, p.receivers, p.jobs, p.prefer);
   const refused = m.scanRefusal?.band === b.id ? m.scanRefusal : null;
-  const tick =
-    hearRule(b.privacy, p.policies).tick ??
-    (refused?.code === "acknowledge" ? (refused.says ?? null) : null);
-  const warning = p.policies[b.privacy]?.warning ?? null;
-  const [ok, setOk] = useState(false);
+  const { says: tick, kind: tickKind } = bandTick(
+    hearRule(b.privacy, p.policies).tick,
+    b.privacy,
+    refused,
+  );
+  const warning = p.policies[tickKind ?? b.privacy]?.warning ?? null;
+  // the tick is the person's for the kind its sentence was about: another kind's comes unticked
+  const [okFor, setOkFor] = useState<string | null>(null);
+  const { ok, acked } = tickedFor(okFor, { says: tick, kind: tickKind }, b.privacy);
+  const setOk = (v: boolean) => setOkFor(v ? tickKind : null);
   const told = useTold();
   const scans = m.missing === false,
     watches = here && !!rx;
@@ -167,8 +178,20 @@ export function BandActs(p: BandActsProps) {
           told={told}
         />
       )}
-      {scans && <WhoeverTalks {...p} tick={tick} ok={ok} told={told} />}
-      {watches && <WatchIt {...p} rx={rx!} tick={tick} ok={ok} told={told} />}
+      {scans && (
+        <WhoeverTalks {...p} tick={tick} tickKind={tickKind} ok={ok} acked={acked} told={told} />
+      )}
+      {watches && (
+        <WatchIt
+          {...p}
+          rx={rx!}
+          tick={tick}
+          tickKind={tickKind}
+          ok={ok}
+          acked={acked}
+          told={told}
+        />
+      )}
     </div>
   );
 }
@@ -196,7 +219,7 @@ function WhoeverTalks(p: BandActsProps & Tick) {
       freqs_mhz: freqs,
       mode,
       channel_khz: b.channel_khz,
-      acknowledge: !!tick && ok,
+      acknowledge: tick && ok ? p.tickKind : null,
       receiver: rx,
     });
   // none holds any: the server says which receiver could go there; moved, it is asked again on
@@ -451,7 +474,7 @@ function WatchIt(p: BandActsProps & Tick & { rx: RadioReceiver }) {
           free={others.find((r) => p.jobs[r.id]?.free)?.id ?? null}
           others={others.map((r) => r.id)}
           needsAck={!!tick}
-          acked={tick ? ok : undefined}
+          acked={p.acked}
           onNeed={() => p.told.tell(TICK_ID)}
           watches={watches}
           bands={p.bands}

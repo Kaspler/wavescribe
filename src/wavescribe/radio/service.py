@@ -615,7 +615,7 @@ class RadioService:
         if "online" in changes and not online:
             raise RadioError(
                 "whether a kind of radio may go to a model online is its own switch: "
-                f"POST /api/manage/online/{cls}",
+                f"POST /api/v1/online/{cls}",
                 "own_switch",
             )
         try:
@@ -953,7 +953,7 @@ class RadioService:
         }
 
     def set_look_around(self, raw: dict[str, Any]) -> dict[str, Any]:
-        """Choose where to look around (``POST /api/manage/radio/look_around``): ``groups``. A
+        """Choose where to look around (``POST /api/v1/radio/look_around``): ``groups``. A
         sweep asks no confirmation, whatever the kind of radio: it finds where signals are,
         never what they carry (radio/confirmations.py). A group that isn't one is refused
         (``unknown_group``), and so is one the region doesn't offer (``not_offered``). The
@@ -1553,7 +1553,7 @@ class RadioService:
     ) -> dict[str, Any]:
         """``POST /api/manage/radio/look``: look around with every free receiver
         (radio/look.py). ``groups`` (optional) chooses where first, as
-        ``POST /api/manage/radio/look_around`` does, and is refused the same way; ``rds``
+        ``POST /api/v1/radio/look_around`` does, and is refused the same way; ``rds``
         (default true) names FM stations; ``walk`` (default false) walks the receivers' own
         sessions over what was swept afterwards (radio/walk.py). ``receivers`` (optional): only
         these look, whatever their role (a receiver's own "look around with this one alone");
@@ -2078,7 +2078,7 @@ class RadioService:
         those already out of reach aside). Where no place hears them all, nothing changes and
         the answer is the question (``retune_question``): which stations would be left out,
         and which of those stop. ``retune: true`` is the yes. A receiver tuned by hand
-        (``/api/manage/live``) is let go, and what it paused starts again where it
+        (``/api/v1/radio/hand``) is let go, and what it paused starts again where it
         is still heard. The answer is the station as the page lists it, with where the
         receiver is (``receiver``), what was left out (``unfit``), whether the hand tuner was
         let go (``live_closed``), and ``start_error`` if it was made but couldn't start.

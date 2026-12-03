@@ -15,7 +15,16 @@ import { createPortal } from "react-dom";
 import { A, playReplay, startAndPlay, toggleAudio } from "../lib/audio";
 import { columnLag } from "../lib/behind";
 import { CAUGHT, caughtFeed } from "../lib/caught";
-import { dirOf, langNameEn, leftOut, otherLang, pick, sameLang, shownLang } from "../lib/lang";
+import {
+  dirOf,
+  langNameEn,
+  leftOut,
+  originalBeside,
+  otherLang,
+  pick,
+  sameLang,
+  shownLang,
+} from "../lib/lang";
 import {
   S,
   linesAround,
@@ -60,25 +69,14 @@ import { useBandPlan } from "../manage/bandplan";
 const FLASH_MS = 2400; // how long a line asked for by a link stays marked
 const PAGES_BACK = 20; // how far "Load earlier" may page back to reach such a line
 import { channelHeads, channelText } from "./channels";
-import { colNote, steady } from "./colNote";
+import { caughtNone, colNote, steady } from "./colNote";
 import { StationMenu, useCardAsk } from "./StationMenu";
 import { fromHere, lineCopy } from "./lineMenu";
 import { askCard } from "../shell/cardAsk";
 import { hearNow } from "../shell/card";
 import { NowLine } from "./Summary";
 import { T } from "./strings";
-import { kindLabel, kindName, kindsFor } from "../lib/kinds";
 
-/** Caught's empty line: which kinds' catches come here, and which a confirmation opens, from the
- * server's kind_rules; the fixed line only for a server without them. */
-function caughtNone(): string {
-  const k = kindsFor(S.kindRules, "caught");
-  if (!k) return T.caughtNone;
-  return T.caughtNoneFor(
-    k.now.map((c) => kindName(S.kindNames, c)),
-    k.after.map((a) => ({ label: kindLabel(S.kindNames, a.kind), act: a.act })),
-  );
-}
 import { ready, whenReady } from "./ready";
 import { topSeverity, utteranceWords, withInaudible } from "./text";
 import { retrying } from "../lib/retry";
@@ -641,7 +639,8 @@ function ColFoot({ st, empty }: { st: Station; empty: boolean }) {
   const live = S.live[st.id];
   const list = S.utts[st.id];
   const last = list?.[list.length - 1];
-  if (st.id === CAUGHT) return empty ? <p className="col-empty">{caughtNone()}</p> : null;
+  if (st.id === CAUGHT)
+    return empty ? <p className="col-empty">{caughtNone(S.kindRules, S.kindNames)}</p> : null;
   const note =
     on && S.conn === "live"
       ? colNote(live, {
@@ -767,6 +766,7 @@ export const ParaView = memo(
       if (k) setReveal(reveal === k ? null : k);
     };
     const revealed = reveal ? para.utts.find((u) => u.key === reveal) : null;
+    const beside = originalBeside(src, shown, st.language, revealed ? revealed.key : null);
     // A line's menu, by a secondary click on its words (selected text keeps the system's), or by
     // Shift+F10 / the context-menu key on the paragraph's time, for its first line.
     const menu = useMenu(`line-${useId()}`);
@@ -829,7 +829,7 @@ export const ParaView = memo(
             ))}
             {pending && !src && <span className="sr-only">{T.translating}</span>}
           </p>
-          {src && translated && (
+          {beside === "all" && (
             <p className="para-src" dir={dirOf(st.language)} onContextMenu={onMenu}>
               {para.utts.map((u) => (
                 <span
@@ -844,7 +844,7 @@ export const ParaView = memo(
               ))}
             </p>
           )}
-          {!src && revealed && (
+          {beside === "one" && revealed && (
             <p
               className="para-src is-one"
               dir={dirOf(revealed.language || st.language)}

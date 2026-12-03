@@ -84,7 +84,7 @@ def test_the_downloads_in_hello_running_then_failed_then_started_again(
     assert hello(node)["downloads"] == NONE
 
     monkeypatch.setattr(downloads, "fetch_command", lambda _m: child(WRITES, folder))
-    assert node.call("POST", "/api/manage/models/m/fetch")[0] == 200
+    assert node.call("POST", "/api/v1/models/m/fetch")[0] == 200
     wait_for(lambda: hello(node)["downloads"]["done_bytes"] == 250_000)
     assert hello(node)["downloads"] == {
         "running": 1,
@@ -97,7 +97,7 @@ def test_the_downloads_in_hello_running_then_failed_then_started_again(
     assert hello(node)["downloads"] == NONE  # stopped on purpose: not a failure
 
     monkeypatch.setattr(downloads, "fetch_command", lambda _m: child(FAILS, folder))
-    node.call("POST", "/api/manage/models/m/fetch")
+    node.call("POST", "/api/v1/models/m/fetch")
     wait_for(lambda: hello(node)["downloads"]["failed"])
     failed = {**NONE, "failed": [{"model": "m", "error": WHY}]}
     assert hello(node)["downloads"] == failed
@@ -112,7 +112,7 @@ def test_the_downloads_in_hello_running_then_failed_then_started_again(
 
     # Started again: no longer a failure, whatever it comes to.
     monkeypatch.setattr(downloads, "fetch_command", lambda _m: child(WRITES, folder))
-    node.call("POST", "/api/manage/models/m/fetch")
+    node.call("POST", "/api/v1/models/m/fetch")
     assert hello(node)["downloads"]["failed"] == []
     node.call("POST", "/api/v1/models/m/stop")
 
@@ -122,11 +122,11 @@ def test_a_removed_model_is_no_longer_a_failed_download(
 ) -> None:
     folder = tmp_path / "node" / "models" / "m"
     monkeypatch.setattr(downloads, "fetch_command", lambda _m: child(FAILS, folder))
-    node.call("POST", "/api/manage/models/m/fetch")
+    node.call("POST", "/api/v1/models/m/fetch")
     wait_for(lambda: hello(node)["downloads"]["failed"])
     folder.mkdir(parents=True, exist_ok=True)
     (folder / ("m.bin." + "0" * 16 + ".part")).write_bytes(b"p" * 1000)  # what it kept
-    assert node.call("POST", "/api/manage/models/m/remove")[0] == 200
+    assert node.call("POST", "/api/v1/models/m/remove")[0] == 200
     assert hello(node)["downloads"] == NONE
 
 
@@ -157,7 +157,7 @@ def test_the_status_event_says_a_download_at_once_and_while_it_runs(
 
         monkeypatch.setattr(downloads, "fetch_command", lambda _m: child(WRITES, folder))
         asked = time.monotonic()
-        node.call("POST", "/api/manage/models/m/fetch")  # said at once, not at the next 10 s
+        node.call("POST", "/api/v1/models/m/fetch")  # said at once, not at the next 10 s
         came, event = next_event()
         assert event["downloads"]["running"] == 1 and came - asked < 5
         # While it runs, every DOWNLOADING_STATUS_S: its bytes come in.
@@ -170,7 +170,7 @@ def test_the_status_event_says_a_download_at_once_and_while_it_runs(
         while (event := next_event()[1])["downloads"]["running"]:
             pass
         assert event["downloads"] == NONE
-        node.call("POST", "/api/manage/models/m/fetch")  # and fails
+        node.call("POST", "/api/v1/models/m/fetch")  # and fails
         while not (event := next_event()[1])["downloads"]["failed"]:
             pass
         assert event["downloads"]["failed"] == [{"model": "m", "error": WHY}]

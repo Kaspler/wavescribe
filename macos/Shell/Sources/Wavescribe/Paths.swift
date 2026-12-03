@@ -8,7 +8,8 @@ enum Paths {
 
     /// The bundled Python, which runs the server.
     static var python: URL { Bundle.main.resourceURL!.appending(path: "python/bin/python3") }
-    /// ffmpeg and ffprobe.
+    /// ffmpeg, ffprobe and the receiver tools (rtl_sdr, rtl_power, rtl_test), first on the
+    /// server's `PATH`.
     static var helpers: URL { Bundle.main.bundleURL.appending(path: "Contents/Helpers") }
     /// The `wavescribe` command for Terminal: the app's Python with the app's home.
     static var command: URL {

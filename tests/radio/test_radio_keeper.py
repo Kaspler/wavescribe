@@ -6,125 +6,24 @@ to, and starts nothing while listening is paused."""
 
 from __future__ import annotations
 
-import json
-import os
-import stat
-import sys
 import time
 import tomllib
 from pathlib import Path
 
 import pytest
 
-from tests.alerts.test_rules import pack
-from tests.pipeline.test_pipeline import FakeTranslator
-from tests.pipeline.test_segmenter import EnergyVad
-from tests.support.app import ALERTS, Running, registry
-from tests.support.fakes.clock import FakeClock
-from tests.support.fakes.pipeline import SpeakingTranscriber
+from tests.support.live import tuner_read
+from tests.support.radio import A, B, heard, radio_app, stations, view
+from tests.support.radio import sky as sky  # a fixture
 from tests.support.wait import wait_for
 from wavescribe import admin
-from wavescribe.app import UNCONFIRMED, App
-from wavescribe.config import parse_stations
+from wavescribe.app import UNCONFIRMED
 from wavescribe.radio import keeper, service
-from wavescribe.radio.catalog import Catalog
-from wavescribe.settings import Settings
 from wavescribe.sources import sdr
-from wavescribe.store import Store
-
-SKY = {
-    "transmitters": [
-        {"kind": "wfm", "mhz": 92.4, "ps": "VALLEY"},
-        {"kind": "wfm", "mhz": 92.9, "ps": "HILL"},
-        {"kind": "wfm", "mhz": 98.3, "ps": "RIVER"},
-    ]
-}
-A = {"id": "a", "serial": "SIM00001", "center_mhz": 92.0, "gain_db": 20}
-B = {"id": "b", "serial": "SIM00002", "center_mhz": 145.0, "gain_db": 20}
-
-
-def stations(*more: dict, devices: tuple[dict, ...] = (A,)) -> dict:
-    """Valley and Hill where receiver A is, River where it isn't: all on any receiver."""
-    return {
-        "defaults": {"language": "de-DE", "translate_to": ["en"]},
-        "radio": {"region": "cept"},
-        "device": list(devices),
-        "station": [
-            {"id": "valley", "name": "Valley", "fm_mhz": 92.4, "device": "any"},
-            {"id": "hill", "name": "Hill", "fm_mhz": 92.9, "device": "any"},
-            {"id": "river", "name": "River", "fm_mhz": 98.3, "device": "any"},
-            *more,
-        ],
-    }
-
-
-@pytest.fixture
-def sky(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Path:
-    """The stand-in rtl_sdr on PATH, hearing SKY from wherever it is tuned, as fast as it is
-    read (a test of what is judged as it plays asks for a dongle's pace, ``FAKE_RTL_PACE``);
-    returns the file it logs each start to."""
-    exe = tmp_path / "bin" / "rtl_sdr"
-    exe.parent.mkdir()
-    fake = Path(__file__).parents[1] / "fake_rtl_sdr.py"
-    exe.write_text(f'#!/bin/sh\nexec "{sys.executable}" "{fake}" "$@"\n')
-    exe.chmod(exe.stat().st_mode | stat.S_IEXEC)
-    monkeypatch.setenv("PATH", f"{exe.parent}{os.pathsep}{os.environ['PATH']}")
-    monkeypatch.setenv("FAKE_RTL_WORLD", json.dumps(SKY))
-    spawns = tmp_path / "spawns.txt"
-    monkeypatch.setenv("FAKE_RTL_SPAWNS", str(spawns))
-    monkeypatch.setattr(service.holders, "held_elsewhere", dict)
-    yield spawns
-    for serial in list(sdr._devices):
-        dev = sdr._devices.pop(serial)
-        for ch in dev._snapshot():
-            dev.detach(ch)
-
-
-def radio_app(
-    tmp_path: Path,
-    raw: dict,
-    start: list[str],
-    clock: FakeClock | None = None,
-    **pipeline: object,
-) -> Running:
-    """A serve on the stand-in receivers. ``clock``: the app's, so its radio, its dongles and
-    its pipeline go by a time the test moves (``wait.ticking``); by default the real one."""
-    root = tmp_path / "node"
-    root.mkdir(exist_ok=True)  # a test may lay the page's settings there first
-    (root / "alerts.toml").write_text(ALERTS)
-    app = App(
-        parse_stations(raw, root / "stations.toml"),
-        Settings(root / "ui.toml"),
-        registry(root),
-        store=Store(root / "w.db"),
-        alerts_path=root / "alerts.toml",
-        keywords_dir=pack(root),
-        start=start,
-        pipeline_kwargs={  # the sources are the real ones: rtl_sdr and the demodulators
-            "vad_factory": lambda _p: EnergyVad(),
-            "transcriber_factory": lambda _e, _p: SpeakingTranscriber(),
-            "translator_factory": lambda _e, _p: FakeTranslator(),
-            **pipeline,
-        },
-        **({"clock": clock} if clock is not None else {}),
-    )
-    r = Running(app)
-    r.app._radio = service.RadioService(r.app, Catalog(tmp_path / "radio"))
-    return r
 
 
 def ids(listed: list[dict]) -> list[str]:
     return sorted(x["id"] for x in listed)
-
-
-def view(r: Running, sid: str) -> dict:
-    return next(s for s in r.app.stations_view() if s["id"] == sid)
-
-
-def heard(r: Running, sid: str) -> str | None:
-    """The RDS name the running station's source decodes: the station it really hears."""
-    live = r.app.pipeline._live.get(sid)
-    return ((live.source.health.rds or {}).get("ps")) if live is not None else None
 
 
 def test_a_move_stops_what_it_leaves_starts_what_it_comes_to_and_undo_brings_them_back(
@@ -247,11 +146,11 @@ def test_the_keeper_places_each_receiver_only_where_its_own_tuner_can_be_set(
     """What the keeper places by (a take-over, the assignment) knows each tuner once the
     dongle has said it: an E4000's gap included, not an R820T's range for all."""
     from wavescribe.radio.bandplan import TUNER_RANGE_HZ, TUNERS
-    from wavescribe.sources import sdr
 
-    monkeypatch.setitem(sdr._tuners, "SIM00002", "E4000")  # B said so when it was opened
+    monkeypatch.setenv("FAKE_RTL_TUNERS", "SIM00002=Elonics E4000")
     r = radio_app(tmp_path, stations(devices=(A, B)), [])
     try:
+        tuner_read(r, "b", 145.5)  # B says so when it is first opened
         rs = {x.id: x for x in r.app.keeper.receivers(r.app.config)}
         gap = ((52_000_000, 1_100_000_000), (1_250_000_000, 2_200_000_000))
         assert rs["b"].tunes == TUNERS["E4000"].ranges == gap
@@ -301,21 +200,20 @@ def test_an_unconfirmed_station_takes_any_change_but_being_switched_on(
             {"id": "pmr", "name": "Handheld", "language": "de-DE", "mhz": [446.00625]},
         )
         assert status == 200 and added["kind"] == "sdr", added
-        for sid in ("walkie", "pmr"):
-            assert r.app.unavailable[sid] == UNCONFIRMED and sid not in r.app.config_errors
-            status, changed = r.call(
-                "POST",
-                f"/api/manage/stations/{sid}",
-                {"name": f"{sid} renamed", "language": "es-ES"},
-            )
-            assert status == 200 and changed["name"] == f"{sid} renamed", changed
-            assert r.app.unavailable[sid] == UNCONFIRMED  # still off
-            status, err = r.call("POST", f"/api/manage/stations/{sid}", {"disabled": False})
-            assert status == 400 and err["code"] == "acknowledge", err
-            status, err = r.call("POST", f"/api/manage/stations/{sid}/start")
-            assert status == 400 and err["code"] == "unconfirmed", err
-        with caplog.at_level("WARNING"):
-            r.app._reload()
+        with caplog.at_level("WARNING"):  # each change reloads the settings
+            for sid in ("walkie", "pmr"):
+                assert r.app.unavailable[sid] == UNCONFIRMED and sid not in r.app.config_errors
+                status, changed = r.call(
+                    "POST",
+                    f"/api/manage/stations/{sid}",
+                    {"name": f"{sid} renamed", "language": "es-ES"},
+                )
+                assert status == 200 and changed["name"] == f"{sid} renamed", changed
+                assert r.app.unavailable[sid] == UNCONFIRMED  # still off
+                status, err = r.call("POST", f"/api/manage/stations/{sid}", {"disabled": False})
+                assert status == 400 and err["code"] == "acknowledge", err
+                status, err = r.call("POST", f"/api/manage/stations/{sid}/start")
+                assert status == 400 and err["code"] == "unconfirmed", err
         assert not [x for x in caplog.records if "not applied" in x.getMessage()]
         status, _ = r.call("POST", "/api/v1/stations/pmr/confirm", {})  # its own call
         assert status == 200 and r.app.unavailable.get("pmr") != UNCONFIRMED
@@ -341,7 +239,7 @@ def test_a_stream_started_on_the_page_that_becomes_radio_is_still_on(
 ) -> None:
     import numpy as np
 
-    from tests.pipeline.test_pipeline import HeldSource
+    from tests.support.pipeline import HeldSource
     from wavescribe.sources import open_source
 
     def source(s):

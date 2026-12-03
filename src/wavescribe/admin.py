@@ -34,7 +34,7 @@ from wavescribe.registry import (
     ModelEntry,
     ModelError,
     ModelRegistry,
-    _parse_entry,
+    parse_entry,
 )
 from wavescribe.settings import device_dict, dumps
 from wavescribe.units import GB
@@ -61,6 +61,13 @@ class UnknownReceiver(ReceiverRefusal):
 
     def __init__(self, device_id: str) -> None:
         super().__init__(f"There is no receiver {device_id!r}.", "not_found", receiver=device_id)
+
+
+def known_receiver(app: App, device_id: str) -> str:
+    """``device_id``, when a receiver has it; else ``UnknownReceiver`` (404 ``not_found``)."""
+    if not any(d.id == device_id for d in app.config.devices):
+        raise UnknownReceiver(device_id)
+    return device_id
 
 
 # -- models ------------------------------------------------------------------------------------
@@ -176,7 +183,7 @@ def models_view(app: App) -> dict[str, Any]:
         "optional": optional,
         "llm": writer_model(reg, [t["id"] for t in translators]),
         "loading": status["loading"],
-        "recheck": app.recheck_view(),  # Whisper's second opinion (GET /api/manage/recheck)
+        "recheck": app.recheck_view(),  # Whisper's second opinion (GET /api/v1/recheck)
     }
 
 
@@ -952,7 +959,7 @@ def add_catalog_model(app: App, raw: dict[str, Any], capability: str) -> dict[st
         entry_raw = cat.to_registry_entry(model, capability)
         if model.weights_gb:
             entry_raw["size_gb"] = round(model.weights_gb, 2)
-        entry = dataclasses.replace(_parse_entry(entry_raw), origin="catalog")
+        entry = dataclasses.replace(parse_entry(entry_raw), origin="catalog")
     except (TypeError, ValueError, ModelError) as e:
         raise AdminError(str(e)) from e
     try:
@@ -1872,7 +1879,11 @@ def delete_antenna(app: App, antenna_id: str) -> dict[str, Any]:
     if antenna_id not in setup.antennas:
         raise NotFound(f"There is no antenna {antenna_id!r}.", "not_found")
     if setup.origin[antenna_id] == "file":
-        raise ChangeError(f"{antenna_id} is in stations.toml: edit that file to remove it")
+        raise ChangeError(
+            f"The antenna {antenna_id!r} comes from the stations file (stations.toml), so it "
+            "is removed there: edit that file.",
+            "from_file",
+        )
     unlinked = setup.fed(antenna_id, [d.id for d in app.config.devices])
     file = app.base.antenna_links
 

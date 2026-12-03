@@ -10,18 +10,30 @@ from typing import Any
 
 import pytest
 
-from tests.alerts.test_alerts import FakeActions
-from tests.alerts.test_digest import NOW, FakeLlm, add, stocked
-from tests.alerts.test_digest_schedule import TWO_POINTS, scheduled
-from tests.pipeline.test_pipeline import station
+from tests.support.alerts import FakeActions
 from tests.support.app import Running
+from tests.support.database import by_hand
+from tests.support.digest import (
+    FROM_LAN,
+    LOCAL,
+    NOW,
+    TWO_POINTS,
+    FakeLlm,
+    Serving,
+    add,
+    made,
+    post,
+    scheduled,
+    stocked,
+)
+from tests.support.pipeline import station
 from tests.support.v1 import call
-from tests.web.test_digest_web import FROM_LAN, LOCAL, Serving, post
 from wavescribe.alerts import Alert
 from wavescribe.config import StationsConfig
 from wavescribe.digest.schedule import Schedule
 from wavescribe.radio.bandplan import apply_policies
-from wavescribe.store import DIGESTS_KEPT, SCHEMA_VERSION, Store
+from wavescribe.storage.schema import SCHEMA_VERSION
+from wavescribe.store import DIGESTS_KEPT, Store
 
 
 @pytest.fixture(autouse=True)
@@ -45,36 +57,6 @@ def listed(node: Running, headers: dict[str, str] | None = None) -> list[dict[st
     status, out = get(node, "", headers)
     assert status == 200 and out["untrusted"] is True, out
     return out["digests"]
-
-
-def made(since: float, *, stations=("a",), rid: str = "made-0001", text: str = "- a: x [1]"):
-    """A digest's answer as ``Digest.payload`` gives it, for the store alone."""
-    return {
-        "id": rid,
-        "kind": "digest",
-        "language": "en",
-        "stations": list(stations),
-        "names": {s: s.upper() for s in stations},
-        "window": {"since": round(since), "until": round(since) + 3600, "minutes": 60.0},
-        "counts": {
-            "said": 3,
-            "read": 2,
-            "skipped": 0,
-            "weak": 1,
-            "calls": 1,
-            "uncited": 0,
-            "stations": dict.fromkeys(stations, 3),
-        },
-        "alerts": [],
-        "points": [{"text": "x", "stations": list(stations), "sources": [1]}],
-        "sources": [{"n": 1, "id": 7, "station": stations[0], "text": "y", "privacy": None}],
-        "outcome": "points",
-        "unread": {},
-        "notice": "Written by the local model from 2 of 3 lines heard.",
-        "text": text,
-        "model": "fake-llm",
-        "timings": {"model_ms": 5},
-    }
 
 
 def test_summaries_asked_for_and_on_a_schedule_are_both_kept(tmp_path: Path) -> None:
@@ -159,7 +141,8 @@ def test_only_the_newest_summaries_are_kept(tmp_path: Path) -> None:
     assert len(kept) == DIGESTS_KEPT and kept[0]["id"] == ids[-1] and kept[-1]["id"] == ids[5]
     assert store.digest(ids[4]) is None and store.digest(ids[5]) is not None
     # An id is never given again, even once every summary has gone.
-    store._db.execute("DELETE FROM digests")
+    with by_hand(store.path) as db:
+        db.execute("DELETE FROM digests")
     assert store.add_digest(made(now), made_at=now) == ids[-1] + 1
     store.close()
 

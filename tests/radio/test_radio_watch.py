@@ -12,13 +12,13 @@ from pathlib import Path
 import numpy as np
 import pytest
 
-from tests.pipeline.test_pipeline import ENTRY, FakeTranslator
-from tests.pipeline.test_segmenter import EnergyVad
-from tests.radio.test_radio_watch_detect import BELOW, FS, PMR, T0, Burst, air, dominant_hz
+from tests.support.audio import EnergyVad
+from tests.support.pipeline import ENTRY, FakeTranslator
 from tests.support.wait import wait_for
+from tests.support.watch import DEVICE, PMR, T0, Burst, air, dominant_hz, watch_station
 from wavescribe.asr import Transcript
 from wavescribe.asr.language import AUTO, likeliest, plan_detecting, transcribe_any
-from wavescribe.config import ConfigError, SdrDevice, Station, build_station
+from wavescribe.config import ConfigError, SdrDevice, build_station
 from wavescribe.events import station_ref
 from wavescribe.pipeline import Pipeline, Plan, Result
 from wavescribe.radio import confirmations
@@ -30,19 +30,6 @@ from wavescribe.settings import station_dict
 from wavescribe.sources.watch import WatchSource
 
 RATE = 2_400_000
-DEVICE = SdrDevice("a", "00001234", BELOW, 30.0, FS)
-
-
-def watch_station(**extra: object) -> Station:
-    d: dict[str, object] = {
-        "id": "walkies",
-        "language": AUTO,
-        "device": "a",
-        "watch": "pmr446",
-        "acknowledge": True,
-    }
-    d.update(extra)
-    return build_station(d, "test", {"a": DEVICE}, "cept")
 
 
 # -- windows ---------------------------------------------------------------------------------
@@ -236,12 +223,9 @@ def test_a_change_of_region_keeps_a_watchs_class_by_its_strictest_channel(
     tmp_path: Path,
 ) -> None:
     from tests.support.app import Running, make_app
-    from wavescribe.radio import service
-    from wavescribe.radio.catalog import Catalog
 
     r = Running(make_app(tmp_path))
     try:
-        r.app._radio = service.RadioService(r.app, Catalog(tmp_path / "radio"))
         r.app.settings.update(lambda d: d.setdefault("radio", {}).update(region="cept"))
         dongle = {"id": "w", "serial": "00001234", "center_mhz": 433.00625, "gain_db": 30}
         assert r.call("POST", "/api/v1/receivers", dongle)[0] == 200
@@ -405,7 +389,7 @@ class FakeDevice:
 
 
 def test_a_watch_made_deaf_by_noise_says_so_in_its_health() -> None:
-    from tests.radio.test_radio_watch_detect import louder
+    from tests.support.watch import louder
 
     station = watch_station()
     source = WatchSource(station.id, station.sdr, device=FakeDevice([]))
@@ -429,7 +413,7 @@ def test_a_watch_made_deaf_by_noise_says_so_in_its_health() -> None:
 
 
 def test_a_watch_overloaded_by_a_walkie_talkie_says_so_and_what_to_do() -> None:
-    from tests.radio.test_radio_watch_detect import keyed_close
+    from tests.support.watch import keyed_close
 
     station = watch_station()
     source = WatchSource(station.id, station.sdr, device=FakeDevice([]))
@@ -466,7 +450,7 @@ def test_a_watch_overloaded_by_a_walkie_talkie_says_so_and_what_to_do() -> None:
 
 
 def test_a_watch_overloaded_from_off_its_channels_says_where_and_catches_nothing() -> None:
-    from tests.radio.test_radio_watch_detect import keyed_close
+    from tests.support.watch import keyed_close
 
     station = watch_station()
     source = WatchSource(station.id, station.sdr, device=FakeDevice([]))
@@ -525,7 +509,7 @@ def test_an_overload_off_the_channels_names_the_watchs_own_band_and_range() -> N
 
 
 def test_the_page_hears_of_a_watchs_overload_in_its_status() -> None:
-    from tests.radio.test_radio_watch_detect import keyed_close
+    from tests.support.watch import keyed_close
 
     station = watch_station()
     start = time.time() - 9.0  # air that ends now

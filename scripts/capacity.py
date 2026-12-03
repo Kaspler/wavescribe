@@ -279,7 +279,8 @@ def _process(pid: int | None) -> tuple[float | None, float | None]:
 
 
 class Server:
-    """The running serve, through Wavescribe's own client (the page's header for changes)."""
+    """The running serve, through Wavescribe's own client and /api/v1, as the person on this
+    machine."""
 
     def __init__(self, url: str) -> None:
         from wavescribe.agent.client import Client
@@ -295,13 +296,13 @@ class Server:
         return self.call("GET", "/api/state")
 
     def stations(self) -> dict[str, dict[str, Any]]:
-        return {s["id"]: s for s in self.call("GET", "/api/manage/stations")["stations"]}
+        return {s["id"]: s for s in self.call("GET", "/api/v1/stations")["stations"]}
 
     def run(self, sid: str, on: bool) -> None:
-        self.call("POST", f"/api/manage/stations/{sid}/{'start' if on else 'stop'}", {})
+        self.call("POST", f"/api/v1/stations/{sid}/{'start' if on else 'stop'}", {})
 
     def translate(self, sid: str, into: Sequence[str]) -> None:
-        self.call("POST", f"/api/manage/stations/{sid}", {"translate_to": list(into)})
+        self.call("POST", f"/api/v1/stations/{sid}", {"translate_to": list(into)})
 
 
 class Run:

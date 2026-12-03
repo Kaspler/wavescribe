@@ -14,16 +14,18 @@ from pathlib import Path
 import numpy as np
 import pytest
 
-from tests.alerts.test_outputs import Recorder
-from tests.pipeline.test_pipeline import FakeTranscriber
-from tests.pipeline.test_segmenter import tone
 from tests.support.app import BASE, Running, make_app, registry
+from tests.support.audio import tone
+from tests.support.database import by_hand
+from tests.support.elsewhere import ElsewhereConnection
 from tests.support.fakes.pipeline import PROMPT_S
+from tests.support.kept import alert_on, heard, kept
+from tests.support.outputs import Recorder
+from tests.support.pipeline import FakeTranscriber
 from tests.support.wait import wait_for
 from wavescribe.app import App, ChangeError
 from wavescribe.config import parse_stations
 from wavescribe.settings import Settings, effective_config
-from wavescribe.store import Store
 
 
 @pytest.fixture
@@ -44,7 +46,7 @@ def test_a_home_with_no_stations_runs_and_its_first_comes_from_the_page(tmp_path
         status, hello = r.call("GET", "/api/hello")
         assert status == 200 and hello["ready"] and hello["listening"] == 0
         assert hello["stations"] == 0
-        status, models = r.call("GET", "/api/manage/models")
+        status, models = r.call("GET", "/api/v1/models")
         assert status == 200 and models["recommended"] == {}
         assert set(models["optional"]) == {"translation"}
         status, listed = r.call("GET", "/api/manage/stations")
@@ -67,7 +69,7 @@ def test_a_home_with_no_stations_runs_and_its_first_comes_from_the_page(tmp_path
         )
         assert status == 200 and added["origin"] == "page"
         wait_for(lambda: r.app.store.recent("radio-uno"))
-        status, models = r.call("GET", "/api/manage/models")
+        status, models = r.call("GET", "/api/v1/models")
         assert set(models["recommended"]) == {"es-ES", "translation"}  # now someone chose it
         assert models["optional"] == {}
     finally:
@@ -128,9 +130,9 @@ def test_stations_added_and_changed_from_the_page_persist(node: Running, tmp_pat
         path = "/api/manage/stations" + ("" if "stream" in taken else "/a")
         status, err = node.call("POST", path, {"language": "es-ES", **taken})
         assert status == 400 and "there is already a station called" in err["error"]
-    status, err = node.call("DELETE", "/api/manage/stations/a")
-    assert status == 400 and "stations.toml" in err["error"]
-    status, _ = node.call("DELETE", "/api/manage/stations/radio-nova")
+    status, err = node.call("DELETE", "/api/v1/stations/a")
+    assert (status, err["code"]) == (409, "from_file") and "stations.toml" in err["error"]
+    status, _ = node.call("DELETE", "/api/v1/stations/radio-nova")
     assert status == 200 and "radio-nova" not in {s.id for s in node.app.config.stations}
 
     # From another machine the control centre refuses, whatever the header says.
@@ -242,7 +244,7 @@ def test_nothing_kept_and_alerts_off_say_how_to_have_them(
 ) -> None:
     monkeypatch.delenv("XPC_SERVICE_NAME", raising=False)
     assert node.call("GET", "/api/manage/status")[1]["store_off"] is None
-    assert node.call("GET", "/api/manage/rules")[1]["alerts_off"] is None
+    assert node.call("GET", "/api/v1/rules")[1]["alerts_off"] is None
     monkeypatch.setattr(node.app, "store", None)  # as started with --no-store
     monkeypatch.setattr(node.app, "alerter", None)  # as started with --no-alerts
     view = node.call("GET", "/api/manage/status")[1]
@@ -250,7 +252,7 @@ def test_nothing_kept_and_alerts_off_say_how_to_have_them(
         "Nothing is kept on this run (it was started with --no-store), so there's no history, "
         "search, replay or Ask: start Wavescribe again without --no-store."
     )
-    rules = node.call("GET", "/api/manage/rules")[1]
+    rules = node.call("GET", "/api/v1/rules")[1]
     assert rules["enabled"] is False and rules["alerts_off"] == (
         "Alerts are off for this run (it was started with --no-alerts): start Wavescribe again "
         "without --no-alerts to have them."
@@ -318,7 +320,7 @@ def test_rules_say_their_languages_and_the_stations_none_covers(tmp_path: Path) 
     r = Running(make_app(tmp_path, stations=stations))
     r.app.running = lambda: {"a", "c", "d"}  # a test source ends at once: say they run
     try:
-        view = r.call("GET", "/api/manage/rules")[1]
+        view = r.call("GET", "/api/v1/rules")[1]
         assert {x["id"]: x["languages"] for x in view["rules"]} == {"water": ["pt"]}
         # e doesn't run: only what the running stations say is uncovered
         assert view["uncovered"] == [{"language": "fr", "stations": ["c"]}]
@@ -360,7 +362,7 @@ def test_a_rule_muted_from_the_page_stays_muted_after_a_restart(tmp_path: Path) 
     r = Running(make_app(tmp_path))
     try:
         before = time.time()
-        status, view = r.call("POST", "/api/manage/rules/water/mute", {"for": "hour"})
+        status, view = r.call("POST", "/api/v1/rules/water/mute", {"for": "hour"})
         water = next(x for x in view["rules"] if x["id"] == "water")
         assert status == 200 and water["muted"] is True
         assert before + 3599 <= water["muted_until"] <= time.time() + 3601
@@ -369,9 +371,9 @@ def test_a_rule_muted_from_the_page_stays_muted_after_a_restart(tmp_path: Path) 
         rule = {**water, "id": "water2", "origin": "page"}
         assert r.call("POST", "/api/v1/rules", rule)[0] == 200
         for bad, code in (({"for": "forever"}, 400), ({}, 400)):
-            assert r.call("POST", "/api/manage/rules/water/mute", bad)[0] == code
-        assert r.call("POST", "/api/manage/rules/nope/mute", {"for": "hour"})[0] == 400
-        view = r.call("POST", "/api/manage/rules/water2/mute", {"for": "until_unmuted"})[1]
+            assert r.call("POST", "/api/v1/rules/water/mute", bad)[0] == code
+        assert r.call("POST", "/api/v1/rules/nope/mute", {"for": "hour"})[0] == 404
+        view = r.call("POST", "/api/v1/rules/water2/mute", {"for": "until_unmuted"})[1]
         water2 = next(x for x in view["rules"] if x["id"] == "water2")
         assert (water2["muted"], water2["muted_until"]) == (True, None)
         kept = tomllib.loads((tmp_path / "node" / "ui.toml").read_text())
@@ -381,7 +383,7 @@ def test_a_rule_muted_from_the_page_stays_muted_after_a_restart(tmp_path: Path) 
     again = Running(make_app(tmp_path, name="again", page=kept))  # its ui.toml, started again
     try:
         assert again.app.alerter.is_muted("water") and again.app.alerter.is_muted("water2")
-        view = again.call("POST", "/api/manage/rules/water/mute", {"for": None})[1]
+        view = again.call("POST", "/api/v1/rules/water/mute", {"for": None})[1]
         assert next(x for x in view["rules"] if x["id"] == "water")["muted"] is False
         assert not again.app.alerter.is_muted("water")
         again.call("DELETE", "/api/v1/rules/water2")  # its mute goes with it
@@ -391,17 +393,17 @@ def test_a_rule_muted_from_the_page_stays_muted_after_a_restart(tmp_path: Path) 
 
 
 def test_the_whisper_recheck_is_switched_off_and_on_from_the_page(node: Running) -> None:
-    status, view = node.call("GET", "/api/manage/recheck")
+    status, view = node.call("GET", "/api/v1/recheck")
     assert status == 200 and view["on"] is True  # the default, as before the switch
     assert set(view) == {"on", "model", "waiting", "replaced", "kept", "skipped"}
-    status, view = node.call("POST", "/api/manage/recheck", {"on": False})
+    status, view = node.call("POST", "/api/v1/recheck", {"on": False})
     assert status == 200 and view["on"] is False
     assert node.app.settings.get("asr") == {"recheck": False}
     assert node.app.plan.recheck.on is False
-    assert node.call("GET", "/api/manage/models")[1]["recheck"]["on"] is False
-    assert node.call("POST", "/api/manage/recheck", {"on": "no"})[0] == 400
-    assert node.call("POST", "/api/manage/recheck", {})[0] == 400
-    view = node.call("POST", "/api/manage/recheck", {"on": True})[1]
+    assert node.call("GET", "/api/v1/models")[1]["recheck"]["on"] is False
+    assert node.call("POST", "/api/v1/recheck", {"on": "no"})[0] == 400
+    assert node.call("POST", "/api/v1/recheck", {})[0] == 400
+    view = node.call("POST", "/api/v1/recheck", {"on": True})[1]
     assert view["on"] is True and node.app.settings.get("asr") is None  # nothing left to keep
     assert node.app.plan.recheck.on is True
 
@@ -472,7 +474,7 @@ def test_webhooks_get_alerts_and_the_feed_streams_utterances(tmp_path: Path) -> 
     try:
         status, out = r.call(
             "POST",
-            "/api/manage/outputs",
+            "/api/v1/outputs",
             {
                 "id": "home",
                 "url": "http://automation.test/hook",
@@ -483,7 +485,7 @@ def test_webhooks_get_alerts_and_the_feed_streams_utterances(tmp_path: Path) -> 
         assert status == 200 and out["secret"] is True  # never sent back
         saved = r.app.settings.get("output")[0]
         assert saved["secret"] == "s3cret"
-        r.call("POST", "/api/manage/outputs", {**out, "secret": True, "context": 0})
+        r.call("POST", "/api/v1/outputs", {**out, "secret": True, "context": 0})
         assert r.app.settings.get("output")[0]["secret"] == "s3cret"  # kept when masked
 
         conn = http.client.HTTPConnection(*r.server.server_address, timeout=15)
@@ -525,11 +527,11 @@ def test_webhooks_get_alerts_and_the_feed_streams_utterances(tmp_path: Path) -> 
 
 def test_malformed_bodies_get_a_400_not_a_traceback(node: Running) -> None:
     # A field of the wrong type (a number where a name goes).
-    status, answer = node.call("POST", "/api/manage/radio/heard/100000000", {"name": 5})
-    assert status == 400 and answer["code"] == "bad_name" and "attribute" not in answer["error"]
+    status, answer = node.call("POST", "/api/v1/radio/heard/100000000", {"name": 5})
+    assert status == 400 and answer["code"] == "bad_request" and "attribute" not in answer["error"]
     # Pushed JSON nested deeply enough to exhaust the parser's recursion (ingest takes 2 MiB;
     # the page's API takes 16 KiB, too little to nest that deep).
-    status, tok = node.call("POST", "/api/manage/tokens", {"label": "c", "scopes": ["push"]})
+    status, tok = node.call("POST", "/api/v1/tokens", {"label": "c", "scopes": ["push"]})
     deep = "[" * 100_000 + "]" * 100_000
     conn = http.client.HTTPConnection(*node.server.server_address, timeout=15)
     conn.request(
@@ -564,7 +566,7 @@ def test_csv_cells_cant_be_formulas(node: Running) -> None:
     import csv
     import io
 
-    from tests.pipeline.test_store import result
+    from tests.support.pipeline import result
 
     said = ['=HYPERLINK("http://evil.example")', "+1+1", "-2", "@SUM(A1)", "\tx", "Olá = bom"]
     for i, text in enumerate(said):
@@ -586,9 +588,9 @@ def test_csv_cells_cant_be_formulas(node: Running) -> None:
 
 
 def test_feed_tokens_guard_other_machines(node: Running) -> None:
-    status, tok = node.call("POST", "/api/manage/tokens", {"label": "central", "scopes": ["read"]})
-    assert status == 200 and tok["token"].startswith("wst_")
-    assert "hash" not in json.dumps(node.call("GET", "/api/manage/outputs")[1])
+    status, tok = node.call("POST", "/api/v1/tokens", {"label": "central", "scopes": ["read"]})
+    assert status == 201 and tok["token"].startswith("wst_")
+    assert "hash" not in json.dumps(node.call("GET", "/api/v1/tokens")[1])
     assert node.call("GET", "/feed/v1/node", elsewhere=True)[0] == 401
     nope = {"Authorization": "Bearer nope"}
     assert node.call("GET", "/feed/v1/node", headers=nope, elsewhere=True)[0] == 401
@@ -603,33 +605,37 @@ def test_feed_tokens_guard_other_machines(node: Running) -> None:
 
 def test_a_stream_ticket_stands_in_for_a_token_once(node: Running, monkeypatch, caplog) -> None:
     from wavescribe.web import feed
-    from wavescribe.web.server import Handler
 
-    status, tok = node.call("POST", "/api/manage/tokens", {"label": "browser", "scopes": ["read"]})
+    status, tok = node.call("POST", "/api/v1/tokens", {"label": "browser", "scopes": ["read"]})
     assert "/feed/v1/ticket" in tok["note"]  # shown where the token is
-    pusher = node.call("POST", "/api/manage/tokens", {"label": "p", "scopes": ["push"]})[1]
+    pusher = node.call("POST", "/api/v1/tokens", {"label": "p", "scopes": ["push"]})[1]
     bearer = {"Authorization": f"Bearer {tok['token']}"}
     assert node.call("POST", "/feed/v1/ticket")[0] == 401  # not even here, without a token
-    monkeypatch.setattr(Handler, "_is_local", lambda self: False)  # as if from the LAN
-    assert node.call("POST", f"/feed/v1/ticket?token={tok['token']}")[0] == 401  # header only
+    assert (
+        node.call("POST", f"/feed/v1/ticket?token={tok['token']}", elsewhere=True)[0] == 401
+    )  # header only
     headers = {"Authorization": f"Bearer {pusher['token']}"}
-    assert node.call("POST", "/feed/v1/ticket", headers=headers)[0] == 401  # reading only
-    status, got = node.call("POST", "/feed/v1/ticket", headers=bearer)
+    assert (
+        node.call("POST", "/feed/v1/ticket", headers=headers, elsewhere=True)[0] == 401
+    )  # reading only
+    status, got = node.call("POST", "/feed/v1/ticket", headers=bearer, elsewhere=True)
     assert status == 200 and got["ticket"].startswith("wsk_") and got["expires_in"] == 60
     assert got["ticket"] not in node.app.settings.path.read_text()  # kept in memory only
-    assert node.call("GET", f"/feed/v1/node?ticket={got['ticket']}")[0] == 200
-    assert node.call("GET", f"/feed/v1/node?ticket={got['ticket']}")[0] == 401  # used up
-    again = node.call("POST", "/feed/v1/ticket", headers=bearer)[1]["ticket"]
+    assert node.call("GET", f"/feed/v1/node?ticket={got['ticket']}", elsewhere=True)[0] == 200
+    assert (
+        node.call("GET", f"/feed/v1/node?ticket={got['ticket']}", elsewhere=True)[0] == 401
+    )  # used up
+    again = node.call("POST", "/feed/v1/ticket", headers=bearer, elsewhere=True)[1]["ticket"]
     push = {"type": "utterance", "station": {"id": "x"}, "text": "hi"}
-    assert node.call("POST", f"/feed/v1/ingest?ticket={again}", push)[0] == 401
+    assert node.call("POST", f"/feed/v1/ingest?ticket={again}", push, elsewhere=True)[0] == 401
     monkeypatch.setattr(feed, "TICKET_TTL_S", 0.0)
-    late = node.call("POST", "/feed/v1/ticket", headers=bearer)[1]["ticket"]
-    assert node.call("GET", f"/feed/v1/node?ticket={late}")[0] == 401  # expired
+    late = node.call("POST", "/feed/v1/ticket", headers=bearer, elsewhere=True)[1]["ticket"]
+    assert node.call("GET", f"/feed/v1/node?ticket={late}", elsewhere=True)[0] == 401  # expired
     # ?token= still works, and says why it shouldn't be used, once in a while.
     monkeypatch.setattr(feed, "_url_token_warned", [-feed.URL_TOKEN_WARN_S])
     with caplog.at_level(logging.WARNING, logger="wavescribe.web.feed"):
         for _ in range(2):
-            assert node.call("GET", f"/feed/v1/node?token={tok['token']}")[0] == 200
+            assert node.call("GET", f"/feed/v1/node?token={tok['token']}", elsewhere=True)[0] == 200
     warned = [r for r in caplog.records if "?token=" in r.getMessage()]
     assert len(warned) == 1 and tok["token"] not in warned[0].getMessage()
 
@@ -638,7 +644,7 @@ def test_web_pages_on_this_machine_cant_push_or_rebind(node: Running) -> None:
     # Any page open here can post a plain form to localhost: pushing needs a token anyway.
     push = {"type": "utterance", "station": {"id": "x"}, "text": "hi"}
     assert node.call("POST", "/feed/v1/ingest", push)[0] == 401
-    _, tok = node.call("POST", "/api/manage/tokens", {"label": "p", "scopes": ["push"]})
+    _, tok = node.call("POST", "/api/v1/tokens", {"label": "p", "scopes": ["push"]})
     as_text = {"Authorization": f"Bearer {tok['token']}", "Content-Type": "text/plain"}
     conn = http.client.HTTPConnection(*node.server.server_address, timeout=15)
     conn.request("POST", "/feed/v1/ingest", json.dumps(push), as_text)
@@ -683,8 +689,6 @@ def test_lan_viewers_dont_see_radio_that_stays_here(tmp_path: Path, monkeypatch)
     """Under --lan the page's own reads follow the privacy classes, as /feed/v1 does."""
     import dataclasses
 
-    from wavescribe.web.server import Handler
-
     node = Running(make_app(tmp_path, start=["a", "b"]))
     try:
         app = node.app
@@ -695,23 +699,23 @@ def test_lan_viewers_dont_see_radio_that_stays_here(tmp_path: Path, monkeypatch)
         app.hub.config = dataclasses.replace(app.hub.config, stations=stations)
         assert app.hub.exports().stations == {"b"}  # utility radio isn't exported by default
 
-        monkeypatch.setattr(Handler, "_is_local", lambda self: False)  # as if from the LAN
-        state = node.call("GET", "/api/state")[1]
+        state = node.call("GET", "/api/state", elsewhere=True)[1]
         assert [s["id"] for s in state["stations"]] == ["b"]
         assert {u["station"] for u in state["recent"]} == {"b"}
         assert all(a["quote"] == "" for a in state["alerts"] if "a" in a["stations"])
         assert "a" not in state["status"]["stations"]
         # What resume starts again names only the stations this machine may read.
         monkeypatch.setattr(app, "resumes", lambda: ["a", "b"])
-        assert node.call("GET", "/api/state")[1]["status"]["resumes"] == ["b"]
+        assert node.call("GET", "/api/state", elsewhere=True)[1]["status"]["resumes"] == ["b"]
         monkeypatch.undo()
-        monkeypatch.setattr(Handler, "_is_local", lambda self: False)
-        assert node.call("GET", "/api/history?station=a")[1] == []
-        assert node.call("GET", "/api/history?station=b")[1]
-        found = node.call("GET", "/api/search?q=amanh%C3%A3")[1]
+        assert node.call("GET", "/api/history?station=a", elsewhere=True)[1] == []
+        assert node.call("GET", "/api/history?station=b", elsewhere=True)[1]
+        found = node.call("GET", "/api/search?q=amanh%C3%A3", elsewhere=True)[1]
         assert found and {u["station"] for u in found} == {"b"}
-        assert node.call("GET", "/audio/a.pcm")[0] == 404
-        assert node.call("GET", "/audio/live.x.pcm")[0] == 404  # hearing by hand stays here
+        assert node.call("GET", "/audio/a.pcm", elsewhere=True)[0] == 404
+        assert (
+            node.call("GET", "/audio/live.x.pcm", elsewhere=True)[0] == 404
+        )  # hearing by hand stays here
 
         lan, here = app.hub.subscribe(lan=True), app.hub.subscribe()
         app.hub.publish("utterance", {"station": "a", "text": "x"})
@@ -725,26 +729,30 @@ def test_lan_viewers_dont_see_radio_that_stays_here(tmp_path: Path, monkeypatch)
 
         assert said(lan) == ['{"station": "b", "text": "y"}']
         assert len(said(here)) == 2  # this machine sees everything
-        assert [s["id"] for s in node.call("GET", "/feed/v1/stations")[1]] == ["b"]
-        assert node.call("GET", "/feed/v1/node")[1]["stations"] == 1  # what it is shown
+        assert [s["id"] for s in node.call("GET", "/feed/v1/stations", elsewhere=True)[1]] == ["b"]
+        assert (
+            node.call("GET", "/feed/v1/node", elsewhere=True)[1]["stations"] == 1
+        )  # what it is shown
         # Paging the feed past a run of hidden rows: they're left out before the limit, so the
         # page isn't empty while more follows.
-        from tests.pipeline.test_store import result
+        from tests.support.pipeline import result
 
         now = time.time()
         first = app.store.add_transcript(result("a", "oculto um", now))
         app.store.add_transcript(result("a", "oculto dois", now + 1))
         app.store.add_transcript(result("b", "visível", now + 2))
-        page = node.call("GET", f"/feed/v1/utterances?since_id={first - 1}&limit=2")[1]
+        page = node.call(
+            "GET", f"/feed/v1/utterances?since_id={first - 1}&limit=2", elsewhere=True
+        )[1]
         assert [u["text"] for u in page] == ["visível"]
         # Programs following /feed/v1/events count towards the same cap as the page's viewers.
         from wavescribe.web.server import MAX_REMOTE_SUBSCRIBERS
 
         held = [app.hub.subscribe(lan=True) for _ in range(MAX_REMOTE_SUBSCRIBERS - 1)]
-        assert node.call("GET", "/feed/v1/events")[0] == 503
+        assert node.call("GET", "/feed/v1/events", elsewhere=True)[0] == 503
         for q in held:
             app.hub.unsubscribe(q)
-        assert 'station="a"' not in node.call("GET", "/metrics")[1].decode()
+        assert 'station="a"' not in node.call("GET", "/metrics", elsewhere=True)[1].decode()
         assert "a" not in app.hub.for_lan("status", app.hub.status()).get("lag", {})
         followed = {
             "stations": {
@@ -762,16 +770,16 @@ def test_lan_viewers_dont_see_radio_that_stays_here(tmp_path: Path, monkeypatch)
         }
         assert app.hub.for_lan("alert", failed)["actions"] == {"notify": "ok", "speak:en": "failed"}
         # The stored alerts too: the page's first load and /api/alerts (feed events have none).
-        app.store._db.execute("UPDATE alerts SET actions = ?", (json.dumps(failed["actions"]),))
+        with by_hand(app.store.path) as db:
+            db.execute("UPDATE alerts SET actions = ?", (json.dumps(failed["actions"]),))
         for alerts in (
-            node.call("GET", "/api/state")[1]["alerts"],
-            node.call("GET", "/api/alerts")[1],
+            node.call("GET", "/api/state", elsewhere=True)[1]["alerts"],
+            node.call("GET", "/api/alerts", elsewhere=True)[1],
         ):
             assert alerts and all(
                 a["actions"] == {"notify": "ok", "speak:en": "failed"} for a in alerts
             )
 
-        monkeypatch.setattr(Handler, "_is_local", lambda self: True)
         assert len(node.call("GET", "/api/state")[1]["stations"]) == 2
         assert len(node.call("GET", "/feed/v1/stations")[1]) == 2
     finally:
@@ -779,7 +787,7 @@ def test_lan_viewers_dont_see_radio_that_stays_here(tmp_path: Path, monkeypatch)
 
 
 def test_text_ages_out_while_no_station_is_running(node: Running) -> None:
-    from tests.pipeline.test_store import result
+    from tests.support.pipeline import result
 
     store = node.app.store
     store.add_transcript(result("a", "há dois dias", time.time() - 2 * 86400))
@@ -790,21 +798,21 @@ def test_text_ages_out_while_no_station_is_running(node: Running) -> None:
 
 def test_stored_text_is_translated_later_from_the_page(node: Running) -> None:
     """A stretch written down without its translation, translated when the person asks."""
-    from tests.pipeline.test_store import result
+    from tests.support.pipeline import result
 
     store = node.app.store
     for i in range(2):
         r = result("a", f"Corte de água {i}", time.time() - 3600 + i)
         r.flags = ("untranslated:en:busy",)
         store.add_transcript(r)
-    path = "/api/manage/stations/a/translate-later"
+    path = "/api/v1/stations/a/translate-later"
     status, body = node.call("POST", path, {"since": time.time() - 7200, "limit": 10})
     assert status == 200, body
     request = body["request"]
     assert (request["station"], request["total"], request["languages"]) == ("a", 2, ["en"])
 
     def done() -> bool:
-        listed = node.call("GET", "/api/manage/translate-later")[1]["requests"]
+        listed = node.call("GET", "/api/v1/translate-later")[1]["requests"]
         return listed[0]["state"] == "done"
 
     wait_for(done)
@@ -815,55 +823,21 @@ def test_stored_text_is_translated_later_from_the_page(node: Running) -> None:
         assert u["flags"] == ["translated:en:later"]
     # Nothing left to translate; refusals carry a code for the page.
     status, body = node.call("POST", path, {})
-    assert (status, body["code"]) == (400, "nothing_untranslated")
-    assert node.call("POST", path, {"limit": "all"})[1]["code"] == "bad_limit"
-    assert node.call("POST", path, {"since": "yesterday"})[1]["field"] == "since"
-    assert node.call("POST", "/api/manage/stations/zz/translate-later", {})[0] == 404
+    assert (status, body["code"]) == (409, "nothing_untranslated")
+    assert node.call("POST", path, {"limit": "all"})[1]["code"] == "bad_request"
+    assert "body.since" in node.call("POST", path, {"since": "yesterday"})[1]["error"]
+    assert node.call("POST", "/api/v1/stations/zz/translate-later", {})[0] == 404
     assert (
-        node.call("DELETE", f"/api/manage/translate-later/{request['id']}")[1]["request"]["state"]
+        node.call("DELETE", f"/api/v1/translate-later/{request['id']}")[1]["request"]["state"]
         == "done"
     )
-    assert node.call("DELETE", "/api/manage/translate-later/feedfeed")[0] == 404
-
-
-def kept(store: Store, station_id: str, text: str, privacy: str = "broadcast") -> int:
-    """An utterance in the store as if heard a minute ago on a station of that class."""
-    import dataclasses
-
-    from tests.pipeline.test_store import result
-
-    r = result(station_id, text, time.time() - 60)
-    r.station = dataclasses.replace(r.station, privacy=privacy)
-    segment_id = store.add_transcript(r)
-    assert segment_id is not None
-    return segment_id
-
-
-def alert_on(store: Store, station_id: str, quote: str, segment_id: int, privacy: list[str]):
-    from wavescribe.alerts import Alert
-
-    now = time.time()
-    alert = Alert(
-        "water",
-        "high",
-        [station_id],
-        "pt-PT",
-        quote,
-        ["água"],
-        now,
-        now,
-        segment_ids=[segment_id],
-        privacy=privacy,
-    )
-    store.add_alert(alert)
-    return alert
+    assert node.call("DELETE", "/api/v1/translate-later/feedfeed")[0] == 404
 
 
 def test_what_a_deleted_station_left_behind_stays_here(tmp_path: Path, monkeypatch) -> None:
     """A station that is no longer configured can't say whether its words may leave: its
     text, alerts and audio aren't given to other machines."""
     from wavescribe.store import AudioArchive
-    from wavescribe.web.server import Handler
 
     node = Running(make_app(tmp_path))
     try:
@@ -890,30 +864,28 @@ def test_what_a_deleted_station_left_behind_stays_here(tmp_path: Path, monkeypat
         assert all(a["quote"] for a in node.call("GET", "/api/alerts")[1])
         assert store.audio_file(ham) is not None
 
-        monkeypatch.setattr(Handler, "_is_local", lambda self: False)  # as if from the LAN
-        assert node.call("GET", "/api/search?q=%C3%A1gua")[1] == []
-        assert node.call("GET", "/api/history?station=ham")[1] == []
-        assert node.call("GET", "/api/history?station=gone")[1] == []
-        state = node.call("GET", "/api/state")[1]
+        assert node.call("GET", "/api/search?q=%C3%A1gua", elsewhere=True)[1] == []
+        assert node.call("GET", "/api/history?station=ham", elsewhere=True)[1] == []
+        assert node.call("GET", "/api/history?station=gone", elsewhere=True)[1] == []
+        state = node.call("GET", "/api/state", elsewhere=True)[1]
         assert state["recent"] == [] and len(state["alerts"]) == 2
-        for a in [*state["alerts"], *node.call("GET", "/api/alerts")[1]]:
+        for a in [*state["alerts"], *node.call("GET", "/api/alerts", elsewhere=True)[1]]:
             assert (a["quote"], a["terms"], a["segment_id"]) == ("", [], None)
         for a in (classed, older):
-            status, cap = node.call("GET", f"/api/alerts/{a.id}.cap")
+            status, cap = node.call("GET", f"/api/alerts/{a.id}.cap", elsewhere=True)
             assert status == 200 and "água" not in cap.decode()
-        assert node.call("GET", f"/api/segments/{ham}/audio.wav")[0] == 404
-        assert node.call("GET", f"/api/segments/{ham}/audio.pcm")[0] == 404
-        assert node.call("GET", "/feed/v1/utterances?since=0")[1] == []
-        assert all(a["text"] == "" for a in node.call("GET", "/feed/v1/alerts")[1])
+        assert node.call("GET", f"/api/segments/{ham}/audio.wav", elsewhere=True)[0] == 404
+        assert node.call("GET", f"/api/segments/{ham}/audio.pcm", elsewhere=True)[0] == 404
+        assert node.call("GET", "/feed/v1/utterances?since=0", elsewhere=True)[1] == []
+        assert all(a["text"] == "" for a in node.call("GET", "/feed/v1/alerts", elsewhere=True)[1])
     finally:
         node.close()
 
 
-def test_a_retuned_station_keeps_its_old_words_here(tmp_path: Path, monkeypatch) -> None:
+def test_a_retuned_station_keeps_its_old_words_here(tmp_path: Path) -> None:
     """Station "a" is a broadcast stream now. What was heard under its id on amateur radio is
     judged by the class kept with it, on the page for other machines and in the feed."""
     from wavescribe.ask import SearchPlan
-    from wavescribe.web.server import Handler
 
     node = Running(make_app(tmp_path))
     try:
@@ -932,10 +904,13 @@ def test_a_retuned_station_keeps_its_old_words_here(tmp_path: Path, monkeypatch)
         quotes = {a["text"] for a in node.call("GET", "/feed/v1/alerts")[1]}
         assert quotes == {"", "notícias: corte de água amanhã"}
 
-        monkeypatch.setattr(Handler, "_is_local", lambda self: False)  # as if from the LAN
-        assert [u["id"] for u in node.call("GET", "/api/history?station=a")[1]] == [news]
-        assert [u["id"] for u in node.call("GET", "/api/search?q=%C3%A1gua")[1]] == [news]
-        state = node.call("GET", "/api/state")[1]
+        assert [u["id"] for u in node.call("GET", "/api/history?station=a", elsewhere=True)[1]] == [
+            news
+        ]
+        assert [
+            u["id"] for u in node.call("GET", "/api/search?q=%C3%A1gua", elsewhere=True)[1]
+        ] == [news]
+        state = node.call("GET", "/api/state", elsewhere=True)[1]
         assert [u["id"] for u in state["recent"]] == [news]
         assert {a["quote"] for a in state["alerts"]} == {"", "notícias: corte de água amanhã"}
         assert [u["id"] for u in app.asker.retrieve(everything, app.hub.exports())] == [news]
@@ -964,12 +939,9 @@ def test_a_listener_elsewhere_is_cut_off_when_the_station_stops_being_public(
 ) -> None:
     import dataclasses
 
-    from wavescribe.web.server import Handler
-
     hub = node.app.hub
     monkeypatch.setattr(hub, "status", lambda: {"ready": True, "stations": {"a": {}}})
-    monkeypatch.setattr(Handler, "_is_local", lambda self: False)  # as if from the LAN
-    conn = http.client.HTTPConnection(*node.server.server_address, timeout=15)
+    conn = ElsewhereConnection(node.server)  # another machine
     conn.request("GET", "/audio/a.pcm")
     resp = conn.getresponse()
     assert resp.status == 200
@@ -1051,10 +1023,10 @@ def test_a_central_server_follows_one_node_and_takes_pushes_from_another(tmp_pat
         assert central.app.store.alerts()[0]["rule"] == "water"
 
         # Push: the node pushes everything to the central server's ingest with a push token.
-        _, tok = central.call("POST", "/api/manage/tokens", {"label": "n", "scopes": ["push"]})
+        _, tok = central.call("POST", "/api/v1/tokens", {"label": "n", "scopes": ["push"]})
         status, _ = node.call(
             "POST",
-            "/api/manage/outputs",
+            "/api/v1/outputs",
             {
                 "id": "central",
                 "url": f"{central.url}/feed/v1/ingest",
@@ -1077,7 +1049,7 @@ def test_a_central_server_follows_one_node_and_takes_pushes_from_another(tmp_pat
 def test_a_follower_started_again_is_told_what_was_stored_just_before(
     tmp_path: Path, monkeypatch
 ) -> None:
-    from tests.pipeline.test_store import result
+    from tests.support.pipeline import result
     from wavescribe import remote
 
     made: list[dict] = []
@@ -1154,19 +1126,6 @@ def test_a_followed_stations_token_never_goes_to_an_address_it_wasnt_given_for(
         app.pipeline.stop()
         app.close()
         app.store.close()
-
-
-def heard(station: str, text: str = "Olá", **more) -> dict:
-    """An utterance event as another machine pushes it."""
-    return {
-        "type": "utterance",
-        "station": {"id": station, "name": station.upper(), "language": "pt-PT"},
-        "t_start": time.time(),
-        "duration": 2.0,
-        "language": "pt-PT",
-        "text": text,
-        **more,
-    }
 
 
 def push(app: App, events: list[dict], node: str = "north") -> dict:
@@ -1428,7 +1387,7 @@ def test_a_reception_confirmation_holds_for_its_class_only(tmp_path: Path) -> No
 
 def test_a_stored_time_that_is_not_a_number_doesnt_stop_the_page(node: Running) -> None:
     """A database written before pushed values were checked may hold one."""
-    from tests.pipeline.test_store import result
+    from tests.support.pipeline import result
 
     def not_json(constant: str) -> None:
         raise AssertionError(f"{constant} is not JSON")
@@ -1468,12 +1427,8 @@ def test_receivers_parse_dongles_and_spectrum() -> None:
     assert abs((peak - 256) * 2.4e6 / 512 - 300e3) < 2 * 2.4e6 / 512
 
 
-def test_the_page_offers_the_control_centre_only_to_this_machine(
-    node: Running, monkeypatch
-) -> None:
+def test_the_page_offers_the_control_centre_only_to_this_machine(node: Running) -> None:
     from importlib import resources
-
-    from wavescribe.web.server import Handler
 
     status, page = node.call("GET", "/")
     assert status == 200 and b'<script type="module"' in page
@@ -1485,8 +1440,7 @@ def test_the_page_offers_the_control_centre_only_to_this_machine(
     assert any(b"/api/manage" in js for _, js in served)
     assert node.call("GET", "/assets/../server.py")[0] == 404
     assert node.call("GET", "/api/state")[1]["manage"] is True
-    monkeypatch.setattr(Handler, "_is_local", lambda self: False)
-    assert node.call("GET", "/api/state")[1]["manage"] is False
+    assert node.call("GET", "/api/state", elsewhere=True)[1]["manage"] is False
 
 
 def test_dongles_are_added_and_removed_from_the_page(node: Running) -> None:
@@ -1702,7 +1656,7 @@ def test_an_alert_its_webhook_has_not_got_outlives_an_edit_and_the_app(tmp_path:
 
 @pytest.mark.parametrize("batch_s", [0, 5])
 def test_a_test_push_is_answered_and_leaves_no_station_behind(central: App, batch_s: int) -> None:
-    from tests.alerts.test_outputs import Recorder, outputs
+    from tests.support.outputs import Recorder, outputs
 
     rec = Recorder()
     outs = outputs(
@@ -1732,10 +1686,10 @@ def test_two_machines_that_push_to_each_other_never_echo(tmp_path: Path) -> None
     a, b = Running(make_app(tmp_path, "a")), Running(make_app(tmp_path, "b"))
     try:
         for here, there in ((a, b), (b, a)):  # each pushes every utterance to the other
-            _, tok = there.call("POST", "/api/manage/tokens", {"label": "x", "scopes": ["push"]})
+            _, tok = there.call("POST", "/api/v1/tokens", {"label": "x", "scopes": ["push"]})
             status, _ = here.call(
                 "POST",
-                "/api/manage/outputs",
+                "/api/v1/outputs",
                 {
                     "name": "other",
                     "url": f"{there.url}/feed/v1/ingest",
@@ -1788,7 +1742,6 @@ def test_on_the_lan_what_is_sent_never_names_the_machine_by_its_hostname(
     assert central.node()["url"] == "http://192.168.1.20:8765"
     assert central.node()["name"] == "wavescribe" or "jane" not in central.node()["name"]
     found[1:] = []  # no address found: no links rather than the hostname
-    central._lan_url_at = 0.0
     assert central.node()["url"] is None
     central.set_node(None, "https://radio.example.org")  # one the user set is used as it is
     assert central.node()["url"] == "https://radio.example.org"

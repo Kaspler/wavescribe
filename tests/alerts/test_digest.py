@@ -5,15 +5,13 @@ import json
 import logging
 import re
 import threading
-from datetime import datetime
 from pathlib import Path
 
 import pytest
 
-from tests.pipeline.test_pipeline import station
-from tests.pipeline.test_store import result
+from tests.support.digest import MIN, NOW, STATIONS, FakeLlm, add, digester, kept, stocked, talk
+from tests.support.pipeline import station
 from wavescribe.alerts import Alert
-from wavescribe.clock import PruneClock
 from wavescribe.digest.answer import Busy, Digest, Unavailable
 from wavescribe.digest.digester import Digester
 from wavescribe.digest.grounding import (
@@ -45,95 +43,6 @@ from wavescribe.digest.selection import (
 )
 from wavescribe.radio.bandplan import exports
 from wavescribe.store import Store
-
-NOW = datetime(2026, 3, 4, 12, 0).timestamp()
-MIN = 60.0
-
-
-class FakeLlm:
-    """Answers each prompt with the next of ``replies`` (the last one again when they run
-    out), and keeps the prompts it was given."""
-
-    model_id = "fake-llm"
-
-    def __init__(self, *replies: str) -> None:
-        self.replies = list(replies)
-        self.prompts: list[str] = []
-        self.last_stats: dict[str, float] = {}
-
-    def complete(self, messages, *, max_tokens=512, on_text=None) -> str:
-        self.prompts.append(messages[-1]["content"])
-        return self.replies[min(len(self.prompts), len(self.replies)) - 1]
-
-
-def add(
-    store: Store,
-    sid: str,
-    text: str,
-    t: float,
-    *,
-    en: str | None = None,
-    flags: tuple[str, ...] = (),
-    privacy: str = "broadcast",
-    lang: str = "pt-PT",
-) -> int:
-    r = result(sid, text, t, lang)
-    r = dataclasses.replace(r, flags=flags, station=dataclasses.replace(r.station, privacy=privacy))
-    seg = store.add_transcript(r)
-    if en is not None:
-        r.translations["en"] = en
-        r.translations_model = "fake-mt"
-        store.add_translations(r)
-    return seg
-
-
-def stocked(tmp_path: Path) -> Store:
-    store = Store(tmp_path / "w.db")
-    # What is said here is dated from NOW, so ages are counted from NOW too. By the wall clock
-    # amateur radio's lines, and the summaries made from them, would be months old, past their
-    # days, and go whenever the store's own pruner happened to run during a test.
-    store.prune_now = PruneClock(lambda: NOW)
-    add(
-        store,
-        "a",
-        "Corte de água amanhã no centro da vila",
-        NOW - 50 * MIN,
-        en="Water cut tomorrow in the town centre",
-    )
-    add(store, "a", "Bom dia.", NOW - 45 * MIN, en="Good morning.")  # an ident: skipped
-    add(
-        store, "a", "I wanna dance with somebody tonight", NOW - 40 * MIN, flags=("lang:en",)
-    )  # a song: skipped
-    add(
-        store,
-        "b",
-        "Previsão de chuva forte para a tarde",
-        NOW - 30 * MIN,
-        en="Heavy rain forecast for the afternoon",
-    )
-    add(
-        store,
-        "b",
-        "Previsão de chuva forte para a tarde",
-        NOW - 20 * MIN,
-        en="Heavy rain forecast for the afternoon",
-    )  # a repeat: skipped
-    add(store, "b", "A ponte velha fecha às dez da noite", NOW - 10 * MIN)  # not translated
-    add(store, "a", "Corte de água há dois dias", NOW - 48 * 60 * MIN, en="Two days ago")
-    return store
-
-
-STATIONS = [station("a"), station("b"), station("c", language="uk")]
-
-
-def digester(store: Store, llm=None, *, stations=STATIONS, submit=None, home="en") -> Digester:
-    def at_once(run, given_up) -> bool:
-        run(llm)
-        return True
-
-    return Digester(
-        store, lambda: stations, submit or at_once, home=lambda: home, clock=lambda: NOW
-    )
 
 
 def line(i: int, sid: str = "a", size: int = 300) -> Line:
@@ -877,12 +786,6 @@ def test_a_window_of_only_music_says_so(tmp_path: Path) -> None:
     store.close()
 
 
-def talk(store: Store, sid: str, since: float, until: float, every: float = 2 * MIN) -> None:
-    """A line of made-up talk on ``sid`` every ``every`` seconds from ``since``."""
-    for i in range(int((until - since) // every)):
-        add(store, sid, f"{sid} fala de mais uma coisa, a de agora {i}", since + i * every)
-
-
 def started(store: Store, llm: FakeLlm, at: float | None) -> Digester:
     """A digester of a run that started at ``at``."""
     return Digester(
@@ -1095,7 +998,7 @@ def test_a_station_that_keeps_no_text_or_isnt_running_is_not_read(tmp_path: Path
 
 
 def test_a_watch_is_in_a_digest_only_when_named(tmp_path: Path) -> None:
-    from tests.radio.test_radio_watch import watch_station
+    from tests.support.watch import watch_station
 
     store = stocked(tmp_path)
     walkies = watch_station()
@@ -1154,17 +1057,6 @@ def test_a_reply_that_cites_nothing_it_was_given_shows_no_points(tmp_path: Path)
         "so it isn't shown: it may have missed things. Try again, or read the transcript."
     )
     store.close()
-
-
-def kept(store: Store, a: Alert, announced_at: float | None = None) -> Alert:
-    """``a`` in the store as the alerter leaves it: announced at ``announced_at`` (by default
-    when it was first heard) when its status says somebody was told."""
-    store.add_alert(a)
-    if a.status in ("delivered", "partial"):
-        a.delivered_at = a.first_at if announced_at is None else announced_at
-        a.delivered_severity = a.severity
-        store.update_delivery(a)
-    return a
 
 
 def alert(

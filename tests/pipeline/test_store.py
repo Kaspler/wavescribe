@@ -1,4 +1,5 @@
 # SPDX-License-Identifier: Apache-2.0
+import contextlib
 import sqlite3
 import time
 from pathlib import Path
@@ -7,23 +8,11 @@ import numpy as np
 import pytest
 
 from tests.helpers import requires_ffmpeg
-from tests.pipeline.test_pipeline import station
+from tests.support.database import writers
+from tests.support.pipeline import result
 from tests.support.wait import wait_for
-from wavescribe.asr import Transcript
-from wavescribe.pipeline import Result
-from wavescribe.segment import Utterance
-from wavescribe.store import HIT_END, HIT_START, SCHEMA_VERSION, AudioArchive, Store
-
-
-def result(sid: str, text: str, t: float, lang: str = "pt-PT", **translations: str) -> Result:
-    st = station(sid, language=lang)
-    samples = np.zeros(16000, dtype=np.float32)
-    u = Utterance(sid, 1, samples, t_start=t, t_end=t + 1, ready_at=t + 1.5)
-    r = Result(st, u, Transcript(text, lang, "fake-asr"), timings={"asr_ms": 12.0})
-    if translations:
-        r.translations.update(translations)
-        r.translations_model = "fake-mt"
-    return r
+from wavescribe.storage.schema import SCHEMA_VERSION
+from wavescribe.store import HIT_END, HIT_START, AudioArchive, Store
 
 
 def test_stores_transcripts_and_translations_and_reads_them_back(tmp_path: Path) -> None:
@@ -203,13 +192,22 @@ def test_opens_a_version_1_database_and_adds_flags(tmp_path: Path) -> None:
 
 
 def test_a_commit_that_fails_does_not_block_later_writes(tmp_path: Path) -> None:
-    store = Store(tmp_path / "w.db")
-    with pytest.raises(sqlite3.IntegrityError), store._tx() as db:
+    with writers() as opened:
+        store = Store(tmp_path / "w.db")
+    [writing] = opened
+
+    def orphan(db: sqlite3.Connection) -> None:
         db.execute("PRAGMA defer_foreign_keys = ON")  # checked at COMMIT, which then fails
         db.execute(
             "INSERT INTO translations (segment_id, lang, text, model) VALUES (999, 'en', 'x', 'm')"
         )
+
+    writing.before_commit = orphan
+    with pytest.raises(sqlite3.IntegrityError):
+        store.add_transcript(result("a", "antes da falha", 900.0))
+    writing.before_commit = None
     assert store.add_transcript(result("a", "depois da falha", 1000.0)) is not None
+    assert [u["text"] for u in store.recent("a")] == ["depois da falha"]  # the failed one undone
     assert [u["text"] for u in store.recent("a")] == ["depois da falha"]
     store.close()
 
@@ -301,6 +299,15 @@ def test_opens_a_version_8_database_and_adds_whether_an_alert_was_checked(tmp_pa
     db.close()
 
 
+def recorded(db: Path, segment_id: int | None, name: str) -> None:
+    """Segment ``segment_id`` in database file ``db`` with 4 bytes of audio in ``name``, as a
+    run that recorded it left it."""
+    with contextlib.closing(sqlite3.connect(db)) as file, file:
+        file.execute(
+            "UPDATE segments SET audio_path = ?, audio_bytes = 4 WHERE id = ?", (name, segment_id)
+        )
+
+
 def test_the_store_prunes_by_itself_while_nothing_is_written(tmp_path: Path) -> None:
     now = time.time()
     store = Store(tmp_path / "w.db")  # an earlier run that kept everything
@@ -311,14 +318,10 @@ def test_the_store_prunes_by_itself_while_nothing_is_written(tmp_path: Path) -> 
     archive = AudioArchive(tmp_path / "audio", max_age_days=7)
     archive.enabled = False  # recording is switched off: what was recorded still ages out
     archive.root.mkdir()
+    for seg in (older, newer):  # each recorded by that run
+        (archive.root / f"{seg}.ogg").write_bytes(b"OggS")
+        recorded(tmp_path / "w.db", seg, f"{seg}.ogg")
     store = Store(tmp_path / "w.db", archive=archive, max_text_age_days=30)
-    with store._tx() as db:
-        for seg in (older, newer):
-            (archive.root / f"{seg}.ogg").write_bytes(b"OggS")
-            db.execute(
-                "UPDATE segments SET audio_path = ?, audio_bytes = 4 WHERE id = ?",
-                (f"{seg}.ogg", seg),
-            )
     store.keep_pruned()  # at the start of a run, with no station saying anything
     wait_for(lambda: [u["text"] for u in store.recent("a")] == ["há dez dias"])
     wait_for(lambda: store.counts()["audio_segments"] == 0)
@@ -334,10 +337,7 @@ def test_audio_goes_with_its_text_in_a_run_that_records_none(tmp_path: Path) -> 
     (audio / "old.ogg").write_bytes(b"OggS")
     store = Store(tmp_path / "w.db", audio_dir=audio)  # as started with --audio-days never
     seg = store.add_transcript(result("a", "gravado noutra execução", time.time() - 40 * 86400))
-    with store._tx() as db:
-        db.execute(
-            "UPDATE segments SET audio_path = 'old.ogg', audio_bytes = 4 WHERE id = ?", (seg,)
-        )
+    recorded(tmp_path / "w.db", seg, "old.ogg")  # by the run that recorded it
     assert store.prune_text(max_age_s=30 * 86400) == 1
     assert not (audio / "old.ogg").exists()
     store.close()
@@ -363,7 +363,9 @@ def test_audio_encoded_after_its_text_was_pruned_does_not_stay(tmp_path: Path) -
 def test_searches_do_not_wait_for_a_write_in_progress(tmp_path: Path) -> None:
     import threading
 
-    store = Store(tmp_path / "w.db")
+    with writers() as opened:
+        store = Store(tmp_path / "w.db")
+    [writing] = opened
     store.add_transcript(result("a", "Trânsito normal na A3", 1000.0))
     found: dict[str, list] = {}
 
@@ -372,16 +374,15 @@ def test_searches_do_not_wait_for_a_write_in_progress(tmp_path: Path) -> None:
         found["terms"] = store.find(["trânsito"])
         found["window"] = store.window(since=0.0)
 
-    with store._tx() as db:  # a write that takes its time
-        db.execute("INSERT INTO segments (station_id, t_start, t_end) VALUES ('a', 2000, 2001)")
-        db.execute(
-            "INSERT INTO transcripts (segment_id, lang, text, model) "
-            "VALUES (2, 'pt-PT', 'Acidente na A3', 'fake-asr')"
-        )
+    def searched(db: sqlite3.Connection) -> None:  # inside a write that takes its time
+        writing.before_commit = None  # that write's alone
         reader = threading.Thread(target=search)
         reader.start()
         reader.join(timeout=5)
         assert not reader.is_alive()
+
+    writing.before_commit = searched
+    store.add_transcript(result("a", "Acidente na A3", 2000.0))
     for hits in found.values():  # what was committed when they ran
         assert [u["text"] for u in hits] == ["Trânsito normal na A3"]
     assert len(store.search("A3")) == 2
@@ -390,11 +391,10 @@ def test_searches_do_not_wait_for_a_write_in_progress(tmp_path: Path) -> None:
 
 def test_a_row_dated_in_the_future_does_not_hold_back_pruning(tmp_path: Path) -> None:
     store = Store(tmp_path / "w.db")
-    store._next_text_prune = float("inf")
     now = time.time()
-    store.add_transcript(result("a", "from a clock that was wrong", now + 86400 * 365))
+    store.add_transcript(result("a", "from a clock that was wrong", now + 86400 * 365), prune=False)
     for i in range(5):
-        store.add_transcript(result("a", f"old {i}", now - 86400 * 30))
+        store.add_transcript(result("a", f"old {i}", now - 86400 * 30), prune=False)
     assert store.prune_text(max_age_s=86400 * 7, batch=2) == 5
     assert [u["text"] for u in store.recent("a")] == ["from a clock that was wrong"]
     store.close()
@@ -421,9 +421,10 @@ def test_an_older_database_gains_where_an_alert_matched(tmp_path: Path, version:
     old.commit()
     old.close()
     store = Store(tmp_path / "w.db")
-    tables = {r[0] for r in store._db.execute("SELECT name FROM sqlite_master")}
-    assert "radio_events" in tables
-    assert store._db.execute("PRAGMA user_version").fetchone()[0] == SCHEMA_VERSION == 18
+    with contextlib.closing(sqlite3.connect(tmp_path / "w.db")) as file:  # as it is on disk
+        tables = {r[0] for r in file.execute("SELECT name FROM sqlite_master")}
+        assert "radio_events" in tables
+        assert file.execute("PRAGMA user_version").fetchone()[0] == SCHEMA_VERSION == 18
     [before] = store.alerts()
     assert (before["spans"], before["exact_words"]) == ([], None)  # nothing is claimed
     alert = Alert(
@@ -452,9 +453,8 @@ def test_an_alert_on_an_utterance_pruned_already_is_still_recorded(tmp_path: Pat
     from wavescribe.rules import Hit
 
     store = Store(tmp_path / "w.db")
-    store._next_text_prune = float("inf")
     then = time.time() - 30 * 86400  # caught up after a pause, older than the text kept
-    gone = store.add_transcript(result("a", "corte de água amanhã", then))
+    gone = store.add_transcript(result("a", "corte de água amanhã", then), prune=False)
     assert store.prune_text(max_age_s=7 * 86400) == 1
     alert = Alert(
         "water",
@@ -479,7 +479,7 @@ def test_a_store_a_newer_wavescribe_wrote_is_left_as_it_is_and_says_which_to_use
 ) -> None:
     from wavescribe import __version__
     from wavescribe.cli import NEWER_DATA, main
-    from wavescribe.store import NewerData
+    from wavescribe.storage.database import NewerData
 
     monkeypatch.delenv("WAVESCRIBE_APP", raising=False)
 

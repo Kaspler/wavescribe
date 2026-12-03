@@ -7,7 +7,6 @@ out private bands alone would give it away. A receiver's troubles have no freque
 
 from __future__ import annotations
 
-import time
 from dataclasses import replace
 from pathlib import Path
 from types import SimpleNamespace
@@ -15,19 +14,17 @@ from types import SimpleNamespace
 import numpy as np
 import pytest
 
-from tests.pipeline.test_pipeline import station
+from tests.support.events import BETWEEN, NOW, caught
 from tests.support.fakes.clock import FakeClock
+from tests.support.pipeline import station
 from wavescribe.alerts import Alert
 from wavescribe.asr import Transcript
 from wavescribe.pipeline import Result
 from wavescribe.radio import bandplan, confirmations
 from wavescribe.radio.history import History
-from wavescribe.radio.watch import Catch
 from wavescribe.segment import Utterance
 from wavescribe.store import Store
 
-NOW = float(int(time.time()))  # the store prunes by the real clock
-BETWEEN = 157_500_000  # business radio, between the marine channels: private
 PMR = 446_006_250  # walkie-talkies: private
 TWO_M = 145_500_000  # amateur
 OPEN = frozenset({"broadcast", "amateur", "utility"})
@@ -43,13 +40,6 @@ def _private_kept(monkeypatch: pytest.MonkeyPatch) -> None:
         confirmations, "CONFIRMED", {"private": {"listen": given, "keep_more": given}}
     )
     bandplan.apply_policies({"private": {"text_days": 3}})
-
-
-def caught(store: Store, freq_hz: int, privacy: str, band: str) -> None:
-    audio = np.zeros(16, np.float32)
-    store.add_catch(
-        Catch(freq_hz, "nfm", NOW, NOW + 6, NOW - 0.5, audio, privacy=privacy, band=band)
-    )
 
 
 def alerted(store: Store, freq_hz: int, privacy: str) -> None:

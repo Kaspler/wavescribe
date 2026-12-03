@@ -10,7 +10,7 @@ from types import SimpleNamespace
 
 import pytest
 
-from tests.radio.test_radio_keeper import A, B, radio_app, stations
+from tests.support.radio import A, B, radio_app, stations
 from tests.support.v1 import call, token
 from wavescribe.radio import roles, service
 from wavescribe.sources import sdr
@@ -68,7 +68,8 @@ def test_with_several_one_with_stations_writes_them_the_rest_do_both_and_it_can_
 
         status, v = r.call("POST", "/api/manage/receivers/c/role", {"role": None})
         assert (v["role"], v["role_default"]) == ("both", True)  # the default again
-        assert "c" not in roles._stored(app)  # nothing kept for it
+        kept = (app.settings.get("radio") or {}).get("receiver") or {}
+        assert "role" not in kept.get("c", {})  # nothing kept for it in config/ui.toml
 
         rows = {x["id"]: x for x in r.app.radio.receivers()}
         assert (rows["b"]["role"], rows["b"]["role_default"], rows["b"]["colour_order"]) == (
@@ -130,7 +131,7 @@ def test_a_look_around_prefers_receivers_set_to_look_and_says_when_it_takes_othe
 def test_the_first_runs_receiver_step(tmp_path: Path) -> None:
     r = radio_app(tmp_path, stations(ON_A, devices=(A, B)), [])
     try:
-        status, v = r.call("GET", "/api/manage/setup/receivers")
+        status, v = r.call("GET", "/api/v1/setup/receivers")
         assert status == 200 and v["colour_order"] == ["a", "b"]
         assert v["roles"] == ["look", "stations", "both"]
         rows = {x["id"]: x for x in v["receivers"]}

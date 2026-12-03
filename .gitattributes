@@ -1,0 +1,5 @@
+# Made by a script or the page's build, never edited by hand: GitHub folds them out of a
+# change's diff and out of the language statistics.
+docs/openapi.json linguist-generated
+frontend/src/lib/api-types.ts linguist-generated
+src/wavescribe/web/dist/** linguist-generated

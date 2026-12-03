@@ -12,17 +12,14 @@ from pathlib import Path
 import numpy as np
 import pytest
 
-from tests.alerts.test_alerts import make
-from tests.alerts.test_digest import MIN, NOW, FakeLlm, add, digester
-from tests.alerts.test_llm_rules import FakeLlm as RulesLlm
-from tests.alerts.test_llm_rules import checker
-from tests.alerts.test_rules import RULES, pack
-from tests.pipeline.test_ask import FakeLlm as AskLlm
-from tests.pipeline.test_ask import make_asker
-from tests.pipeline.test_pipeline import PLAN, run_pipeline
-from tests.pipeline.test_segmenter import silence, tone
-from tests.pipeline.test_store import result
-from tests.setup.test_recheck import WHISPER, WHISPER_PT, Calls, FakeWhisper, registry
+from tests.support.alerts import RULES, checker, make, pack
+from tests.support.alerts import FakeLlm as RulesLlm
+from tests.support.ask import FakeLlm as AskLlm
+from tests.support.ask import make_asker
+from tests.support.audio import silence, tone
+from tests.support.digest import MIN, NOW, FakeLlm, add, digester
+from tests.support.pipeline import PLAN, result, run_pipeline
+from tests.support.recheck import FIRST, WHISPER_PT, Calls, FakeWhisper, registry
 from wavescribe.alerts import WEAK_REASON
 from wavescribe.asr import Transcript
 from wavescribe.asr.recheck import FLAG, Rechecker
@@ -194,7 +191,13 @@ def test_a_recheck_that_replaces_the_text_keeps_the_weak_flag(tmp_path: Path) ->
     r = Result(
         st, u, Transcript("They said it in English.", "pt-PT", "first-asr"), flags=("lang:en", WEAK)
     )
-    rechecker._run(r, (WHISPER, Path()), lambda e, p: whisper, 0.0, Policies().now())
+
+    def at_once(run, _priority) -> bool:  # as the ASR thread runs it, with the stand-in Whisper
+        run(lambda _entry, _path: whisper)
+        return True
+
+    done: list[Result] = []
+    assert rechecker.offer(r, FIRST, at_once, done.append, Policies()) and done == [r]
     assert r.transcript.text == WHISPER_PT[2]
     assert r.flags == (WEAK, FLAG)
 

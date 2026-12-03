@@ -138,7 +138,8 @@ macos/scripts/build-app.sh
 Builds the shell (Swift, [`Shell/`](Shell)) and puts `build/Wavescribe.app` together from it, the
 Python, ffmpeg and the third-party notices. Every library and program in it is signed ad hoc,
 then the app. Needs Xcode. The shell's decisions that need no window are in
-`Shell/Sources/ShellLogic`, and `swift test` in `Shell/` tests them.
+`Shell/Sources/ShellLogic`, and `swift test` in `Shell/` tests them. Among them is the menu-bar
+item: its mark and its menu in each state of the server (`StatusItem`), which the app only draws.
 
 - **The shell** is a menu-bar item and one window with the page in a web view. It runs
   `python3 -m wavescribe serve` from the bundle with `--port auto` (from the last port it had),
@@ -315,8 +316,9 @@ The steps, for a person using the app, are in its guide:
 macos/scripts/build-dmg.sh
 ```
 
-Writes `build/Wavescribe-<version>.dmg`, LZMA-compressed (about 130 MB), with the app and a link to
-Applications, and its SHA-256 beside it. The volume's icon is the app's.
+Writes `build/Wavescribe-<version>.dmg`, LZMA-compressed (about 130 MB), with the app, a link to
+Applications and `Read Me First.txt` (from `macos/image/read-me-first.txt`: the steps of the
+first open, as below), and its SHA-256 beside it. The volume's icon is the app's.
 
 Then `scripts/check-image.py` mounts the image and reads every file in it, programs and bytecode
 included, and the build fails on a trace of the machine that built it: its home, temporary or

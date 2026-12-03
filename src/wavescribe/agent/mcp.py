@@ -582,7 +582,8 @@ class Server:
         params = {} if params is None else params  # left out; anything else must be an object
         if "id" not in message:
             if method == "notifications/cancelled" and isinstance(params, dict):
-                call = self._cancelled.get(params.get("requestId"))
+                request = params.get("requestId")  # a call's id, as _is_call takes them
+                call = self._cancelled.get(request) if isinstance(request, str | int) else None
                 if call is not None:
                     call.set()
             return None  # notifications/initialized, and any this server doesn't know
@@ -656,7 +657,8 @@ class Server:
             return _result(data, untrusted=tool.untrusted or tool.stream)
         except Failed as e:
             res = _result(e.answer if e.answer is not None else str(e), error=True)
-            note = NOTES.get(e.answer.get("code")) if isinstance(e.answer, dict) else None
+            code = e.answer.get("code") if isinstance(e.answer, dict) else None
+            note = NOTES.get(code) if isinstance(code, str) else None
             if note:  # never a silent no, nor one the agent might answer for the person
                 res["content"].append({"type": "text", "text": note})
             return res

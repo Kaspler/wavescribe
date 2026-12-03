@@ -6,11 +6,12 @@ server on this machine, never the network."""
 import json
 import threading
 from email.header import decode_header, make_header
-from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+from http.server import BaseHTTPRequestHandler
 
 import pytest
 
-from tests.alerts.test_outputs import ALERT, NODE, STATIONS, Recorder, outputs
+from tests.support.http_server import LocalHTTPServer
+from tests.support.outputs import ALERT, NODE, STATIONS, Recorder, outputs
 from tests.support.wait import wait_for
 from wavescribe.config import Station
 from wavescribe.outputs import OutputConfig, OutputError, ntfy_headers, urllib_transport
@@ -57,7 +58,7 @@ class FakeNtfy:
             def log_message(self, *args) -> None:
                 pass
 
-        self.server = ThreadingHTTPServer(("127.0.0.1", 0), Handler)
+        self.server = LocalHTTPServer(("127.0.0.1", 0), Handler)
         self.url = f"http://127.0.0.1:{self.server.server_address[1]}"
         threading.Thread(target=self.server.serve_forever, daemon=True).start()
 

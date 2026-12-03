@@ -9,13 +9,14 @@ import socket
 import ssl
 import threading
 import urllib.error
-from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+from http.server import BaseHTTPRequestHandler
 from pathlib import Path
 
 import pytest
 
-from tests.alerts.test_outputs import ALERT, Recorder, outputs
 from tests.helpers import free_port
+from tests.support.http_server import LocalHTTPServer
+from tests.support.outputs import ALERT, Recorder, outputs
 from tests.support.wait import wait_for
 from wavescribe import failures
 from wavescribe.outputs import TEST_REF, urllib_transport
@@ -40,7 +41,7 @@ class Refusing:
             def log_message(self, *args) -> None:
                 pass
 
-        self.server = ThreadingHTTPServer(("127.0.0.1", 0), Handler)
+        self.server = LocalHTTPServer(("127.0.0.1", 0), Handler)
         self.url = f"http://127.0.0.1:{self.server.server_address[1]}/hook"
         threading.Thread(target=self.server.serve_forever, daemon=True).start()
 

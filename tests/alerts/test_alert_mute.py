@@ -5,8 +5,8 @@ from pathlib import Path
 
 import pytest
 
-from tests.alerts.test_alerts import latest, make, newest, settle
-from tests.pipeline.test_store import result
+from tests.support.alerts import latest, make, newest, settle
+from tests.support.pipeline import result
 from tests.support.wait import wait_for
 from wavescribe.alerts.mute import is_muted, mute_until, read_saved, saved
 from wavescribe.store import Store

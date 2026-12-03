@@ -1074,7 +1074,7 @@ can be: `read`. Making an `admin` token says what it may do.
 
 | Option | What it does |
 |---|---|
-| `--label TEXT` | what it is for, shown in the list |
+| `--label TEXT` | what it is for, shown in the list (at most 60 characters) |
 | `--scope SCOPE` | `read` (read the feed and the API; the default), `push` (send events here), `control` (also start, stop and change stations through the API) or `admin` (also confirm a kind of radio through the API); give it again for more ([API.md](API.md#tokens)) |
 | `--all-kept` | on this machine, the token reads everything kept, radio that stays here included, as the page does; elsewhere it reads only what may leave, as any token |
 | `--remote` | a `control` or `admin` token may also be used from other machines (without it, only from this one, and never through a proxy) |
@@ -1141,7 +1141,7 @@ start. With no subcommand it is `jobs show`.
 | Option | What it does |
 |---|---|
 | `--url URL` | the running `wavescribe serve` (default: the one running in this home); given, it must answer |
-| `--token TOKEN` | a token, for a Wavescribe on another machine |
+| `--token TOKEN` | a token, for a Wavescribe on another machine (default: `$WAVESCRIBE_TOKEN`); with one, given or from the environment, a Wavescribe must answer: the files here are never changed with a token |
 | `--json` | print what the server answers, as JSON |
 
 ### `wavescribe jobs show`

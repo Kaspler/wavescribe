@@ -15,18 +15,18 @@ from pathlib import Path
 import pytest
 
 from tests.fake_world import World
-from tests.radio.test_radio_claims import power  # noqa: F401
-from tests.radio.test_radio_dropouts import plug  # noqa: F401
-from tests.radio.test_radio_keeper import (  # noqa: F401 (sky: a fixture)
+from tests.support.fakes.clock import FakeClock
+from tests.support.radio import (  # noqa: F401 (sky: a fixture)
     A,
     B,
+    power,
     radio_app,
     sky,
     stations,
     view,
 )
-from tests.radio.test_radio_receiver import RATE, Dongle
-from tests.support.fakes.clock import FakeClock
+from tests.support.receivers import plug  # noqa: F401
+from tests.support.session import RATE, Dongle
 from tests.support.wait import ticking, wait_for
 from wavescribe.dsp.wfm import iq_from_u8
 from wavescribe.radio import holders

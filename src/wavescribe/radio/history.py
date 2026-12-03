@@ -1,6 +1,6 @@
 # SPDX-License-Identifier: Apache-2.0
 """What happened on the radio, over time: the Radio map's Events layer
-(``GET /api/manage/radio/events``), grouped by band.
+(``GET /api/v1/radio/events``), grouped by band.
 
 What is recorded, and from where:
 
@@ -394,7 +394,7 @@ class History:
     def view(
         self, since: float, until: float, *, kinds: Collection[str] | None = None
     ) -> dict[str, Any]:
-        """``GET /api/manage/radio/events``: everything between ``since`` and ``until``, rows
+        """``GET /api/v1/radio/events``: everything between ``since`` and ``until``, rows
         per band (lowest first) with counts per kind, the receivers' troubles apart, and the
         classes shown from this run only (``memory_only``). Spans of one kind at one place
         closer than ``bucket_s`` are one, their counts summed; at most ``EVENTS_MAX``.

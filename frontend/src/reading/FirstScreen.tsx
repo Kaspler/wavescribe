@@ -5,7 +5,7 @@
 import { useEffect, useState } from "react";
 import { Icon } from "../components/Icon";
 import { Lamp } from "../components/ui";
-import { get, v1 } from "../lib/http";
+import { v1 } from "../lib/http";
 import { CHOICES, type Choice, pluggedIn } from "./firstChoices";
 import { T } from "./strings";
 
@@ -28,7 +28,7 @@ export function FirstScreen() {
   useEffect(() => {
     if (!rx) return;
     let live = true;
-    pluggedIn(rx, get).then((n) => live && setPlugged(n));
+    pluggedIn(rx, () => v1("GET", "/api/v1/radio")).then((n) => live && setPlugged(n));
     return () => {
       live = false;
     };

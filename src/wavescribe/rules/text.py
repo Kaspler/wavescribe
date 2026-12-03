@@ -55,7 +55,8 @@ def _mark_class() -> str:
     return "".join(f"\\u{a:04x}-\\u{b:04x}" for a, b in ranges)
 
 
-_WORD = re.compile(rf"\w[\w{_mark_class()}]*", re.UNICODE)
+# A word as the rules cut words: a letter, digit or _, then more of them and the marks kept on them.
+WORD = re.compile(rf"\w[\w{_mark_class()}]*", re.UNICODE)
 # Scripts that don't separate words with spaces: matching falls back to substrings.
 NO_SPACES = re.compile(r"[฀-໿က-႟ក-៿぀-ヿ㐀-䶿一-鿿가-힯]")
 
@@ -67,7 +68,7 @@ def _marks_optional(base: str) -> bool:
     return o < 0x0530 or 0x0590 <= o < 0x0700 or 0x0750 <= o < 0x0780 or 0x08A0 <= o < 0x0900
 
 
-def _folded(text: str) -> Iterator[tuple[str, int]]:
+def folded_with_origins(text: str) -> Iterator[tuple[str, int]]:
     """Each character of the folded text (decomposed) with the index it came from in ``text``."""
     base = " "
     for i, ch in enumerate(text):
@@ -89,7 +90,7 @@ def _hyphen(between: str) -> bool:
 
 def fold(text: str) -> str:
     """Lower case without accents: 'Proteção Civil' -> 'protecao civil'."""
-    return unicodedata.normalize("NFC", "".join(c for c, _ in _folded(text)))
+    return unicodedata.normalize("NFC", "".join(c for c, _ in folded_with_origins(text)))
 
 
 @functools.cache
@@ -125,7 +126,7 @@ class Matcher:
 
     def tokens(self, text: str) -> list[Token]:
         return [
-            Token(self._key(m.group()), m.group(), m.start(), m.end()) for m in _WORD.finditer(text)
+            Token(self._key(m.group()), m.group(), m.start(), m.end()) for m in WORD.finditer(text)
         ]
 
     def find(
@@ -135,8 +136,8 @@ class Matcher:
         if NO_SPACES.search(term):
             # Folding changes lengths (ำ decomposes into two, ﾞ joins its kana), so spans are
             # mapped back to the characters they came from.
-            needle = "".join(c for c, _ in _folded(term))
-            pairs = list(_folded(text))
+            needle = "".join(c for c, _ in folded_with_origins(term))
+            pairs = list(folded_with_origins(text))
             hay, where = "".join(c for c, _ in pairs), [i for _, i in pairs]
             return (
                 [
@@ -147,7 +148,7 @@ class Matcher:
                 else []
             )
         exact = term.startswith("=")
-        spans = [m.span() for m in _WORD.finditer(term)]
+        spans = [m.span() for m in WORD.finditer(term)]
         words = [term[a:b] for a, b in spans]
         if not words:
             return []

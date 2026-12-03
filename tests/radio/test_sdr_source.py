@@ -14,12 +14,12 @@ import numpy as np
 import pytest
 
 from tests.helpers import requires_ffmpeg, requires_say, say_to_pcm
+from tests.support.sdr import FAKE, dominant_hz
 from tests.support.wait import wait_for
 from wavescribe.config import SdrDevice, SdrTuning, Station
 from wavescribe.sources import open_source, sdr
 from wavescribe.sources.sdr import RtlSdrDevice, SdrChannelSource, shared_device
 
-FAKE = Path(__file__).parents[1] / "fake_rtl_sdr.py"
 CENTER = 90_000_000
 
 
@@ -53,12 +53,6 @@ def take(source: SdrChannelSource, seconds: float) -> list:
     source.close()
     it.close()
     return chunks
-
-
-def dominant_hz(audio: np.ndarray) -> float:
-    seg = audio[4000:]
-    spec = np.abs(np.fft.rfft(seg * np.hanning(len(seg))))
-    return float(np.fft.rfftfreq(len(seg), 1 / 16_000)[np.argmax(spec)])
 
 
 def test_two_stations_share_one_rtl_sdr_process(tmp_path: Path, fake_rtl: Path) -> None:

@@ -5,7 +5,7 @@
 import { S } from "../lib/live";
 import { type MuteChoice, type Mutable, whenMuteEnds } from "../lib/mutes";
 import { emit } from "../lib/store";
-import { type Any, post, v1 } from "../lib/http";
+import { type Any, v1 } from "../lib/http";
 
 export interface RuleMute extends Mutable {
   enabled?: boolean;
@@ -48,10 +48,12 @@ export function loadMutes(): Promise<void> {
   return asking;
 }
 
-/** Mutes a rule (`choice`), or switches it back on (null); the answer is the rules view. On the
- * page's own route, since /api/v1 refuses null for `for` though it says null switches it on. */
+/** Mutes a rule (`choice`), or switches it back on (null); the answer is the rules view. */
 export async function muteRule(id: string, choice: MuteChoice | null): Promise<Any> {
-  const view = await post(`/rules/${encodeURIComponent(id)}/mute`, { for: choice });
+  const view: Any = await v1("POST", "/api/v1/rules/{id}/mute", {
+    params: { id },
+    body: { for: choice },
+  });
   takeRules(view?.rules);
   return view;
 }

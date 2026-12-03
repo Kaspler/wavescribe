@@ -31,8 +31,10 @@ import re
 import unicodedata
 from dataclasses import dataclass
 
-from wavescribe.rules.text import NO_SPACES
-from wavescribe.rules.text import _folded as _rules_folded  # one folding for rules and search
+from wavescribe.rules.text import (
+    NO_SPACES,
+    folded_with_origins,  # one folding for rules and search
+)
 
 FRAGMENT = "*"
 SNIPPET_CHARS = 80  # about what FTS5's snippet() gave over trigrams, cut at spaces
@@ -177,7 +179,7 @@ def spellings(word: str) -> list[str]:
 def _folded(text: str) -> tuple[str, list[int]]:
     """``text`` folded (decomposed), and the index in ``text`` that each folded character comes
     from. Query and text fold alike, one character at a time; every apostrophe becomes '."""
-    pairs = list(_rules_folded(text))
+    pairs = list(folded_with_origins(text))
     return "".join("'" if c in APOSTROPHES else c for c, _ in pairs), [i for _, i in pairs]
 
 

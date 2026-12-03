@@ -40,6 +40,7 @@ from collections.abc import Callable, Iterable
 from dataclasses import replace
 from typing import Any
 
+from wavescribe import platform
 from wavescribe.log import event
 from wavescribe.modelload import CantAnswer
 from wavescribe.outside import programs
@@ -60,7 +61,8 @@ STATION_KINDS = frozenset({"llm-rules", "verify"})
 OWN_WORDS = frozenset({"suggest"})  # only the person's own words; the others carry a gate
 RETRY_S = 60.0
 REMOTE_CHECK_S = 300.0  # how long what the program said of its model is trusted
-UNCONFIRMED = "couldn't confirm this model runs on this Mac"
+# Why a model a program on this machine runs counts as online; {machine}: platform.MACHINE.
+UNCONFIRMED = "couldn't confirm this model runs on this {machine}"
 REMOTE_WHY = {
     "name": "its name marks a model the program runs elsewhere",
     "remote": "the program says it runs this model elsewhere",
@@ -162,7 +164,8 @@ class Assistant:
         with self._lock:
             seen = self._remote.get((src.address, src.model))
         state = seen[0] if seen is not None else "unconfirmed"
-        return REMOTE_WHY.get(state)
+        why = REMOTE_WHY.get(state)
+        return why.format(machine=platform.MACHINE) if why is not None else None
 
     def gate(self) -> Gate:
         """What a prompt may hold now, and when that was read: everything the built-in model may
@@ -247,7 +250,8 @@ class Assistant:
             try:
                 self._q.put_nowait((priority, seq, job))
             except queue.Full:
-                job.given_up and job.given_up()
+                if job.given_up:
+                    job.given_up()
                 return False
             self._queued[seq] = job
         return True
@@ -523,17 +527,17 @@ class Assistant:
         if job is not None and kind in STATION_KINDS:
             if self._may_go(job.station):
                 return None
-            return "its station's kind of radio doesn't leave this Mac"
+            return f"its station's kind of radio doesn't leave this {platform.MACHINE}"
         if kind in OWN_WORDS:
             return None
         if not isinstance(gate, Gate):
-            return "it was made without the check of what may leave this Mac"
+            return f"it was made without the check of what may leave this {platform.MACHINE}"
         with self._lock:
             epoch = self._epoch
         if gate.epoch != epoch:
             return "where the assistant runs, or what may go online, changed while it was made"
         if gate.exports is None:
-            return "it was made for a model on this Mac"
+            return f"it was made for a model on this {platform.MACHINE}"
         now = bandplan.online_exports(list(self._stations()))
         if not (gate.exports.stations <= now.stations and gate.exports.classes <= now.classes):
             return "what may go online changed while it was made"
@@ -558,7 +562,8 @@ class Assistant:
         said: bool | None = None
         try:
             ask = getattr(self._client(src.address, program=prog), "remote", None)
-            said = ask(src.model) if callable(ask) else None
+            answer = ask(src.model) if callable(ask) else None  # Client.remote: bool | None
+            said = answer if isinstance(answer, bool) else None
         except (OutsideError, OSError, ValueError):
             said = None
         state = "unconfirmed" if said is None else "remote" if said else "local"
@@ -726,6 +731,6 @@ def _terms_hold(src: JobSource) -> str | None:
 
 
 def _kind(name: str) -> str:
-    from wavescribe.pipeline import JOB_KINDS
+    from wavescribe.workers.queue import JOB_KINDS
 
     return JOB_KINDS.get(name, "other")

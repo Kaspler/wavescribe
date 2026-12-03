@@ -15,8 +15,9 @@ from pathlib import Path
 
 import pytest
 
-from tests.pipeline.test_store import result
 from tests.support.app import Running, make_app
+from tests.support.database import by_hand
+from tests.support.pipeline import result
 from tests.support.v1 import call, token
 from tests.support.wait import wait_for
 from wavescribe.radio import bandplan, confirmations
@@ -37,7 +38,7 @@ def heard(store: Store, kind: str, text: str, ago_s: float) -> int:
     assert segment is not None
     assert store.archive is not None
     (store.archive.root / f"{segment}.ogg").write_bytes(b"OggS")
-    with store._tx() as db:
+    with by_hand(store.path) as db:
         db.execute(
             "UPDATE segments SET audio_path = ?, audio_bytes = 4 WHERE id = ?",
             (f"{segment}.ogg", segment),
@@ -214,7 +215,7 @@ def test_sound_encoded_after_its_kind_stopped_keeping_it_is_not_kept(node: Runni
 
 
 def test_the_count_beside_keep_more_is_the_take_backs_and_zero_only_when_nothing_goes(
-    node: Running,
+    node: Running, monkeypatch
 ) -> None:
     """``taking_back_count`` is the number the take-back answers as ``count``, from the same
     counting, so the page can say whether anything kept goes without reading the sentence: 0
@@ -224,8 +225,9 @@ def test_the_count_beside_keep_more_is_the_take_backs_and_zero_only_when_nothing
     assert node.call("POST", path, {})[0] == 200
     assert node.call("POST", "/api/manage/radio/policy/utility", {"text_days": 10})[0] == 200
 
+    monkeypatch.setattr("wavescribe.radio.service.BACK_S", 0)  # each view counts again
+
     def beside() -> tuple[str, int]:
-        node.app.radio._back.clear()  # counted again now, not from the last BACK_S
         kinds = node.call("GET", "/api/manage/radio/confirmations")[1]["kinds"]
         return kinds["utility"]["taking_back"]["keep_more"], kinds["utility"]["taking_back_count"][
             "keep_more"
@@ -233,7 +235,7 @@ def test_the_count_beside_keep_more_is_the_take_backs_and_zero_only_when_nothing
 
     assert beside() == ("Removes nothing: none of it is kept beyond the default now.", 0)
     seen = time.time() - 5 * DAY  # a find older than the default 3 days, nothing heard there
-    with store._tx() as db:
+    with by_hand(store.path) as db:
         db.execute(
             "INSERT INTO marks (freq_hz, kind, width_hz, privacy, first_seen, last_seen, "
             "first_snr_db) VALUES (150000000, 'narrow', 12500, 'utility', ?, ?, 12)",
@@ -267,7 +269,7 @@ def test_the_api_answers_a_take_back_with_its_sentence_and_count(node: Running) 
 def test_the_command_line_asks_once_before_taking_back_keep_more(
     node: Running, tmp_path: Path, monkeypatch, capsys
 ) -> None:
-    from tests.tooling.test_running_commands import held, run
+    from tests.support.commands import held, run
 
     store = node.app.store
     host, port = node.server.server_address[:2]
@@ -278,7 +280,7 @@ def test_the_command_line_asks_once_before_taking_back_keep_more(
         == 200
     )
     seg = heard(store, "private", "estou a chegar", 60)
-    node.app.radio._back.clear()  # counted again now, not from the last BACK_S
+    monkeypatch.setattr("wavescribe.radio.service.BACK_S", 0)  # counted again now
     with held(h, monkeypatch, url=f"http://{host}:{port}/"):
         monkeypatch.setattr("sys.stdin", io.StringIO("n\n"))
         code, out, err = run(capsys, h, "radio", "confirm", "private", "keep-more", "--withdraw")

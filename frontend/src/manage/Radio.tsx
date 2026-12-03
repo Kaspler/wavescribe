@@ -34,7 +34,8 @@ import type { RadioView } from "../radio/data";
 import { heldByRegion } from "../radio/setup/receivers";
 import { EarTakeSetting } from "../radio/EarTakeSetting";
 import { askCard } from "../shell/cardAsk";
-import { daysOf, foundLine, heardEver, keptLine, kindLabel, kindWords } from "../lib/kinds";
+import { daysOf, foundLine, kindLabel, kindWords } from "../lib/kinds";
+import { chosenDays, KEPT_COLS, keptFoot, keptKinds, keptRow } from "./kept";
 
 const REGION_NAMES: Record<string, string> = {
   cept: "Europe (CEPT)",
@@ -54,7 +55,6 @@ const REGION_SOURCE: Record<string, string> = {
   // Nothing on this Mac says where it is: a plan is in use, but from nowhere, so nothing "from".
   none: "not chosen, and nothing on this Mac says where it is: until you choose, each frequency counts as the strictest kind any region gives it",
 };
-const days = (n: number) => (n === 1 ? "1 day" : `${+n.toFixed(1)} days`);
 
 /** The radio view and the scan in progress, shared by the pages about radio. */
 export function useRadio() {
@@ -243,22 +243,9 @@ export function ScanProgress({ job, bands }: { job: Any; bands: Band[] }) {
 
 // -- what is kept of each kind of radio: the user decides -------------------------------------------
 
-const KEEP: [string, string][] = [
-  ["never", "Never: shown live only"],
-  ["1", "1 day"],
-  ["3", "3 days"],
-  ["7", "7 days"],
-  ["30", "30 days"],
-  ["keep", "Like broadcast stations"],
-];
-/** For a kind nothing of which is heard (the server's kind_rules: no hear now or after), what is
- * kept is where and when it was found, so "shown live only" isn't what Never means. */
-const keepFor = (hearable: boolean): [string, string][] =>
-  hearable ? KEEP : KEEP.map(([k, l]) => [k, k === "never" ? "Not kept" : l] as [string, string]);
-
 function Kept({ v, reload }: { v: Any; reload: () => Promise<void> }) {
   // Every kind the server keeps a policy for, in its order; broadcast's is the row above.
-  const classes = Object.keys(v.policies ?? {}).filter((c) => c !== "broadcast");
+  const classes = keptKinds(v.policies);
   const changed = classes.some((c) => v.policies[c].changed?.length);
   const confs = (v.confirmations ?? null) as Confirmations | null;
   return (
@@ -284,15 +271,7 @@ function Kept({ v, reload }: { v: Any; reload: () => Promise<void> }) {
       }
     >
       <div className="rd-kept-table">
-        <Table
-          caption="What's kept of each kind of radio"
-          cols={[
-            { label: "Kind of radio" },
-            { label: "Kept for" },
-            { label: "Audio kept" },
-            { label: "Leaves this machine" },
-          ]}
-        >
+        <Table caption="What's kept of each kind of radio" cols={KEPT_COLS}>
           <tr>
             <td>
               <strong>{kindLabel(confs?.kind_names, "broadcast")}</strong>
@@ -314,15 +293,7 @@ function Kept({ v, reload }: { v: Any; reload: () => Promise<void> }) {
           ))}
         </Table>
       </div>
-      <p className="m-hint">
-        Changes apply at once, also to what's already kept: a shorter time removes older text within
-        a minute.{" "}
-        {/* Each row says how long where its finds were heard is kept (found_line); this is for a server without it. */}
-        {!classes.some((c) => foundLine(confs?.kind_rules, c)) &&
-          'Where private radio was found is kept as long as its text: with "Never", only until Wavescribe stops, and choosing "Never" again removes what was saved of it at once. '}
-        "Leaves this machine" covers the text feed, webhooks, mesh messages and other Wavescribes
-        following this one. An alert carries what was said where that kind's text is kept.
-      </p>
+      <p className="m-hint">{keptFoot(confs?.kind_rules, classes)}</p>
     </Section>
   );
 }
@@ -347,16 +318,8 @@ function KeptRow({
   const [said, setSaid] = useState<string | null>(null);
   // the server writes a kind's days as a number, "keep" or "never"; so does the choice here
   const d = daysOf(p.text_days);
-  const value = d === null ? "keep" : d === 0 ? "never" : String(d);
-  const hearable = heardEver(confs?.kind_rules, cls);
-  const keep = keepFor(hearable);
-  const options =
-    keep.some(([k]) => k === value) || d === null
-      ? keep
-      : [...keep, [value, days(d)] as [string, string]];
+  const { value, options, hearable, line, found } = keptRow(confs?.kind_rules, cls, p.text_days);
   const label = kindLabel(confs?.kind_names, cls, confs?.kinds?.[cls]?.name);
-  const line = keptLine(confs?.kind_rules, cls);
-  const found = foundLine(confs?.kind_rules, cls);
   const set = async (changes: Any) => {
     setSaid(null);
     try {
@@ -412,14 +375,7 @@ function KeptRow({
             aria-label={`${label}: how long it's kept`}
             value={value}
             options={options}
-            onChange={(e) =>
-              set({
-                text_days:
-                  e.target.value === "keep" || e.target.value === "never"
-                    ? e.target.value
-                    : +e.target.value,
-              })
-            }
+            onChange={(e) => set({ text_days: chosenDays(e.target.value) })}
           />
           {line && <span className="rd-sub rd-kept-line">{line}</span>}
           {found && <span className="rd-sub rd-kept-line rd-found-line">{found}</span>}

@@ -35,6 +35,12 @@ Alerts read the source-language text and never wait for a translation. Translati
 and summaries share one LLM queue, off the alert path. Everything kept lands in one SQLite
 store, which the page, the feed, the API and the CLI read.
 
+Each line goes through the same stages under `listen` and `serve` (`build.Bus`): it is kept
+(the store gives its id), judged (the keyword rules, then the LLM rules) and shown (the page's
+live line); once translated, the store keeps the translations and it is finished (the page's
+final line, `listen`'s printer), then sent on as the store gives it back (`serve`'s outputs).
+One step that fails is logged and stops none of the others.
+
 ## Layers
 
 Python, bottom to top. A module may import its own layer and the ones below, never one above.
@@ -51,11 +57,12 @@ Python, bottom to top. A module may import its own layer and the ones below, nev
    `mlxmem.py`), `models/` (the backends that run models, by name, and what each can do),
    `downloads.py`, `system.py`, `catalog/`, `outside/` (where the assistant runs)
    and `radio/holders.py`.
-3. **Pipeline and radio:** the work that joins the parts. `pipeline.py`, `build.py` (what
-   `listen` and `serve` both run, built one way: the keys, the store, the alerter and the
-   pipeline), `rules/`, `alerts/`, `outputs.py`, `mesh.py`, `remote.py`, `ask.py`,
-   `digest/`, `translate/later.py`, `outside/assistant.py` and `radio/` (scans, the receivers
-   and their sessions, the keeper, the ear, the hand tuner, marking what the detectors see).
+3. **Pipeline and radio:** the work that joins the parts. `pipeline.py` with its workers in `workers/`, `build.py` (what
+   `listen` and `serve` both run, built one way: the keys, the store, the alerter, the bus
+   each line goes through and the pipeline), `rules/`, `alerts/`, `outputs.py`, `mesh.py`,
+   `remote.py`, `ask.py`, `digest/`, `translate/later.py`, `outside/assistant.py` and `radio/`
+   (scans, the receivers and their sessions, the keeper, the ear, the hand tuner, marking what
+   the detectors see).
 4. **The app:** `app.py` (`App`, one serve session: it builds the radio, and the keys, the
    alerter and the pipeline through `build.py`, and applies what the page changes), with
    `admin.py`, `setup.py` and `trials.py`.
@@ -166,8 +173,14 @@ by their CLDR names (`language_name()`). Adding a language is a model and config
 which is committed and ships in the package, so running Wavescribe needs no Node. The server
 serves it with no CDN or web font, and pushes live events to it as Server-Sent Events. Its own
 API, `/api/manage` (`web/api.py`), answers only the machine itself, even under `--lan`, and
-every request needs the `X-Wavescribe` header and a `Host` that names the machine. It takes no
-new routes: new work goes on `/api/v1`.
+every request needs the `X-Wavescribe` header and a `Host` that names the machine.
+
+`/api/v1` is the API. `/api/manage` is being retired: every route it has is matched by an
+`/api/v1` route (`web/v1/parity.py`). What still calls it is the Radio screen with My setup
+(the radio view, scans and looks, the plan, marks, finds and notes, watches, hearing, and
+moving a receiver, setting its role or setting it aside) and Now playing's hearing. So do the
+`wavescribe radio` commands that reach a running `serve`. It takes no new routes, and a route
+goes once nothing calls it, so that list only shrinks.
 
 **`/api/v1`** (`web/v1/`, reference [API.md](API.md)) is one route table (`web/v1/table.py`).
 Each route is declared once with `route()`: method, path, token scope, name, summary,

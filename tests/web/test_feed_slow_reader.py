@@ -10,7 +10,7 @@ from pathlib import Path
 
 import pytest
 
-from tests.web.test_feed import FeedStream, feed_server, finish, transcribed
+from tests.support.feed import FeedStream, feed_server, finish, transcribed
 from wavescribe.web import server as web_server
 
 SAID = ["um", "dois", "três", "quatro", "cinco", "seis", "sete"]

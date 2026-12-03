@@ -12,10 +12,11 @@ import argparse
 import sys
 from typing import Any
 
+from wavescribe import platform
 from wavescribe.agent.home_cli import NotReached, ask, server
 from wavescribe.invocation import typed
 
-BASE = "/api/manage/setup"
+BASE = "/api/v1/setup"  # as the person on this machine
 
 
 def _json(answer: Any) -> None:
@@ -121,7 +122,7 @@ def cmd_where(args: argparse.Namespace) -> int:
 def _languages(args: argparse.Namespace) -> int:
     if args.into is not None:
         into = [] if args.into == ["none"] else args.into
-        ask(server(), "POST", "/api/manage/home-language", {"translate_to": into})
+        ask(server(), "POST", "/api/v1/home-language", {"translate_to": into})
     if args.on_air is not None:
         answer: Any = args.on_air
         if args.on_air in (["none"], ["detect"]):
@@ -142,7 +143,8 @@ def _languages(args: argparse.Namespace) -> int:
     print(f"Read in: {read}")
     if v["suggestion"]:
         names = ", ".join(f"{x['name']} ({x['tag']})" for x in v["suggestion"]["languages"])
-        print(f"On this Mac: {names}")
+        where = v["suggestion"]["from"]  # "on this Mac", as the running Wavescribe says it
+        print(f"{where[:1].upper()}{where[1:]}: {names}")
     return 0
 
 
@@ -330,7 +332,7 @@ def add_parser(sub: Any) -> None:
     json_arg(p, "one line per kind of radio")
     p.set_defaults(func=cmd_kinds)
     p = actions.add_parser(
-        "ready", help="whether each goal chosen works on this Mac with no internet"
+        "ready", help=f"whether each goal chosen works on this {platform.MACHINE} with no internet"
     )
     json_arg(p, "the answer of `GET /api/v1/setup/ready`")
     p.set_defaults(func=cmd_ready)

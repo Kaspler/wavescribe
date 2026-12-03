@@ -14,14 +14,16 @@ from types import SimpleNamespace
 import numpy as np
 import pytest
 
-from tests.radio.test_radio_keeper import SKY, A, radio_app, sky, stations  # noqa: F401
 from tests.support.app import Running
+from tests.support.database import by_hand
 from tests.support.fakes.clock import FakeClock
+from tests.support.radio import SKY, A, radio_app, sky, stations  # noqa: F401
 from tests.support.wait import wait_for
 from wavescribe.radio import bandplan
 from wavescribe.radio.history import EVENTS_MAX, KEPT_DAYS, History, OnAir, on_air
 from wavescribe.radio.watch import Catch
-from wavescribe.store import SCHEMA_VERSION, Store
+from wavescribe.storage.schema import SCHEMA_VERSION
+from wavescribe.store import Store
 
 DAY = 86_400.0
 NOW = float(int(time.time()))  # the store prunes by the real clock
@@ -189,7 +191,7 @@ def test_catches_and_alerts_on_open_radio_are_joined_in_by_id_without_words(
         voice=True,
     )
     store.add_catch(catch)
-    with store._tx() as db:
+    with by_hand(store.path) as db:
         seg = db.execute(
             "INSERT INTO segments (station_id, t_start, t_end, privacy, freq_hz) "
             "VALUES ('ham', ?, ?, 'amateur', ?)",
@@ -512,7 +514,7 @@ def test_radio_events_prints_what_the_store_keeps_with_the_same_privacy(
     h.beat([OnAir("valley", "a", FM, "broadcast", "fm")], {"b": "unplugged"}, now - 600)
     h.seen(now - 590, PMR, 12_500.0, t_end=now - 585, receiver="a", transmission=True)
     h.flush(now - 500, closing=True)
-    with store._tx() as db:  # left from a time private radio was kept: not kept now
+    with by_hand(store.path) as db:  # left from a time private radio was kept: not kept now
         db.execute(
             "INSERT INTO radio_events (kind, t_start, t_end, freq_hz, band, privacy, how) "
             "VALUES ('said', ?, ?, ?, 'pmr446', 'private', 'narrow')",

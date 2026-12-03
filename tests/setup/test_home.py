@@ -15,7 +15,7 @@ from pathlib import Path
 import pytest
 
 from tests.helpers import free_port
-from tests.tooling.test_guides import build_hook, force_include
+from tests.support.build import build_hook, force_include
 from wavescribe import cli, home, platform
 from wavescribe.cli import build_parser, main
 

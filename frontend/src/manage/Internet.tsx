@@ -4,7 +4,8 @@ import { useState } from "react";
 import { langNameEn } from "../lib/lang";
 import { ActButton, Button, Input, Table } from "../components/ui";
 import { openKeep } from "../shell/keep";
-import { type Any, post } from "../lib/http";
+import { type Any, v1 } from "../lib/http";
+import { remoteUrlLong } from "../lib/limits";
 
 /** Another Wavescribe's stations, followed as text: also the Internet place's Other ways. */
 export function RemoteMode() {
@@ -35,9 +36,12 @@ export function RemoteMode() {
         <ActButton
           variant="primary"
           disabled={!url.trim()}
-          run={async () =>
-            setR(await post("/remote/probe", { url: url.trim(), token: token.trim() || null }))
-          }
+          run={async () => {
+            const long = remoteUrlLong(url);
+            if (long) throw new Error(long);
+            const body = { url: url.trim(), token: token.trim() || null };
+            setR(await v1("POST", "/api/v1/remote/probe", { body }));
+          }}
         >
           Look
         </ActButton>

@@ -1,5 +1,5 @@
 # SPDX-License-Identifier: Apache-2.0
-"""Look around (POST /api/manage/radio/look_around, a scan with ``band: "look_around"``): the
+"""Look around (POST /api/v1/radio/look_around, a scan with ``band: "look_around"``): the
 groups chosen are kept, choosing any of them asks nothing (a sweep finds where signals are,
 never what they carry), a first look covers radio meant for everyone, and the sweep, on the
 stand-in rtl_power, tunes only the scope's bands; what it finds becomes marks."""
@@ -9,7 +9,6 @@ from __future__ import annotations
 import json
 import os
 import signal
-import stat
 import subprocess
 import sys
 import threading
@@ -19,42 +18,16 @@ from pathlib import Path
 import numpy as np
 import pytest
 
-from tests.support.app import Running, make_app
+from tests.support.app import Running
+from tests.support.look import radio as radio  # a fixture
 from tests.support.wait import wait_for
-from wavescribe.radio import bandplan, service
+from wavescribe.radio import bandplan
 from wavescribe.radio import scan as S
-from wavescribe.radio.catalog import Catalog
 from wavescribe.radio.scope import default_groups, runs, scope
 
-URL = "/api/manage/radio/look_around"
+URL = "/api/v1/radio/look_around"
 SCAN = "/api/manage/radio/scan"
 PROGRESS = "/api/v1/radio/scan"
-FAKE = Path(__file__).parents[1] / "fake_rtl_power.py"
-FAKE_SDR = Path(__file__).parents[1] / "fake_rtl_sdr.py"
-
-
-@pytest.fixture
-def radio(tmp_path: Path, monkeypatch: pytest.MonkeyPatch):
-    """A serve app in the CEPT countries with receiver X, and the stand-in rtl_power on the
-    PATH logging each start to ``starts.txt`` (and the stand-in rtl_sdr, to read RDS)."""
-    bin_dir = tmp_path / "bin"
-    bin_dir.mkdir()
-    for name, fake in (("rtl_power", FAKE), ("rtl_sdr", FAKE_SDR)):
-        exe = bin_dir / name
-        exe.write_text(f'#!/bin/sh\nexec "{sys.executable}" "{fake}" "$@"\n')
-        exe.chmod(exe.stat().st_mode | stat.S_IEXEC)
-    monkeypatch.setenv("PATH", f"{bin_dir}{os.pathsep}{os.environ['PATH']}")
-    monkeypatch.setenv("FAKE_POWER_STARTS", str(tmp_path / "starts.txt"))
-    monkeypatch.delenv("FAKE_POWER_SIGNALS", raising=False)
-    monkeypatch.delenv("FAKE_RTL_WORLD", raising=False)
-    monkeypatch.setattr(service.holders, "held_elsewhere", dict)  # never this Mac's dongles
-    r = Running(make_app(tmp_path))
-    r.app._radio = service.RadioService(r.app, Catalog(tmp_path / "radio"))
-    r.app.settings.update(lambda d: d.setdefault("radio", {}).update(region="cept"))
-    dongle = {"id": "x", "serial": "SN0042", "center_mhz": 445.85, "gain_db": 30}
-    assert r.call("POST", "/api/v1/receivers", dongle)[0] == 200
-    yield r
-    r.close()
 
 
 def swept(tmp_path: Path) -> list[tuple[int, int]]:
@@ -128,15 +101,15 @@ def test_a_group_with_no_band_in_the_region_isnt_offered_and_is_refused(radio: R
     view = radio.call("GET", "/api/manage/radio")[1]
     assert "weather" not in {g["id"] for g in view["groups"]}
     status, err = radio.call("POST", URL, {"groups": ["broadcast", "weather"]})
-    assert status == 400 and err["code"] == "not_offered" and err["groups"] == ["weather"]
+    assert status == 409 and err["code"] == "not_offered" and err["groups"] == ["weather"]
     assert err["error"] == (
         "Weather has no band a receiver tunes in the CEPT countries "
         "(Europe): choose where to look around again."
     )
     status, err = radio.call("POST", URL, {"groups": ["nowhere"]})
-    assert status == 400 and err["code"] == "unknown_group"
+    assert status == 409 and err["code"] == "unknown_group"
     assert radio.call("POST", URL, {"groups": []})[1]["code"] == "no_groups"
-    assert radio.call("POST", URL, {"groups": "broadcast"})[1]["code"] == "bad_groups"
+    assert radio.call("POST", URL, {"groups": "broadcast"})[1]["code"] == "bad_request"
 
 
 def test_a_region_change_that_refuses_the_choice_stops_the_scan_before_anything_runs(
@@ -181,7 +154,7 @@ def test_the_job_says_what_wasnt_looked_at_and_counts_every_run(
         145.5,
         435.0,
     }
-    scans = sorted((tmp_path / "radio" / "scans").glob("*.json"))
+    scans = sorted((tmp_path / "node" / "radio" / "scans").glob("*.json"))
     assert [p.name[-8:] for p in scans] == ["-01.json", "-02.json", "-03.json", "-04.json"]
 
 

@@ -24,6 +24,7 @@ the token's id and the scope, and whether it came from this machine.
 from __future__ import annotations
 
 import logging
+import math
 import re
 import threading
 import time
@@ -136,6 +137,9 @@ class Route:
     refusals: tuple[str, ...] = ()
     covers: tuple[str, ...] = ()
     tag: str = "general"
+    # The bytes its request body may have, where that is more than MAX_BODY: a scan's list of
+    # every channel of a band.
+    max_body: int = MAX_BODY
     stream: str | None = None  # the media type of a streamed answer
     # One of the few operations an agent is offered as its own tool by default (``wavescribe
     # mcp``); the rest it reaches through call_operation.
@@ -237,6 +241,16 @@ class Call:
     acts: list[str] = field(default_factory=list)  # named in the audit line (``act``)
     # What runs once the answer is written and sent (``POST /stop``), in order
     then: list[Callable[[], None]] = field(default_factory=list)
+
+    @property
+    def person(self) -> bool:
+        """The person on the Wavescribe machine, by a command run there (``wavescribe token``,
+        ``wavescribe terms``): a request with no token (the page's rights, from this machine)
+        that carries this machine's control key, which any program run there as the same user
+        that reads Wavescribe's folder can send (the agent tools without a token too). A token
+        sent with the key is still judged by the token: an agent tool holding one is never
+        taken for the person."""
+        return self.keyed and self.token is not None and self.token.get("grant") == PAGE["grant"]
 
     def may(self, scope: str) -> bool:
         from wavescribe.app import token_grants
@@ -352,6 +366,8 @@ def handle(h: Any, method: str) -> None:
         query = _query(found, url.query)
         body = _body(h, found)
         page = token is not None and token.get("grant") == PAGE["grant"]
+        if page and h._holds_key():
+            token_id = "cli"  # a command run on this machine with its key, as confirmations say
         call = Call(h, found, fields, query, body, token, h._here() or page, h._holds_key())
         answer = _run(found, call)
         if answer is WRITTEN:
@@ -615,7 +631,9 @@ def _coerce(text: str, schema: dict[str, Any]) -> Any:
     if kind == "integer":
         return int(text)
     if kind == "number":
-        return float(text)
+        if not math.isfinite(number := float(text)):  # nan, inf: no number a route can use
+            raise ValueError(text)
+        return number
     if kind == "boolean":
         if text in ("true", "1"):
             return True
@@ -632,10 +650,8 @@ def _body(h: Any, r: Route) -> Any:
     if not (size.isascii() and size.isdigit()):
         raise Refused(400, "bad_request", "Content-Length isn't a number")
     length = int(size)
-    if length > MAX_BODY:
-        raise Refused(
-            413, "too_large", f"a request body may have at most {MAX_BODY} bytes", limit=MAX_BODY
-        )
+    if length > (most := r.max_body):
+        raise Refused(413, "too_large", f"a request body may have at most {most} bytes", limit=most)
     raw = h.rfile.read(length) if length else b""
     if r.body is None:
         return None  # a body is read and set aside where the route takes none

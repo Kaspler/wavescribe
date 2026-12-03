@@ -10,13 +10,23 @@ from pathlib import Path
 import pytest
 
 import tests.support.app
-from tests.alerts.test_alerts import FakeActions
-from tests.alerts.test_digest import MIN, NOW, FakeLlm, digester, kept, stocked
+from tests.support.agent import url_of
+from tests.support.alerts import FakeActions
 from tests.support.app import Running, make_app
+from tests.support.digest import (
+    FROM_LAN,
+    LOCAL,
+    MIN,
+    NOW,
+    FakeLlm,
+    Serving,
+    digester,
+    kept,
+    post,
+    stocked,
+)
 from tests.support.v1 import call
 from tests.support.wait import wait_for
-from tests.web.test_agent import url_of
-from tests.web.test_digest_web import FROM_LAN, LOCAL, Serving, post
 from wavescribe.alerts import Alert, Voice
 from wavescribe.alerts.actions import ActionError, LogOnlyActions, MacActions
 from wavescribe.cli import main
@@ -24,7 +34,7 @@ from wavescribe.config import ConfigError
 from wavescribe.digest.schedule import Schedule
 from wavescribe.digest.speech import SPOKEN_CHARS, Speaker, Speech, spoken
 
-EN = Voice("Lesya", "An alert.")
+EN = Voice("Samantha", "An alert.")
 VOICES = {"en": EN}
 TWO_POINTS = "- Water is cut tomorrow [1].\n- Heavy rain this afternoon [2]."
 
@@ -145,26 +155,26 @@ def test_a_digest_without_points_is_shown_never_read(tmp_path: Path) -> None:
 
 def test_another_language_opens_in_its_own_words(tmp_path: Path) -> None:
     store, digest = made(tmp_path)
-    digest = dataclasses.replace(digest, request=dataclasses.replace(digest.request, language="uk"))
-    voices = {"uk": Voice("Lesya", "Увага.")}
+    digest = dataclasses.replace(digest, request=dataclasses.replace(digest.request, language="de"))
+    voices = {"de": Voice("Anna", "Achtung.")}
     speaker = Speaker(Speech(FakeActions()), lambda: voices, threading.Event())
     # Without its own opening and earlier-alerts sentences: the points alone, never English.
     assert speaker.say(digest) is None  # read
-    assert spoken(digest, voices["uk"]) == [
+    assert spoken(digest, voices["de"]) == [
         "a: Water is cut tomorrow.",
         "b: Heavy rain this afternoon.",
     ]
-    voices["uk"] = Voice(
-        "Lesya", "Увага.", summary="Підсумок {station}.", earlier="Раніше: {alerts}."
+    voices["de"] = Voice(
+        "Anna", "Achtung.", summary="Zusammenfassung {station}.", earlier="Vorher: {alerts}."
     )
     assert speaker.say(digest) == (
-        "[speak.uk] in alerts.toml: summary may use only {stations}, {start}, {end}, {read} and "
+        "[speak.de] in alerts.toml: summary may use only {stations}, {start}, {end}, {read} and "
         "{said}, each in braces"
     )
-    voices["uk"] = Voice(
-        "Lesya", "Увага.", summary="Підсумок: {stations}.", earlier="Раніше: {alerts}."
+    voices["de"] = Voice(
+        "Anna", "Achtung.", summary="Zusammenfassung: {stations}.", earlier="Vorher: {alerts}."
     )
-    assert spoken(digest, voices["uk"])[:2] == ["Підсумок: a, b.", "Раніше: 11:50, water."]
+    assert spoken(digest, voices["de"])[:2] == ["Zusammenfassung: a, b.", "Vorher: 11:50, water."]
     store.close()
 
 
@@ -191,17 +201,17 @@ def test_an_alert_stops_a_digest_being_read_at_once() -> None:
     assert speech.claim()
     count: list[int] = []
     reader = in_background(
-        lambda: count.append(speech.read("Lesya", ["first", "second"], threading.Event()))
+        lambda: count.append(speech.read("Samantha", ["first", "second"], threading.Event()))
     )
     assert actions.speaking.wait(5)
     t0 = time.monotonic()
-    speech.speak("Lesya", "Evacuate the riverside")
+    speech.speak("Samantha", "Evacuate the riverside")
     assert time.monotonic() - t0 < 1  # not the length of the sentence being read
     reader.join(5)
     # The alert is the news then: the rest of the digest isn't read after it.
     assert actions.calls == [
-        ("cut", "Lesya", "first"),
-        ("speak", "Lesya", "Evacuate the riverside"),
+        ("cut", "Samantha", "first"),
+        ("speak", "Samantha", "Evacuate the riverside"),
     ]
     assert count == [0] and speech.claim()  # the turn was given back
 
@@ -210,7 +220,7 @@ def test_a_reminder_or_any_other_notification_leaves_a_digest_being_read() -> No
     actions = LongSay()
     speech = Speech(actions)
     assert speech.claim()
-    reader = in_background(lambda: speech.read("Lesya", ["first"], threading.Event()))
+    reader = in_background(lambda: speech.read("Samantha", ["first"], threading.Event()))
     assert actions.speaking.wait(5)
     # Only an announcement is spoken; a reminder (still being mentioned) is only shown.
     speech.notify("REMINDER · water · a", "Still being mentioned: 12 times since 10:05")
@@ -223,12 +233,12 @@ def test_a_reminder_or_any_other_notification_leaves_a_digest_being_read() -> No
 def test_a_digest_starts_once_an_alert_being_said_has_ended() -> None:
     actions = HeldActions("Evacuate")
     speech = Speech(actions)
-    alert = in_background(lambda: speech.speak("Lesya", "Evacuate the riverside"))
+    alert = in_background(lambda: speech.speak("Samantha", "Evacuate the riverside"))
     assert actions.speaking.wait(5)
     assert speech.claim()
     count: list[int] = []
     reader = in_background(
-        lambda: count.append(speech.read("Lesya", ["first", "second"], threading.Event()))
+        lambda: count.append(speech.read("Samantha", ["first", "second"], threading.Event()))
     )
     time.sleep(0.3)
     assert reader.is_alive() and said(actions) == []  # it waits for the alert to end
@@ -242,11 +252,11 @@ def test_a_digest_starts_once_an_alert_being_said_has_ended() -> None:
 def test_a_digest_waits_for_alerts_a_while_then_isnt_read(caplog) -> None:
     actions = HeldActions("Evacuate")
     speech = Speech(actions, wait_s=0.3)
-    alert = in_background(lambda: speech.speak("Lesya", "Evacuate the riverside"))
+    alert = in_background(lambda: speech.speak("Samantha", "Evacuate the riverside"))
     assert actions.speaking.wait(5)
     assert speech.claim()
     with caplog.at_level("INFO", logger="wavescribe.digest.speech"):
-        assert speech.read("Lesya", ["first"], threading.Event()) == 0
+        assert speech.read("Samantha", ["first"], threading.Event()) == 0
     assert "digest not read aloud: alerts were being said" in caplog.text
     actions.go.set()
     alert.join(5)
@@ -257,13 +267,13 @@ def test_closing_stops_a_digest_mid_sentence() -> None:
     actions = LongSay()
     speech = Speech(actions)
     assert speech.claim()
-    reader = in_background(lambda: speech.read("Lesya", ["first"], threading.Event()))
+    reader = in_background(lambda: speech.read("Samantha", ["first"], threading.Event()))
     assert actions.speaking.wait(5)
     t0 = time.monotonic()
     speech.close()
     assert time.monotonic() - t0 < 1 and not reader.is_alive()
-    assert actions.calls == [("cut", "Lesya", "first")]
-    assert speech.claim() and speech.read("Lesya", ["again"], threading.Event()) == 0
+    assert actions.calls == [("cut", "Samantha", "first")]
+    assert speech.claim() and speech.read("Samantha", ["again"], threading.Event()) == 0
 
 
 def test_stop_ends_a_digest_being_read_at_once_and_only_that_one(caplog) -> None:
@@ -273,7 +283,7 @@ def test_stop_ends_a_digest_being_read_at_once_and_only_that_one(caplog) -> None
     assert speech.claim()
     count: list[int] = []
     reader = in_background(
-        lambda: count.append(speech.read("Lesya", ["first", "second"], threading.Event()))
+        lambda: count.append(speech.read("Samantha", ["first", "second"], threading.Event()))
     )
     assert actions.speaking.wait(5)
     t0 = time.monotonic()
@@ -281,23 +291,25 @@ def test_stop_ends_a_digest_being_read_at_once_and_only_that_one(caplog) -> None
         assert speech.stop() is True
         reader.join(5)
     assert time.monotonic() - t0 < 1 and count == [0]
-    assert actions.calls == [("cut", "Lesya", "first")]
+    assert actions.calls == [("cut", "Samantha", "first")]
     assert "(0 of 2): it was stopped" in caplog.text
     # The next digest is read: a Stop was for the one before.
     quiet = FakeActions()
     speech.actions = quiet
-    assert speech.claim() and speech.read("Lesya", ["again"], threading.Event()) == 1
+    assert speech.claim() and speech.read("Samantha", ["again"], threading.Event()) == 1
     assert said(quiet) == ["again"]
 
 
 def test_stop_reaches_a_digest_still_waiting_for_an_alert_to_end() -> None:
     actions = HeldActions("Evacuate")
     speech = Speech(actions)
-    alert = in_background(lambda: speech.speak("Lesya", "Evacuate the riverside"))
+    alert = in_background(lambda: speech.speak("Samantha", "Evacuate the riverside"))
     assert actions.speaking.wait(5)
     assert speech.claim()
     count: list[int] = []
-    reader = in_background(lambda: count.append(speech.read("Lesya", ["first"], threading.Event())))
+    reader = in_background(
+        lambda: count.append(speech.read("Samantha", ["first"], threading.Event()))
+    )
     time.sleep(0.1)
     assert speech.stop() is True
     reader.join(5)
@@ -354,7 +366,7 @@ def test_the_speaker_reads_in_the_alerts_voice_or_says_why_not(tmp_path: Path) -
     speaker = Speaker(Speech(actions), lambda: voices, threading.Event())
 
     assert speaker.say(digest) is None
-    assert said(actions) == spoken(digest, EN) and {c[1] for c in actions.calls} == {"Lesya"}
+    assert said(actions) == spoken(digest, EN) and {c[1] for c in actions.calls} == {"Samantha"}
 
     assert speaker.speech.claim()  # another digest is being read
     assert speaker.start(digest) == {
@@ -362,7 +374,7 @@ def test_the_speaker_reads_in_the_alerts_voice_or_says_why_not(tmp_path: Path) -
         "error": "another digest is being read aloud; try again when it ends",
         "code": "speaking",
     }
-    speaker.speech.read("Lesya", [], threading.Event())
+    speaker.speech.read("Samantha", [], threading.Event())
 
     voices["en"] = Voice("Daniel", "An alert.")  # the page changed the alerts' voice
     assert "'Daniel' is not installed" in (speaker.say(digest) or "")
@@ -522,7 +534,7 @@ def test_the_app_schedules_digests_from_alerts_toml(tmp_path: Path, monkeypatch)
 
         app.alerts_path.write_text(alerts + "speak = true\n")  # in [digest]
         with pytest.raises(ConfigError, match=r"\[digest\]: speak = true needs a \[speak.en\]"):
-            app._digest_schedule()  # as at the next start, which it stops with that message
+            app.reset_digest_schedule()  # the file's again, read as the next start reads it
     finally:
         app.pipeline.stop()
         app.close()

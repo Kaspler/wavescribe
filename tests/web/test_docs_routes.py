@@ -137,3 +137,12 @@ def test_every_screen_names_the_guide_section_that_describes_it() -> None:
         f"these screens name a guide section that doesn't exist: {wrong}. Name the shipped guide "
         "and the heading's anchor (GitHub's) that describes the screen, or write that section"
     )
+
+
+def test_api_md_gives_a_scan_s_limits_as_the_band_plans_make_them() -> None:
+    """How many channels a scan may list, and its body's bytes, come from the widest band heard
+    by ear in bands.toml: API.md's numbers are those."""
+    from wavescribe.web.v1.radio import SCAN_BODY, SCAN_MAX
+
+    text = " ".join(API_DOC.read_text(encoding="utf-8").split())
+    assert f"{SCAN_MAX:,} channels, in a body of up to {SCAN_BODY:,} bytes" in text

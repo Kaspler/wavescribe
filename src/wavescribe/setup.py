@@ -45,6 +45,7 @@ from dataclasses import dataclass, field
 from typing import TYPE_CHECKING, Any
 
 from wavescribe import declined as declined_jobs
+from wavescribe import platform
 from wavescribe.declined import ASSISTANT_JOBS, DECLINABLE
 from wavescribe.log import event
 from wavescribe.platform import mac
@@ -280,7 +281,7 @@ def _in_use(app: App) -> bool:
 
 
 def journey(app: App) -> dict[str, Any]:
-    """The journey as it stands (``GET /api/manage/setup``): each step, whether the goals show
+    """The journey as it stands (``GET /api/v1/setup``): each step, whether the goals show
     it and its state; the next step to do; the goals offered and those chosen; the country, the
     languages spoken, the screen to open first, and when it was finished (null: not yet)."""
     from wavescribe import terms
@@ -424,7 +425,7 @@ def _band(b: bandplan.Band) -> dict[str, Any]:
 
 
 def where_view(app: App, lang: str | None = None) -> dict[str, Any]:
-    """Where the person is (``GET /api/manage/setup/where``): the country chosen (null until
+    """Where the person is (``GET /api/v1/setup/where``): the country chosen (null until
     chosen), suggestions from this Mac's settings (its time zone's country first), every
     country by name (in ``lang``), the band plan's region and its bands, and the notes
     Wavescribe has for the country: none."""
@@ -478,9 +479,9 @@ def set_country(app: App, country: object) -> dict[str, Any]:
 
 
 def languages_view(app: App) -> dict[str, Any]:
-    """The languages (``GET /api/manage/setup/languages``): those spoken on the radio as chosen
+    """The languages (``GET /api/v1/setup/languages``): those spoken on the radio as chosen
     here, those the stations name, this Mac's preferred languages as a suggestion of order (never
-    chosen), and the home's languages to read in (``/api/manage/home-language``)."""
+    chosen), and the home's languages to read in (``/api/v1/home-language``)."""
     from wavescribe.languages import language_name
 
     named = [s.language for s in app.config.stations if s.language and s.language != "auto"]
@@ -489,7 +490,7 @@ def languages_view(app: App) -> dict[str, Any]:
     if mac:
         suggestion = {
             "languages": [{"tag": t, "name": language_name(t)} for t in mac],
-            "from": "on this Mac",
+            "from": f"on this {platform.MACHINE}",
         }
     return {
         "on_air": on_air(app),
@@ -539,7 +540,7 @@ def declined(app: App) -> list[str]:
 
 
 def set_declined(app: App, job: str, value: object) -> dict[str, Any]:
-    """Decline a job knowingly, or take it back (``POST /api/manage/setup/jobs/<job>``)."""
+    """Decline a job knowingly, or take it back (``POST /api/v1/setup/jobs/<job>``)."""
     if job not in DECLINABLE:
         raise SetupError(
             f"{job!r} can't be declined: the jobs that can are {', '.join(DECLINABLE)}.",
@@ -594,7 +595,7 @@ def _rule(cls: str) -> tuple[str, str]:
 
 
 def kinds_view(app: App) -> dict[str, Any]:
-    """Each kind of radio (``GET /api/manage/setup/kinds``): what it is, the region's bands in
+    """Each kind of radio (``GET /api/v1/setup/kinds``): what it is, the region's bands in
     it and the groups the Radio tab shows them in, its rule, what is kept of it now, whether
     listening to it is confirmed now (and the stations kept in it), what else it asks once
     (``asks``: radio/confirmations.py), and the general note on it. Nothing here confirms one."""
@@ -782,7 +783,7 @@ def _receivers(app: App) -> dict[str, Any]:
 
 
 def receivers_view(app: App) -> dict[str, Any]:
-    """The first run's receiver step (``GET /api/manage/setup/receivers``): per receiver set up,
+    """The first run's receiver step (``GET /api/v1/setup/receivers``): per receiver set up,
     in the order the page colours them (``colour_order``), whether it is plugged in and free,
     what holds it, its antenna and the antenna's place, and what it is for (``role``, with
     ``role_default`` and ``role_when_default``; set with
@@ -872,7 +873,7 @@ def _verdict(
         if models:
             words += f": needs {_gb_words(gb, unknown)}"
     elif cannot:
-        verdict, words = "cant", f"{goal.name}: this Mac can't. {cannot[0].cannot}"
+        verdict, words = "cant", f"{goal.name}: this {platform.MACHINE} can't. {cannot[0].cannot}"
     elif wants_languages:
         verdict = "needs_choice"
         if home_state == "unset":
@@ -1065,7 +1066,7 @@ def _jobs(
             state = "needs_choice"
             words = f"{name}: choose the languages you read first"
         elif cannot:
-            state, words = "cant", f"{name}: this Mac can't. {cannot}"
+            state, words = "cant", f"{name}: this {platform.MACHINE} can't. {cannot}"
         elif missing:
             state = "needs_download"
             words = f"{name}: needs {_gb_words(gb, unknown)}: {joined([n.noun for n in missing])}"
@@ -1164,7 +1165,7 @@ def _duration(seconds: int) -> str:
 
 def ready_view(app: App) -> dict[str, Any]:
     """Whether Wavescribe is ready for what the person wants, on this Mac and with no internet
-    (``GET /api/manage/setup/ready``). Reads the registry, the disk and the downloads running:
+    (``GET /api/v1/setup/ready``). Reads the registry, the disk and the downloads running:
     no network, no download, no model loaded. It reports only on the goals the person chose, as
     the steps show only for them: with none, no goal, job or download is said to be missing."""
     from wavescribe import admin
@@ -1209,10 +1210,11 @@ def ready_view(app: App) -> dict[str, Any]:
     nothing = not any(reg.local_path(e) is not None for e in reg.entries())
     region, _ = app.radio.region()
     region_name = bandplan.REGION_NAMES.get(region)  # None while no region is chosen ("auto")
+    here = f"on this {platform.MACHINE}"
     plans = (
-        f"The band plan for {region_name} is on this Mac."
+        f"The band plan for {region_name} is {here}."
         if region_name
-        else "The band plans for every region are on this Mac."
+        else f"The band plans for every region are {here}."
     )
     return {
         "goals": verdicts,
@@ -1221,7 +1223,7 @@ def ready_view(app: App) -> dict[str, Any]:
         "first": _first(order, states, waiting),
         "nothing_installed": nothing,
         "on_this_mac": [
-            {"what": "guides", "words": "The guides are on this Mac: they open with no internet."},
+            {"what": "guides", "words": f"The guides are {here}: they open with no internet."},
             {"what": "band_plans", "words": plans},
         ],
         "needs_internet": [
@@ -1244,7 +1246,7 @@ def ready_view(app: App) -> dict[str, Any]:
 
 
 class DownloadQueue:
-    """The journey's downloads, one batch after another (``POST /api/manage/setup/downloads``).
+    """The journey's downloads, one batch after another (``POST /api/v1/setup/downloads``).
     Each model goes through ``Downloads.start``, which checks its licence and the disk first: a
     refusal is kept with its sentence and the queue goes on with the next."""
 
@@ -1278,7 +1280,8 @@ class DownloadQueue:
                 )
             if not batches:
                 raise SetupError(
-                    "Nothing to download: every model chosen is on this Mac.", "nothing_to_download"
+                    f"Nothing to download: every model chosen is on this {platform.MACHINE}.",
+                    "nothing_to_download",
                 )
             self._stop.clear()
             self._state = {

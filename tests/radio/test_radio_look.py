@@ -8,10 +8,6 @@ on the others with every run swept."""
 from __future__ import annotations
 
 import json
-import os
-import re
-import stat
-import sys
 import threading
 import time
 from dataclasses import replace
@@ -19,64 +15,17 @@ from pathlib import Path
 
 import pytest
 
-from tests.radio.test_radio_keeper import A, B, heard, radio_app, sky, stations, view  # noqa: F401
-from tests.support.app import Running, make_app
+from tests.support.app import Running
+from tests.support.look import LOOK, done, power_on_path, starts
+from tests.support.look import two as two  # a fixture
+from tests.support.radio import A, B, heard, radio_app, sky, stations, view  # noqa: F401
 from tests.support.wait import wait_for
 from wavescribe.radio import holders, service
 from wavescribe.radio import look as L
 from wavescribe.radio import scan as S
-from wavescribe.radio.catalog import Catalog
 from wavescribe.radio.scope import default_groups, runs, scope
 
-LOOK = "/api/manage/radio/look"
-FAKE = Path(__file__).parents[1] / "fake_rtl_power.py"
 C = {"id": "c", "serial": "SIM00003", "center_mhz": 145.0, "gain_db": 20}
-
-
-def power_on_path(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Path:
-    """The stand-in rtl_power on the PATH, logging each start to the file returned."""
-    bin_dir = tmp_path / "bin"
-    bin_dir.mkdir(exist_ok=True)
-    exe = bin_dir / "rtl_power"
-    exe.write_text(f'#!/bin/sh\nexec "{sys.executable}" "{FAKE}" "$@"\n')
-    exe.chmod(exe.stat().st_mode | stat.S_IEXEC)
-    if str(bin_dir) not in os.environ["PATH"].split(os.pathsep):
-        monkeypatch.setenv("PATH", f"{bin_dir}{os.pathsep}{os.environ['PATH']}")
-    starts = tmp_path / "starts.txt"
-    monkeypatch.setenv("FAKE_POWER_STARTS", str(starts))
-    monkeypatch.delenv("FAKE_POWER_SIGNALS", raising=False)
-    return starts
-
-
-@pytest.fixture
-def two(tmp_path: Path, monkeypatch: pytest.MonkeyPatch):
-    """A serve app in the CEPT countries with receivers X and Y, both free."""
-    power_on_path(tmp_path, monkeypatch)
-    monkeypatch.setattr(service.holders, "held_elsewhere", dict)  # never this Mac's dongles
-    r = Running(make_app(tmp_path))
-    r.app._radio = service.RadioService(r.app, Catalog(tmp_path / "radio"))
-    r.app.settings.update(lambda d: d.setdefault("radio", {}).update(region="cept"))
-    for rid, serial in (("x", "SN0042"), ("y", "SN0043")):
-        body = {"id": rid, "serial": serial, "center_mhz": 445.85, "gain_db": 30}
-        assert r.call("POST", "/api/v1/receivers", body)[0] == 200
-    yield r
-    r.close()
-
-
-def starts(tmp_path: Path) -> list[tuple[str, int, int]]:
-    """Each rtl_power start: its dongle and range."""
-    path = tmp_path / "starts.txt"
-    out = []
-    for line in path.read_text().splitlines() if path.exists() else []:
-        a = line.split()
-        lo, hi, _ = a[a.index("-f") + 1].split(":")
-        out.append((a[a.index("-d") + 1], int(lo), int(hi)))
-    return out
-
-
-def done(r: Running, timeout: float = 60) -> dict:
-    wait_for(lambda: r.call("GET", LOOK)[1]["look"]["phase"] in ("done", "error"), timeout)
-    return r.call("GET", LOOK)[1]["look"]
 
 
 def test_schedule_gives_the_longest_runs_out_first() -> None:
@@ -136,21 +85,71 @@ def test_what_is_left_counts_the_naming_listens_once_they_are_known() -> None:
     assert p.left_s() == 0.0 and p.view()["naming"] is None
 
 
-def test_every_stretch_a_look_makes_counts_its_naming() -> None:
-    """A stretch made at the start, for a changed choice, or handed on to another receiver that
-    may hear FM there counts naming as guessed: a look whose first receivers hear nothing still
-    counts the naming the last one will do. With FM not named, none."""
-    run = runs(scope(default_groups("cept"), "cept").bands, "cept")[0]
-    svc = type("Svc", (), {"naming_guess": staticmethod(lambda r: (125.0, True))})()
-    look = type("LookLike", (), {"svc": svc, "rds": True})()
-    p = L.Look._part(look, 3, run)
-    assert (p.k, p.naming_s, p.naming_most, p.seconds) == (3, 125.0, True, S.run_seconds(run))
-    look.rds = False
-    assert L.Look._part(look, 4, run).naming_s == 0.0
-    src = Path(L.__file__).read_text()
-    handed_on = r"naming_s=p\.naming_s,\s*naming_most=p\.naming_most"
-    assert re.search(handed_on, src)  # handed on: the same guess
-    assert src.count("Part(k, r, scanner") == 0 and src.count("self._part(k, r)") == 1
+# FM to name with no station heard yet: as if every 2 MHz of its band held stations, ten
+# stretches of 12.5 s each (``RadioService.naming_guess``).
+NAMING_MOST_S = 10 * 12.5
+
+
+def fm_left(two: Running) -> tuple[list[tuple[str, str]], float | None, str]:
+    """The look's runs of FM (receiver and state), and what it says is left: seconds, and
+    "about" or "at_most"."""
+    look = two.call("GET", LOOK)[1]["look"]
+    return [r[:2] for r in fm_runs(look)], look["left_s"], look["left_kind"]
+
+
+def test_fm_handed_on_for_hearing_nothing_still_counts_its_naming(
+    two: Running, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """FM to name and no station heard yet: what is left counts naming as if every channel
+    held one, at most. X has no antenna and hears no FM there: the stretch handed on keeps
+    that count while it waits for Y."""
+    on_air(monkeypatch, "SN0042")
+    real, go = S.scan_runs, threading.Event()
+
+    def held(serial, runs, *a, **k):
+        if serial == "SN0043":  # Y's first stretch waits until what is left has been read
+            go.wait(30)
+        return real(serial, runs, *a, **{**k, "rds": False})  # swept, not named here
+
+    monkeypatch.setattr(S, "scan_runs", held)
+    assert two.call("POST", LOOK, {"rds": True})[0] == 200
+    try:
+        wait_for(lambda: fm_left(two)[0] == [("x", "handed_on"), (None, "waiting")], 30)
+        _, left_s, kind = fm_left(two)
+        assert kind == "at_most" and left_s is not None and left_s > NAMING_MOST_S
+    finally:
+        two.call("DELETE", LOOK)
+        go.set()
+    done(two)
+
+
+def test_fm_handed_on_from_a_receiver_set_aside_still_counts_its_naming(
+    two: Running, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """X is set aside while it sweeps FM, which no station heard yet makes at most: the
+    stretch handed on keeps its naming in what is left."""
+    real, go = S.scan_runs, threading.Event()
+
+    def held(serial, runs, *a, **k):
+        if serial == "SN0042":  # X's sweep never ends by itself
+            k["cancel"].wait(30)
+            raise S.Cancelled("stopped")
+        go.wait(30)  # Y's first stretch waits until what is left has been read
+        return real(serial, runs, *a, **{**k, "rds": False})  # swept, not named here
+
+    monkeypatch.setattr(S, "scan_runs", held)
+    assert two.call("POST", LOOK, {"rds": True})[0] == 200
+    try:
+        wait_for(lambda: fm_left(two)[0] == [("x", "sweeping")], 30)
+        status, out = two.call("POST", "/api/manage/receivers/x/set-aside", {"on": True})
+        assert status == 200 and out["stopped"] == ["look"], out
+        runs, left_s, kind = fm_left(two)
+        assert runs == [("x", "handed_on"), (None, "waiting")]
+        assert kind == "at_most" and left_s is not None and left_s > NAMING_MOST_S
+    finally:
+        two.call("DELETE", LOOK)
+        go.set()
+    done(two)
 
 
 def test_the_estimate_holds_on_the_fake(two: Running, monkeypatch: pytest.MonkeyPatch) -> None:
@@ -187,13 +186,12 @@ def test_the_estimate_is_at_most_until_fm_is_heard(
 
     first, kind = estimate()
     assert kind == "at_most" and first is not None
-    plan = two.app.radio._look_plan("cept")
-    swept, _ = two.app.radio.look_estimate(plan, 2, rds=False)  # the sweeps alone
+    job = started(rds=False)  # nothing to name: the sweeps alone
+    assert job["estimate_kind"] == "about" and job["estimate_s"] < first
+    swept = job["estimate_s"]
     assert first == pytest.approx(swept + 10 * 12.5, abs=20)
     job = started(rds=True)
     assert (job["estimate_s"], job["estimate_kind"]) == (first, "at_most")
-    job = started(rds=False)
-    assert job["estimate_kind"] == "about" and job["estimate_s"] < first
     monkeypatch.setenv("FAKE_POWER_SIGNALS", "98.0:150:25,98.6:150:25,99.2:150:25,145.5:8:20")
     assert two.call("POST", LOOK, {"rds": False})[0] == 200
     assert done(two)["phase"] == "done"
@@ -248,7 +246,7 @@ def test_a_name_from_private_radio_reaches_no_achievement_and_from_fm_it_does(
         out = two.call("GET", "/api/manage/radio/achievements")[1]["achievements"]
         return {a["id"]: a["reached_at"] for a in out}["name_off_the_air"]
 
-    url = "/api/manage/radio/look_around"
+    url = "/api/v1/radio/look_around"
     status, out = two.call("POST", url, {"groups": ["walkie-talkies"]})
     assert status == 200, out
     assert two.call("POST", LOOK, {"rds": False})[0] == 200
@@ -274,7 +272,7 @@ def walkie_talkies(r: Running, tmp_path: Path, monkeypatch: pytest.MonkeyPatch) 
     rtl_power starts there were before."""
     monkeypatch.setenv("FAKE_RTL_TUNERS", "SN0043=Elonics E4000")
     body = {"groups": ["walkie-talkies"]}
-    assert r.call("POST", "/api/manage/radio/look_around", body)[0] == 200
+    assert r.call("POST", "/api/v1/radio/look_around", body)[0] == 200
     return len(starts(tmp_path))
 
 
@@ -632,8 +630,8 @@ def test_one_look_at_a_time_and_stopping_it_stops_all_of_it(
     assert status == 400 and err["code"] == "looking"
     status, err = two.call("POST", "/api/manage/receivers/y/move", {"center_mhz": 100.0})
     assert (status, err["code"], err["holder"]) == (409, "held", "a look around")
-    status, err = two.call("POST", "/api/manage/live/x", {"mhz": 145.5})
-    assert status == 400 and err["code"] == "looking"
+    status, err = two.call("POST", "/api/v1/radio/hand/x", {"mhz": 145.5})
+    assert status == 409 and err["code"] == "looking"
     rx = {r["id"]: r for r in two.call("GET", "/api/manage/radio")[1]["receivers"]}
     assert rx["x"]["looking"] and rx["y"]["looking"] and rx["x"]["busy_code"] == "scan"
     assert two.app.keeper.held_by("x") == "a look around"
@@ -673,7 +671,6 @@ def test_a_kept_station_always_wins(tmp_path: Path, monkeypatch: pytest.MonkeyPa
     power_on_path(tmp_path, monkeypatch)
     monkeypatch.setenv("FAKE_POWER_TIMING", "0.5,0.04")
     r = radio_app(tmp_path, stations(devices=(A, B, C)), ["valley", "hill"])
-    r.app._radio = service.RadioService(r.app, Catalog(tmp_path / "radio"))
     try:
         wait_for(lambda: heard(r, "valley") == "VALLEY", 20)
         status, job = r.call("POST", LOOK, {"groups": ["amateur"], "rds": False})
@@ -885,7 +882,7 @@ def test_with_one_receiver_free_a_look_sweeps_in_the_order_chosen(
     assert (
         two.call(
             "POST",
-            "/api/manage/radio/look_around",
+            "/api/v1/radio/look_around",
             {"groups": ["amateur", "aircraft", "broadcast"]},
         )[0]
         == 200

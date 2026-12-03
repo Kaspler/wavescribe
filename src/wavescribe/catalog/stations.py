@@ -166,19 +166,20 @@ class StreamProbe:
 # -- Radio Browser: snapshot and search ----------------------------------------------------------
 
 
-def refresh_snapshot(dest: Path, *, timeout: float = 60) -> int:
+def refresh_snapshot(dest: Path, *, timeout: float = 60, directory: Directory | None = None) -> int:
     """Download Radio Browser's station list to a compact gzip JSON at ``dest``; return the count.
 
-    An explicit user action: the app is otherwise offline. ``timeout`` applies to each request.
-    Stations that failed Radio Browser's last check are kept (ranked last), since many come back.
-    About 62 MB is downloaded; the file is ~5 MB.
+    An explicit user action: the app is otherwise offline. ``timeout`` applies to each request,
+    to Radio Browser's servers unless another ``directory`` is given. Stations that failed Radio
+    Browser's last check are kept (ranked last), since many come back. About 62 MB is
+    downloaded; the file is ~5 MB.
     """
     started = time.monotonic()
-    api = _Api(timeout)
+    api = directory or Directory(timeout)
     rows: dict[str, list[Any]] = {}
     offset = 0
     while True:
-        params = {"hidebroken": "false", "order": "name", "limit": _PAGE_SIZE, "offset": offset}
+        params = {"hidebroken": "false", "order": "name", "limit": api.page, "offset": offset}
         page = api.get("/json/stations", params)
         if not isinstance(page, list):
             raise CatalogError("Radio Browser sent an unexpected response")
@@ -188,11 +189,11 @@ def refresh_snapshot(dest: Path, *, timeout: float = 60) -> int:
             if row is not None:
                 rows.setdefault(row[0], row)
         # A short page is the last one; a page with nothing new means the server ignores offset.
-        if len(page) < _PAGE_SIZE or len(rows) == before:
+        if len(page) < api.page or len(rows) == before:
             break
-        if len(rows) > _MAX_STATIONS:
+        if len(rows) > api.max_stations:
             raise CatalogError("Radio Browser sent more stations than a directory holds")
-        offset += _PAGE_SIZE
+        offset += api.page
     if not rows:
         raise CatalogError("Radio Browser returned no stations")
 
@@ -212,7 +213,7 @@ def refresh_snapshot(dest: Path, *, timeout: float = 60) -> int:
         log,
         "catalog_refresh",
         stations=len(rows),
-        pages=offset // _PAGE_SIZE + 1,
+        pages=offset // api.page + 1,
         bytes=len(blob),
         elapsed_s=round(time.monotonic() - started, 2),
     )
@@ -254,9 +255,11 @@ def search_online(
     country: str | None = None,
     limit: int = 50,
     timeout: float = 15,
+    directory: Directory | None = None,
 ) -> list[CatalogStation]:
-    """Like ``search``, through Radio Browser's API, for when there's no snapshot yet."""
-    api = _Api(timeout)
+    """Like ``search``, through Radio Browser's API (or another ``directory``), for when there's
+    no snapshot yet."""
+    api = directory or Directory(timeout)
     params: dict[str, Any] = {
         "hidebroken": "false",
         "order": "clickcount",
@@ -279,29 +282,43 @@ def search_online(
     return _rank(entries, query, language, country, limit)
 
 
-class _Api:
-    """Radio Browser's JSON API, failing over between its servers."""
+class Directory:
+    """Radio Browser's JSON API, failing over between its ``servers`` (each one's address,
+    ``https://`` and its name; by default those DNS lists, then a fixed few). ``page`` stations
+    are asked for at a time; an answer over ``max_bytes``, as sent or once unpacked, is refused as
+    a server that failed; and a directory that keeps sending pages is cut off past
+    ``max_stations``."""
 
-    def __init__(self, timeout: float) -> None:
-        self._timeout = timeout
-        self._servers = _api_servers()
+    def __init__(
+        self,
+        timeout: float = 60,
+        *,
+        servers: list[str] | None = None,
+        page: int = _PAGE_SIZE,
+        max_bytes: int = _MAX_RESPONSE_BYTES,
+        max_stations: int = _MAX_STATIONS,
+    ) -> None:
+        self.timeout = timeout
+        self.servers = list(servers) if servers is not None else _api_servers()
+        self.page, self.max_bytes, self.max_stations = page, max_bytes, max_stations
 
     def get(self, path: str, params: dict[str, Any]) -> Any:
         last: Exception | None = None
-        for host in list(self._servers):
-            url = f"https://{host}{path}?{urllib.parse.urlencode(params)}"
+        for server in list(self.servers):
+            url = f"{server}{path}?{urllib.parse.urlencode(params)}"
             try:
-                return _get_json(url, self._timeout)
+                return _get_json(url, self.timeout, self.max_bytes)
             except (OSError, ValueError, EOFError, http.client.HTTPException) as e:
                 last = e
+                host = urllib.parse.urlsplit(server).netloc
                 event(log, "catalog_server_failed", level=logging.WARNING, host=host, error=str(e))
-                self._servers.remove(host)
-                self._servers.append(host)  # try the others first from now on
+                self.servers.remove(server)
+                self.servers.append(server)  # try the others first from now on
         raise CatalogError(f"Radio Browser is unreachable: {last}")
 
 
 def _api_servers() -> list[str]:
-    """API hosts in random order, found through DNS as Radio Browser's docs ask.
+    """The API servers' addresses in random order, found through DNS as Radio Browser's docs ask.
 
     all.api.radio-browser.info resolves to every server's address, and a reverse lookup gives
     each server's name (HTTPS needs the name). A fixed list follows, in case DNS fails.
@@ -320,19 +337,19 @@ def _api_servers() -> list[str]:
             hosts.add(name)
     ordered = sorted(hosts)
     random.shuffle(ordered)  # spread the load, as the docs ask
-    return ordered + [h for h in _FALLBACK_SERVERS if h not in hosts]
+    return [f"https://{h}" for h in ordered + [h for h in _FALLBACK_SERVERS if h not in hosts]]
 
 
-def _get_json(url: str, timeout: float) -> Any:
+def _get_json(url: str, timeout: float, limit: int) -> Any:
     request = urllib.request.Request(
         url, headers={"User-Agent": USER_AGENT, "Accept-Encoding": "gzip"}
     )
     with urllib.request.urlopen(request, timeout=timeout, context=trust_store()) as response:
-        body = response.read(_MAX_RESPONSE_BYTES + 1)
-        if len(body) > _MAX_RESPONSE_BYTES:
-            raise ValueError(f"the answer is over {_MAX_RESPONSE_BYTES >> 20} MiB")
+        body = response.read(limit + 1)
+        if len(body) > limit:
+            raise ValueError(f"the answer is over {limit >> 20} MiB")
         if response.headers.get("Content-Encoding", "").lower() == "gzip":
-            body = _gunzip(body, _MAX_RESPONSE_BYTES)
+            body = _gunzip(body, limit)
     return jsonsafe.loads(body)
 
 
@@ -704,7 +721,7 @@ def _language_aliases() -> dict[str, str]:
 def _known_codes() -> frozenset[str]:
     from babel import Locale
 
-    codes = {c for c in Locale("en").languages if "_" not in c}
+    codes = {c for c in Locale("en").languages if isinstance(c, str) and "_" not in c}
     return frozenset(codes - _NOT_LANGUAGES)
 
 

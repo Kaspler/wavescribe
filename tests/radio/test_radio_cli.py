@@ -4,17 +4,16 @@
 import dataclasses
 import json
 from pathlib import Path
-from types import SimpleNamespace
 
 import pytest
 
-from tests.web.test_agent import HEARD_KEYS
+from tests.support.agent import HEARD_KEYS
+from tests.support.radio_cli import RX
 from wavescribe.cli import main
 from wavescribe.invocation import typed
 from wavescribe.radio import cli as radio_cli
 from wavescribe.radio import holders
 
-RX = radio_cli.Receiver("00001234", 30.0, 0, "receiver A")
 STATIONS = (
     '[[device]]\nid = "a"\nserial = "00001234"\ncenter_mhz = 99.0\ngain_db = 30\n\n'
     '[[station]]\nid = "one"\nlanguage = "es-ES"\nfm_mhz = 99.0\ndevice = "a"\n'
@@ -202,9 +201,9 @@ def test_no_output_names_a_dongle_by_its_serial(
     assert "1234" not in out.out + out.err
 
     monkeypatch.setattr("wavescribe.sources.sdr.list_dongles", lambda: [{"serial": "00004321"}])
-    with pytest.raises(ValueError, match="plugged in: …4321; Radio → My setup and") as e:
-        radio_cli.resolve_receiver("b", radio_cli._config(SimpleNamespace(config=None)))
-    assert "00004321" not in str(e.value)
+    assert main(["radio", "spurs", "b"]) == 1
+    err = capsys.readouterr().err
+    assert "plugged in: …4321; Radio → My setup and" in err and "00004321" not in err
     assert radio_cli.resolve_receiver("00004321", None).name == "the dongle …4321"
 
 

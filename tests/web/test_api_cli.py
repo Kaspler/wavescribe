@@ -9,33 +9,10 @@ from pathlib import Path
 
 import pytest
 
-from tests.helpers import free_port
-from tests.support.app import Running, make_app
+from tests.support.api_cli import api, tokens
+from tests.support.app import Running
+from tests.support.app import node as node  # a fixture
 from wavescribe.cli import main
-
-
-@pytest.fixture
-def node(tmp_path: Path):
-    r = Running(make_app(tmp_path))
-    yield r
-    r.close()
-
-
-def tokens(node: Running, tmp_path: Path, *scopes: str) -> Path:
-    f = tmp_path / f"{'-'.join(scopes)}.token"
-    f.write_text(node.app.create_token("cli", list(scopes))["token"] + "\n")
-    f.chmod(0o600)
-    return f
-
-
-def api(capsys, tmp_path: Path, node: Running | None, *argv: str, token: Path | None = None):
-    url = node.url if node is not None else f"http://127.0.0.1:{free_port()}"
-    head = ["--home", str(tmp_path / "h"), "api", "--url", url]
-    if token is not None:
-        head += ["--token-file", str(token)]
-    code = main([*head, *argv])
-    out = capsys.readouterr()
-    return code, out.out, out.err
 
 
 def test_the_operations_are_listed_from_the_table(tmp_path: Path, capsys) -> None:
@@ -99,7 +76,11 @@ def test_each_kind_of_answer_has_its_exit_code(node: Running, tmp_path: Path, ca
     code, out, _ = api(
         capsys, tmp_path, node, "set-home-language", "--translate-to", "?", "--json", token=admin
     )
-    assert code == 4 and json.loads(out)["code"] == "bad_language"
+    assert code == 2 and json.loads(out)["code"] == "bad_language"
+    code, out, _ = api(
+        capsys, tmp_path, node, "try-rules", "--text", "x", "--language", "", "--json", token=read
+    )
+    assert code == 4 and json.loads(out)["code"] == "no_language"
     code, _, err = api(capsys, tmp_path, None, "get-status", token=read)
     assert code == 3 and "no Wavescribe answers at" in err
 
@@ -155,6 +136,8 @@ def test_an_answer_that_isnt_wavescribes_says_so_and_what_to_give(tmp_path: Path
     import http.server
     import threading
 
+    from tests.support.http_server import LocalHTTPServer
+
     class Page(http.server.BaseHTTPRequestHandler):
         def do_GET(self) -> None:
             self.send_response(404)
@@ -165,7 +148,7 @@ def test_an_answer_that_isnt_wavescribes_says_so_and_what_to_give(tmp_path: Path
         def log_message(self, *args: object) -> None:
             pass
 
-    other = http.server.ThreadingHTTPServer(("127.0.0.1", 0), Page)
+    other = LocalHTTPServer(("127.0.0.1", 0), Page)
     threading.Thread(target=other.serve_forever, daemon=True).start()
     try:
         url = f"http://127.0.0.1:{other.server_address[1]}"

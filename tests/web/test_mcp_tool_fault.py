@@ -7,10 +7,11 @@ from __future__ import annotations
 
 import json
 import threading
-from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+from http.server import BaseHTTPRequestHandler
 from pathlib import Path
 
-from tests.web.test_agent import Mcp
+from tests.support.agent import Mcp
+from tests.support.http_server import LocalHTTPServer
 from wavescribe.web.v1.openapi import document
 
 HELLO = json.dumps({"grants": ["read"]}).encode()
@@ -41,7 +42,7 @@ class PageNotAnswer(BaseHTTPRequestHandler):
 def test_a_tool_that_fails_unexpectedly_says_so_plainly_with_the_code_internal(
     tmp_path: Path,
 ) -> None:
-    server = ThreadingHTTPServer(("127.0.0.1", 0), PageNotAnswer)
+    server = LocalHTTPServer(("127.0.0.1", 0), PageNotAnswer)
     threading.Thread(target=server.serve_forever, daemon=True).start()
     secret = tmp_path / "read.token"
     secret.write_text("a-token\n")

@@ -10,6 +10,7 @@ from pathlib import Path
 import pytest
 
 import wavescribe
+from tests.support.alerts import RULES, pack, tracked_example
 from wavescribe.alerts import load_alerts
 from wavescribe.rules import RuleSet
 from wavescribe.rules.text import Matcher, fold
@@ -70,24 +71,6 @@ def test_marks_that_are_part_of_a_word_are_kept() -> None:
     assert spans("مدرسة", "هذه مَدْرَسَة قريبة", "ar") == ["مَدْرَسَة"]
 
 
-def pack(tmp_path: Path) -> Path:
-    d = tmp_path / "keywords"
-    d.mkdir()
-    (d / "pt.toml").write_text(
-        'language = "pt"\n[topics]\nwater = ["corte de água", "sem água"]\n'
-        'conflict = ["sabotagem"]\n[places]\nlocal = ["Vila Nova"]\n'
-    )
-    return d
-
-
-RULES = {
-    "rule": [
-        {"id": "water", "topics": ["water"], "near": ["local"], "severity": "high"},
-        {"id": "conflict", "topics": ["conflict"], "severity": "medium"},
-    ]
-}
-
-
 def test_near_a_local_place_raises_the_severity(tmp_path: Path) -> None:
     rules = RuleSet.load(RULES, [pack(tmp_path)])
     [far] = rules.evaluate("Corte de água em Lisboa amanhã.", "pt-PT")
@@ -125,14 +108,6 @@ def test_exact_terms_skip_stemming() -> None:
     assert spans("=o tornado", text) == ["O tornado"]
     assert spans("=água", "As águias ganharam. ÁGUA da torneira, águas.") == ["ÁGUA"]
     assert spans("=agua", "Sem água.") == ["água"]  # case and accents still don't matter
-
-
-def tracked_example(tmp_path: Path):
-    """The tracked example rules and pack (not a private pack that may sit next to them)."""
-    kw = tmp_path / "tracked"
-    kw.mkdir()
-    shutil.copy("config/keywords/pt.example.toml", kw / "pt.example.toml")
-    return load_alerts(Path("config/alerts.example.toml"), kw)
 
 
 def test_words_joined_by_a_hyphen_match_only_joined_or_as_one_word() -> None:

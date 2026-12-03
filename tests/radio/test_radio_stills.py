@@ -4,8 +4,8 @@ from pathlib import Path
 
 import pytest
 
+from tests.support.app import Running, make_app
 from wavescribe.radio.stills import crop, still
-from wavescribe.web.api import dispatch
 
 
 def scan(start: float, stop: float, points: int, t: float, signals: tuple[float, ...] = ()) -> dict:
@@ -54,37 +54,35 @@ def test_with_only_coarse_scans_the_most_detailed_one_is_still_shown(tmp_path: P
 
 
 def test_the_page_asks_for_a_still_picture_by_its_stretch(tmp_path: Path) -> None:
-    class Radio:
-        class catalog:
-            root = tmp_path
-            recent_scans = staticmethod(list)  # nothing held in memory
-
-    class App:
-        radio = Radio
-
-    save(tmp_path / "scans", "20260101-100000-a", scan(87.5, 108.0, 2000, 100.0))
-    status, body = dispatch(App, "GET", "/api/manage/radio/scans", {"lo": "97", "hi": "99.4"}, None)
-    assert status == 200 and body["scan"]["t"] == 100.0
-    status, body = dispatch(App, "GET", "/api/manage/radio/scans", {"lo": "500", "hi": "502"}, None)
-    assert status == 200 and body["scan"] is None
-    status, _ = dispatch(App, "GET", "/api/manage/radio/scans", {"lo": "x"}, None)
-    assert status == 400
+    r = Running(make_app(tmp_path))
+    try:
+        save(
+            r.app.radio.catalog.root / "scans", "20260101-100000-a", scan(87.5, 108.0, 2000, 100.0)
+        )
+        status, body = r.call("GET", "/api/v1/radio/scans?lo=97&hi=99.4")
+        assert status == 200 and body["scan"]["t"] == 100.0
+        status, body = r.call("GET", "/api/v1/radio/scans?lo=500&hi=502")
+        assert status == 200 and body["scan"] is None
+        assert r.call("GET", "/api/v1/radio/scans?lo=x")[0] == 400
+    finally:
+        r.close()
 
 
 def test_a_still_names_its_receiver_never_its_serial(tmp_path: Path) -> None:
-    class Radio:
-        class catalog:
-            root = tmp_path
-            recent_scans = staticmethod(list)  # nothing held in memory
-
-    class App:
-        radio = Radio
-
-    saved = {**scan(87.5, 108.0, 2000, 100.0), "serial": "00001234", "device": "a", "what": "FM"}
-    save(tmp_path / "scans", "20260101-100000-a", saved)
-    status, body = dispatch(App, "GET", "/api/manage/radio/scans", {"lo": "97", "hi": "99"}, None)
-    assert status == 200 and "serial" not in body["scan"]
-    assert (body["scan"]["device"], body["scan"]["what"]) == ("a", "FM")
-    for q in ({}, {"lo": "97"}, {"lo": "nan", "hi": "99"}, {"lo": "97", "hi": "inf"}):
-        status, body = dispatch(App, "GET", "/api/manage/radio/scans", q, None)
-        assert status == 400 and "MHz" in body["error"], q
+    r = Running(make_app(tmp_path))
+    try:
+        saved = {
+            **scan(87.5, 108.0, 2000, 100.0),
+            "serial": "00001234",
+            "device": "a",
+            "what": "FM",
+        }
+        save(r.app.radio.catalog.root / "scans", "20260101-100000-a", saved)
+        status, body = r.call("GET", "/api/v1/radio/scans?lo=97&hi=99")
+        assert status == 200 and "serial" not in body["scan"]
+        assert (body["scan"]["device"], body["scan"]["what"]) == ("a", "FM")
+        for q in ("", "lo=97", "lo=nan&hi=99", "lo=97&hi=inf"):
+            status, body = r.call("GET", f"/api/v1/radio/scans?{q}")
+            assert status == 400 and body["code"] == "bad_request", (q, body)
+    finally:
+        r.close()

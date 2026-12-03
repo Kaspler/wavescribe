@@ -12,15 +12,16 @@ from pathlib import Path
 
 import pytest
 
-from tests.alerts.test_outputs import ALERT, NODE, STATIONS, UTTERANCE, Recorder
-from tests.pipeline.test_pipeline import station
 from tests.support.fakes.clock import FakeClock
+from tests.support.outputs import ALERT, NODE, STATIONS, UTTERANCE, Recorder
+from tests.support.pipeline import station
 from tests.support.wait import wait_for
 from wavescribe import outputs as module
 from wavescribe.events import alert_event, to_json
 from wavescribe.outputs import OutputConfig, OutputError, Outputs, sign
 from wavescribe.radio.bandplan import apply_policies
-from wavescribe.store import SCHEMA_VERSION, Store
+from wavescribe.storage.schema import SCHEMA_VERSION
+from wavescribe.store import Store
 
 ID = "X-Wavescribe-Delivery"
 HOOK = {"id": "hook", "url": "http://h/x"}
@@ -631,7 +632,7 @@ def test_outputs_working_at_once_leave_the_outbox_whole(tmp_path: Path) -> None:
     status = outs.status()
     assert all(status[n]["sent"] == 100 and status[n]["alerts_waiting"] == 0 for n in names)
     outs.close()
-    assert store._db.execute("PRAGMA integrity_check").fetchone()[0] == "ok"
+    assert sqlite3.connect(store.path).execute("PRAGMA integrity_check").fetchone()[0] == "ok"
     store.close()
 
 

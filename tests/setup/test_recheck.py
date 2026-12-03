@@ -3,18 +3,27 @@
 
 import dataclasses
 import logging
-import threading
 import time
 from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
+from typing import Any
 
 import numpy as np
 import pytest
 
-from tests.alerts.test_alerts import CONFIG
-from tests.alerts.test_rules import pack
-from tests.pipeline.test_pipeline import FakeTranslator, ListSource, station
-from tests.pipeline.test_segmenter import EnergyVad, silence, tone
+from tests.support.alerts import CONFIG, pack
+from tests.support.audio import EnergyVad, silence, tone
+from tests.support.pipeline import FakeTranslator, ListSource, station
+from tests.support.recheck import (
+    FIRST,
+    VAD,
+    WHISPER,
+    WHISPER_PT,
+    Calls,
+    FakeWhisper,
+    registry,
+    seconds,
+)
 from wavescribe.alerts import Alerter, parse_alerts
 from wavescribe.asr import Transcript
 from wavescribe.asr.recheck import FLAG, Rechecker, wanted
@@ -31,58 +40,6 @@ HEARD = {
     3: "O governo aprovou hoje o orçamento para o próximo ano.",
     4: "Corte de água amanhã de manhã em vários bairros da cidade.",
 }
-# What Whisper writes when told the language is Portuguese.
-WHISPER_PT = {2: "Corte de água em Vila Nova amanhã de manhã, disse a câmara."}
-
-
-def entry(model_id: str, languages: tuple[str, ...] = ("*",)) -> ModelEntry:
-    return ModelEntry(
-        model_id,
-        "asr",
-        "fake",
-        f"url:https://x/{model_id}.bin",
-        "u",
-        "MIT",
-        "u",
-        "default",
-        False,
-        languages,
-        "",
-    )
-
-
-VAD = ModelEntry(
-    "vad", "vad", "fake", "url:https://x/vad.bin", "u", "MIT", "u", "default", False, ("*",), ""
-)
-FIRST = entry("first-asr", ("pt", "en"))
-WHISPER = entry("whisper-fake", ("pt", "en", "uk"))
-
-
-def registry(tmp_path: Path, *, whisper: bool = True) -> ModelRegistry:
-    """A registry with a first ASR model and a Whisper, installed (or the Whisper not)."""
-    reg = ModelRegistry(
-        [VAD, FIRST, WHISPER],
-        {"vad": ["vad"], "asr": ["first-asr", "whisper-fake"]},
-        models_dir=tmp_path / "models",
-    )
-    for e in (VAD, FIRST, WHISPER) if whisper else (VAD, FIRST):
-        (tmp_path / "models" / e.id).mkdir(parents=True)
-        (tmp_path / "models" / e.id / f"{e.id}.bin").write_bytes(b"")
-    return reg
-
-
-def seconds(samples: np.ndarray) -> int:
-    return round(len(samples) / SAMPLE_RATE)
-
-
-class Calls:
-    def __init__(self) -> None:
-        self.log: list[str] = []
-        self.lock = threading.Lock()
-
-    def add(self, what: str) -> None:
-        with self.lock:
-            self.log.append(what)
 
 
 class FirstModel:
@@ -100,23 +57,6 @@ class FirstModel:
             self.delay = 0.0
         self.calls.add(f"asr:{n}")
         return Transcript(HEARD.get(n, ""), language, self.model_id)
-
-
-class FakeWhisper:
-    model_id = WHISPER.id
-
-    def __init__(self, calls: Calls, heard: str = "pt", text: dict[int, str] | None = None):
-        self.calls, self.heard = calls, heard
-        self.text = WHISPER_PT if text is None else text
-
-    def identify_language(self, samples: np.ndarray) -> dict[str, float]:
-        self.calls.add(f"lid:{seconds(samples)}")
-        return {self.heard: 0.97, "es": 0.02, "en" if self.heard != "en" else "pt": 0.01}
-
-    def transcribe(self, samples: np.ndarray, language: str) -> Transcript:
-        n = seconds(samples)
-        self.calls.add(f"whisper:{n}:{language}")
-        return Transcript(self.text.get(n, ""), language, self.model_id)
 
 
 class FreshSource(ListSource):
@@ -138,7 +78,7 @@ class Run:
         *,
         lengths: tuple[int, ...] = (2, 3),
         whisper: FakeWhisper | None = None,
-        rechecker: Rechecker | None = None,
+        limits: dict[str, Any] | None = None,  # the rechecker's, if not its own
         installed: bool = True,
         delay: float = 0.0,
         alerts: bool = False,
@@ -153,9 +93,8 @@ class Run:
         reg = registry(tmp_path, whisper=installed)
         st = station("a", translate_to=translate_to)
         plan, _ = plan_available(reg, [st], translate=False, recheck=recheck)
-        if rechecker is not None:
-            rechecker._registry = reg
-            plan.recheck = rechecker
+        if limits is not None:
+            plan.recheck = Rechecker(reg, **limits)
         plan.mt = (FIRST, Path())  # any entry: the translator is a fake
         self.store = Store(tmp_path / "w.db") if with_store else None
         self.alerter = None
@@ -215,7 +154,7 @@ class _NoActions:
         pass
 
     def voices(self) -> set[str]:
-        return {"Lesya"}
+        return {"Anna"}
 
 
 def test_a_line_whisper_hears_in_the_stations_language_is_replaced(tmp_path: Path) -> None:
@@ -274,7 +213,7 @@ def test_rechecks_wait_behind_every_live_utterance(tmp_path: Path) -> None:
 
 def test_waiting_rechecks_are_bounded_and_overflow_stays_flagged(tmp_path: Path, caplog) -> None:
     caplog.set_level(logging.WARNING, logger="wavescribe.asr.recheck")
-    run = Run(tmp_path, lengths=(2, 2, 2), delay=0.5, rechecker=Rechecker(None, max_per_station=1))  # type: ignore[arg-type]
+    run = Run(tmp_path, lengths=(2, 2, 2), delay=0.5, limits={"max_per_station": 1})
     flags = sorted(r.flags for r in run.results)
     assert flags == [("lang:en",), ("lang:en",), (FLAG,)]  # one re-checked, two kept flagged
     skipped = [r for r in caplog.records if r.getMessage() == "recheck_skipped"]
@@ -283,7 +222,7 @@ def test_waiting_rechecks_are_bounded_and_overflow_stays_flagged(tmp_path: Path,
 
 
 def test_a_recheck_that_waited_too_long_is_skipped(tmp_path: Path) -> None:
-    run = Run(tmp_path, rechecker=Rechecker(None, max_wait_s=-1))  # type: ignore[arg-type]
+    run = Run(tmp_path, limits={"max_wait_s": -1})
     assert run.final(2).flags == ("lang:en",)
     assert not any(c.startswith(("lid:", "whisper:")) for c in run.calls.log)
 

@@ -12,68 +12,22 @@ import json
 import os
 import re
 import subprocess
-import threading
 import time
 import tomllib
 import urllib.error
 import urllib.request
 from pathlib import Path
-from typing import Any, ClassVar
+from typing import Any
 
-import numpy as np
 import pytest
 
 from tests.helpers import free_port
-from tests.support.app import Running, make_app
+from tests.support.app import Running
+from tests.support.pause import EndlessSource
+from tests.support.pause import node as node  # a fixture
 from tests.support.wait import wait_for
 from wavescribe import __version__
-from wavescribe.audio import SAMPLE_RATE, AudioChunk
-from wavescribe.sources import SourceHealth
 from wavescribe.web.server import trouble
-
-STATIONS = {
-    "defaults": {"language": "es", "translate_to": ["en"]},
-    "station": [
-        {"id": "a", "name": "Radio A", "stream": "http://example.test/a"},
-        {"id": "b", "name": "Radio B", "stream": "http://example.test/b"},
-        {"id": "c", "name": "Radio C", "stream": "http://example.test/c"},
-    ],
-}
-
-
-class EndlessSource:
-    """A stream that plays silence until it is closed, as a radio does."""
-
-    opened: ClassVar[list[str]] = []
-    closed: ClassVar[list[str]] = []
-
-    def __init__(self, station_id: str) -> None:
-        self.station_id = station_id
-        self.health = SourceHealth()
-        self._stop = threading.Event()
-        EndlessSource.opened.append(station_id)
-
-    def __iter__(self):
-        self.health.connected = True
-        while not self._stop.wait(0.1):
-            yield AudioChunk(np.zeros(SAMPLE_RATE // 10, dtype=np.float32), t_end=time.time())
-
-    def close(self) -> None:
-        self._stop.set()
-        EndlessSource.closed.append(self.station_id)
-
-
-@pytest.fixture
-def node(tmp_path: Path):
-    EndlessSource.opened, EndlessSource.closed = [], []
-    app = make_app(
-        tmp_path, stations=STATIONS, start=["a", "b"], page={"run": {"stations": ["a", "b"]}}
-    )
-    app.pipeline._source_factory = lambda st: EndlessSource(st.id)
-    r = Running(app)
-    wait_for(lambda: set(app.pipeline.status()["stations"]) == {"a", "b"})
-    yield r
-    r.close()
 
 
 def saved_run(tmp_path: Path) -> list[str]:
@@ -406,16 +360,17 @@ def test_pause_lets_go_of_every_receiver_and_resume_opens_them_again() -> None:
         pid = f.process.pid
         # Receiver A runs two stations, B watches its spectrum, C is tuned by hand.
         post(f.url, "/api/v1/receivers/b/monitor", {"on": True})
-        post(f.url, "/api/manage/live/c", {"mhz": 120.5, "mode": "am", "acknowledge": True})
+        post(f.url, "/api/v1/radio/confirmations/utility/listen")  # its own call, first
+        post(f.url, "/api/v1/radio/hand/c", {"mhz": 120.5, "mode": "am"})
         wait_for(lambda: rtl_sdr_children(pid) == sorted(SERIALS), 20)
 
         assert post(f.url, "/api/pause")["paused"] is True
         wait_for(lambda: rtl_sdr_children(pid) == [], 10)
         state = read(f.url, "/api/state")
         assert state["paused"] and not any(s["running"] for s in state["stations"])
-        assert not read(f.url, "/api/manage/live/c")["open"]
+        assert not read(f.url, "/api/v1/radio/hand/c")["open"]
         with pytest.raises(urllib.error.HTTPError) as e:
-            post(f.url, "/api/manage/live/c", {"mhz": 120.5, "mode": "am"})
+            post(f.url, "/api/v1/radio/hand/c", {"mhz": 120.5, "mode": "am"})
         assert "Listening is paused: resume it to listen here." in e.value.read().decode()
         with pytest.raises(urllib.error.HTTPError) as e:
             post(f.url, "/api/manage/radio/scan", {"device": "b", "band": "all"})
@@ -427,6 +382,6 @@ def test_pause_lets_go_of_every_receiver_and_resume_opens_them_again() -> None:
         wait_for(lambda: rtl_sdr_children(pid) == sorted(SERIALS), 20)
         state = read(f.url, "/api/state")
         assert {s["id"] for s in state["stations"] if s["running"]} == {"valley", "harbour"}
-        live = read(f.url, "/api/manage/live/c")
+        live = read(f.url, "/api/v1/radio/hand/c")
         assert live["open"] and live["mhz"] == 120.5 and live["mode"] == "am"
         assert read(f.url, "/api/v1/receivers")["devices"][1]["monitoring"] is True

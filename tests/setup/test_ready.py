@@ -22,6 +22,7 @@ from typing import Any
 import pytest
 
 from tests.helpers import free_port
+from tests.support.serve import ready_file, serve_env, start_serve
 from tests.support.wait import wait_for
 from wavescribe import __version__, platform, ready
 from wavescribe.cli import main
@@ -122,47 +123,6 @@ def test_the_parent_watch_calls_back_once_its_process_ends(kqueue: bool, monkeyp
 
 
 # -- serve ---------------------------------------------------------------------------------
-
-
-def serve_env() -> dict[str, str]:
-    return {k: v for k, v in os.environ.items() if k != "WAVESCRIBE_HOME"}
-
-
-def start_serve(
-    tmp_path: Path, *extra: str, port: int | None = None
-) -> tuple[subprocess.Popen, Path]:
-    port = port or free_port()
-    log = (tmp_path / "serve.log").open("w")
-    p = subprocess.Popen(
-        [
-            sys.executable,
-            "-m",
-            "wavescribe",
-            "serve",
-            "--home",
-            str(tmp_path / "h"),
-            "--port",
-            str(port),
-            "--no-store",
-            "--no-alerts",
-            *extra,
-        ],
-        stdout=log,
-        stderr=subprocess.STDOUT,
-        env=serve_env(),
-    )
-    return p, tmp_path / "serve.log"
-
-
-def ready_file(path: Path, p: subprocess.Popen, log: Path, timeout: float = 60) -> dict[str, Any]:
-    """The ready file serve writes once it listens, read; the test fails with serve's log if
-    serve ends first or the file isn't there in time."""
-    deadline = time.monotonic() + timeout
-    while not path.exists():
-        assert p.poll() is None, log.read_text()
-        assert time.monotonic() < deadline, log.read_text()
-        time.sleep(0.05)
-    return json.loads(path.read_text())
 
 
 @pytest.mark.parametrize(("sig", "code"), [(signal.SIGINT, 130), (signal.SIGTERM, 143)])

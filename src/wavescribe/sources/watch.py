@@ -78,6 +78,14 @@ class _Recording:
     audio: list[np.ndarray] = field(default_factory=list)
 
 
+def _on(a: Activity) -> int:
+    """The channel ``a`` is on. A watch's detector is given no open range, so every activity it
+    reports is on one of its channels (``Activity.channel`` is None only off them)."""
+    if a.channel is None:
+        raise ValueError(f"a watch was told of activity off its channels ({a.kind})")
+    return a.channel
+
+
 class Catcher:
     """Turns a dongle's IQ into catches: ``feed`` each block, get the catches that ended in
     it. Not thread-safe: the dongle's thread is its only caller."""
@@ -208,7 +216,7 @@ class Catcher:
             if a.kind == "start":
                 self._begin(a)
                 continue
-            rec = self._recordings.pop(a.channel, None)
+            rec = self._recordings.pop(_on(a), None)
             if rec is None:  # it was missed: no demodulator was free when it started
                 continue
             if a.kind == "short":
@@ -265,7 +273,7 @@ class Catcher:
         """The catches still running, cut where the IQ ends (the dongle stopped)."""
         out = []
         for a in self.detector.flush():
-            rec = self._recordings.pop(a.channel, None)
+            rec = self._recordings.pop(_on(a), None)
             if rec is not None and a.kind == "end":
                 out.append(self._catch(rec, a))
         return out
@@ -279,7 +287,7 @@ class Catcher:
         start = max(
             a.start - round(PREROLL_S * self._rate),
             self._history.start,
-            self._audio_end.get(a.channel, 0),
+            self._audio_end.get(_on(a), 0),
         )
         demod = NarrowbandDemodulator(
             self._rate,
@@ -290,7 +298,7 @@ class Catcher:
         )
         rec = _Recording(a, demod, start)
         rec.audio.append(demod(self._history.since(start)))
-        self._recordings[a.channel] = rec
+        self._recordings[_on(a)] = rec
 
     def _time(self, index: int) -> float:
         newest, t = self._anchor
@@ -300,7 +308,7 @@ class Catcher:
         end = (a.end if a.end is not None else self._anchor[0]) + round(TAIL_S * self._rate)
         keep = max(0, (end - rec.start) // self._decim)
         audio = np.concatenate(rec.audio)[:keep] if rec.audio else np.zeros(0, np.float32)
-        self._audio_end[a.channel] = rec.start + len(audio) * self._decim
+        self._audio_end[_on(a)] = rec.start + len(audio) * self._decim
         return Catch(
             freq_hz=a.freq_hz,
             mode=self.tuning.mode,

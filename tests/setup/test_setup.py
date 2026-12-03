@@ -12,11 +12,11 @@ from typing import Any
 
 import pytest
 
-from tests.setup.test_models_plan import MAC_16, models
 from tests.support import v1
 from tests.support.app import Running, make_app
+from tests.support.models import MAC_16, models
 from tests.support.wait import wait_for
-from wavescribe import setup
+from wavescribe import platform, setup
 from wavescribe.catalog import models as cat
 from wavescribe.radio import bandplan
 from wavescribe.registry import ModelError
@@ -51,7 +51,7 @@ def node(tmp_path: Path):
 
 
 def ok(r: Running, method: str, path: str, body: Any = None) -> Any:
-    status, out = r.call(method, "/api/manage/setup" + path, body)
+    status, out = r.call(method, "/api/v1/setup" + path, body)
     assert status == 200, out
     return out
 
@@ -94,15 +94,15 @@ def test_the_journey_shows_steps_by_goal_and_skipping_changes_nothing_else(node:
     assert [g["id"] for g in j["goals"] if g["chosen"]] == ["air_sea", "alerts"]  # choices kept
     assert ok(node, "POST", "/goals", {"goals": []})["first_screen"] is None
 
-    for path, body, code in (
-        ("/steps/nope", {"state": "done"}, "unknown_step"),
-        ("/steps/intro", {"state": "maybe"}, "bad_state"),
-        ("/goals", {"goals": "fm_radio"}, "bad_goals"),
-        ("/goals", {"goals": ["private_radio"]}, "unknown_goal"),
-        ("/steps/terms", {"state": "skipped"}, "terms_step"),
+    for path, body, refused in (  # a body that doesn't fit is the schema's 400
+        ("/steps/nope", {"state": "done"}, (404, "not_found")),  # names no step
+        ("/steps/intro", {"state": "maybe"}, (400, "bad_request")),
+        ("/goals", {"goals": "fm_radio"}, (400, "bad_request")),
+        ("/goals", {"goals": ["private_radio"]}, (400, "unknown_goal")),
+        ("/steps/terms", {"state": "skipped"}, (409, "terms_step")),
     ):
-        status, out = node.call("POST", "/api/manage/setup" + path, body)
-        assert (status, out.get("code")) == (400, code), (path, out)
+        status, out = node.call("POST", "/api/v1/setup" + path, body)
+        assert (status, out.get("code")) == refused, (path, out)
 
 
 def test_the_country_is_chosen_never_detected_and_sets_the_band_plan(
@@ -138,8 +138,10 @@ def test_the_country_is_chosen_never_detected_and_sets_the_band_plan(
     assert {b["class"] for b in w["bands"]} >= {"broadcast", "amateur", "utility", "private"}
     w = ok(node, "POST", "/where", {"country": None})
     assert w["country"] is None and w["region"] == "cept"  # the region stays as it was
-    status, out = node.call("POST", "/api/manage/setup/where", {"country": "Atlantis"})
-    assert (status, out["code"]) == (400, "bad_country")
+    status, out = node.call("POST", "/api/v1/setup/where", {"country": "Atlantis"})
+    assert (status, out["code"]) == (400, "bad_request")  # two letters, as the schema says
+    status, out = node.call("POST", "/api/v1/setup/where", {"country": "XX"})
+    assert (status, out["code"]) == (400, "bad_country")  # two letters, but no country
 
 
 def test_each_kind_of_radio_says_its_rule_and_nothing_confirms_one(node: Running) -> None:
@@ -169,7 +171,7 @@ def test_each_kind_of_radio_says_its_rule_and_nothing_confirms_one(node: Running
     ok(node, "POST", "/skip")
     assert by_id(ok(node, "GET", "/kinds")["kinds"])["utility"]["confirmed"]["listen"] is False
     # Choosing where to look around confirms nothing either; the person's own confirmation does.
-    status, _ = node.call("POST", "/api/manage/radio/look_around", {"groups": ["aircraft"]})
+    status, _ = node.call("POST", "/api/v1/radio/look_around", {"groups": ["aircraft"]})
     assert status == 200
     assert by_id(ok(node, "GET", "/kinds")["kinds"])["utility"]["confirmed"]["listen"] is False
     status, _ = node.call("POST", "/api/manage/radio/confirmations/utility/listen")
@@ -215,7 +217,7 @@ def test_ready_says_per_goal_what_is_missing_and_orders_the_downloads(
     assert r["receivers"] == {"set_up": [], "found": 0}
 
     # With the languages chosen, the translator comes after what makes the rest work.
-    node.call("POST", "/api/manage/home-language", {"translate_to": ["en"]})
+    node.call("POST", "/api/v1/home-language", {"translate_to": ["en"]})
     r = ok(node, "GET", "/ready")
     assert [o["id"] for o in r["order"]] == ["vad-x", "gate-x", "speech-x", "writer-x"]
     assert r["order"][3]["unlocks"] == ["translate"]
@@ -225,7 +227,6 @@ def test_ready_says_per_goal_what_is_missing_and_orders_the_downloads(
     )
 
     # A dongle plugged in, not set up yet, is said; a time only at a measured speed.
-    sdr._listed = None
     monkeypatch.setattr(sdr, "list_dongles", lambda *a, **k: [{"serial": "77", "name": "x"}])
     fake = {
         "speech-x": {
@@ -245,7 +246,10 @@ def test_ready_says_per_goal_what_is_missing_and_orders_the_downloads(
     assert r["first"]["time"]["words"] == "about 4 minutes at the 2.0 MB/s measured now"
 
 
-def test_ready_offline_and_online_once_the_models_are_here(tmp_path: Path) -> None:
+def test_ready_offline_and_online_once_the_models_are_here(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(platform, "MACHINE", "computer")  # as it is called off a Mac
     r = Running(make_app(tmp_path, stations={}, models=models("vad-x", "gate-x", "whisper-x")))
     try:
         ok(r, "POST", "/languages", {"on_air": ["es"]})
@@ -257,8 +261,34 @@ def test_ready_offline_and_online_once_the_models_are_here(tmp_path: Path) -> No
         )
         assert goals["alerts"]["verdict"] == "ready" and goals["air_sea"]["asks_first"] is True
         assert out["order"] == [] and out["first"] is None and out["nothing_installed"] is False
-        status, body = r.call("POST", "/api/manage/setup/downloads", {})
-        assert (status, body["code"]) == (400, "nothing_to_download")
+        status, body = r.call("POST", "/api/v1/setup/downloads", {})
+        assert (status, body["code"]) == (409, "nothing_to_download")
+        assert body["error"] == "Nothing to download: every model chosen is on this computer."
+    finally:
+        r.close()
+
+
+def test_on_a_small_computer_what_it_cant_do_calls_it_a_computer(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """On a machine that isn't a Mac, with 8 GB, the model that writes summaries doesn't fit:
+    the goal and its job say so, and call the machine a computer."""
+    monkeypatch.setattr(platform, "MACHINE", "computer")
+    small = cat.Machine("a desktop", 8.0, None, 4, None, None, None, None)
+    monkeypatch.setattr(cat, "machine", lambda: small)
+    r = Running(make_app(tmp_path, stations={}, models=models("vad-x", "gate-x", "whisper-x")))
+    try:
+        ok(r, "POST", "/languages", {"on_air": ["es"]})
+        assert r.call("POST", "/api/v1/home-language", {"translate_to": ["en"]})[0] == 200
+        ok(r, "POST", "/goals", {"goals": ["summaries"]})
+        out = ok(r, "GET", "/ready")
+        said = (
+            "Summaries and questions: this computer can't. This computer has 8 GB; the model that "
+            "writes summaries and answers needs about 7.4 GB of the 2.0 GB Wavescribe may use."
+        )
+        goal, job = by_id(out["goals"])["summaries"], by_id(out["jobs"])["summaries"]
+        assert (goal["verdict"], goal["words"]) == ("cant", said)
+        assert (job["state"], job["words"]) == ("cant", said)
     finally:
         r.close()
 
@@ -367,11 +397,11 @@ def test_downloads_start_from_the_ready_order(node: Running, monkeypatch) -> Non
     q = ok(node, "POST", "/downloads", {})
     assert q["batches"] == [["vad-x", "gate-x"], ["speech-x"]]
     wait_for(lambda: started == ["vad-x", "gate-x", "speech-x"])
-    wait_for(lambda: ok(node, "GET", "/downloads")["state"] == "done")
+    wait_for(lambda: node.call("GET", "/api/v1/setup/downloads")[1]["state"] == "done")
     q = ok(node, "POST", "/downloads", {"ids": ["speech-x", "gate-x"]})
     assert q["batches"] == [["gate-x"], ["speech-x"]]
-    status, out = node.call("POST", "/api/manage/setup/downloads", {"ids": "speech-x"})
-    assert (status, out["code"]) == (400, "bad_ids")
+    status, out = node.call("POST", "/api/v1/setup/downloads", {"ids": "speech-x"})
+    assert (status, out["code"]) == (400, "bad_request")
 
 
 def test_what_the_page_ticks_is_what_the_server_downloads(node: Running, monkeypatch) -> None:
@@ -398,26 +428,43 @@ def test_what_the_page_ticks_is_what_the_server_downloads(node: Running, monkeyp
 
 
 def test_languages_are_suggested_in_this_macs_order_never_chosen(
-    node: Running, monkeypatch
+    node: Running, monkeypatch, capsys
 ) -> None:
+    """Where they come from calls the machine what it is: here one that isn't a Mac, on the
+    page's answer and on the command line, which asks this running Wavescribe."""
+    import os
+
+    from wavescribe import home
+    from wavescribe.cli import main
+
+    monkeypatch.setattr(platform, "MACHINE", "computer")
     monkeypatch.setattr(setup, "mac_languages", lambda: ["fr-CA", "sw"])
     v = ok(node, "GET", "/languages")
     assert v["on_air"] == {"state": "unset", "languages": [], "words": None}
     assert v["home"]["state"] == "unset"
     assert v["suggestion"] == {
-        "from": "on this Mac",
+        "from": "on this computer",
         "languages": [
             {"tag": "fr-CA", "name": "French (Canada)"},
             {"tag": "sw", "name": "Swahili"},
         ],
     }
+    serving = {"url": node.url, "command": "serve", "pid": os.getpid()}
+    monkeypatch.setattr(home, "running", lambda: serving)  # the home's lock file, as serve writes
+    assert main(["setup", "languages"]) == 0
+    out = capsys.readouterr().out
+    assert "On this computer: French (Canada) (fr-CA), Swahili (sw)\n" in out
     v = ok(node, "POST", "/languages", {"on_air": ["sw", "sw", "fr"]})
     assert v["on_air"]["languages"] == ["sw", "fr"] and v["on_air"]["state"] == "set"
-    status, out = node.call("POST", "/api/manage/setup/languages", {"on_air": ["sw_KE"]})
-    assert (status, out["code"]) == (400, "bad_language")
-    for bad in ([], "maybe", ["sw", 3]):
-        status, out = node.call("POST", "/api/manage/setup/languages", {"on_air": bad})
-        assert (status, out["code"]) == (400, "bad_language")
+    status, out = node.call("POST", "/api/v1/setup/languages", {"on_air": ["sw_KE"]})
+    assert (status, out["code"]) == (400, "bad_language")  # never a tag
+    for bad, refused in (
+        ([], (400, "bad_language")),
+        ("maybe", (400, "bad_language")),
+        (["sw", 3], (400, "bad_request")),  # not a string: the schema's
+    ):
+        status, out = node.call("POST", "/api/v1/setup/languages", {"on_air": bad})
+        assert (status, out["code"]) == refused, bad
     # "I don't know yet" is an answer: the speech model that tells languages apart is planned.
     v = ok(node, "POST", "/languages", {"on_air": "detect"})
     assert v["on_air"]["state"] == "detect" and "faster and more accurate" in v["on_air"]["words"]
@@ -434,9 +481,7 @@ def test_the_time_zone_says_where_the_mac_is_before_its_region_setting(
     """A Region setting says how someone writes dates and money and stays after a move; the
     time zone says where the Mac is. Each is suggested, the time zone's first, and it is the
     one the band plan follows until a country is chosen; nothing is applied."""
-    import argparse
-
-    from wavescribe.agent import setup_cli
+    from tests.support.commands import held
     from wavescribe.cli import main
 
     zone = {"country": "JP", "name": "Japan", "from": "this Mac's time zone"}
@@ -455,8 +500,8 @@ def test_the_time_zone_says_where_the_mac_is_before_its_region_setting(
     assert where() == ([zone, locale], zone, "jp", "zone")
     assert bandplan.region_text(bandplan.AUTO) == "Japan, from this Mac's time zone (JP)"
     assert node.app.settings.get("setup") is None  # suggested, never applied
-    monkeypatch.setattr(setup_cli, "_call", lambda m, path, body=None: ok(node, m, path, body))
-    assert setup_cli._where(argparse.Namespace(clear=False, country=None, json=False)) == 0
+    with held(tmp_path / "h", monkeypatch, url=f"{node.url}/"):  # as serve holds its home
+        assert main(["setup", "where"]) == 0
     out = capsys.readouterr().out.splitlines()
     assert [line.split(":")[0] for line in out[1:3]] == [
         "Suggested from this Mac's time zone",
@@ -540,7 +585,7 @@ def test_a_job_declined_knowingly_is_said_and_left_out_of_the_downloads(
     node: Running, monkeypatch
 ) -> None:
     ok(node, "POST", "/languages", {"on_air": ["es"]})
-    node.call("POST", "/api/manage/home-language", {"translate_to": ["en"]})
+    node.call("POST", "/api/v1/home-language", {"translate_to": ["en"]})
     ok(node, "POST", "/goals", {"goals": ["translate", "alerts", "summaries"]})
     r = ok(node, "GET", "/ready")
     jobs = by_id(r["jobs"])
@@ -581,12 +626,12 @@ def test_a_job_declined_knowingly_is_said_and_left_out_of_the_downloads(
         "rules_in_words",
         "summaries",
     ]
-    for path, body, code in (
-        ("/jobs/speech", {"declined": True}, "not_declinable"),
-        ("/jobs/summaries", {"declined": "yes"}, "bad_body"),
+    for path, body, refused in (
+        ("/jobs/speech", {"declined": True}, (404, "not_found")),  # can't be declined
+        ("/jobs/summaries", {"declined": "yes"}, (400, "bad_request")),
     ):
-        status, out = node.call("POST", "/api/manage/setup" + path, body)
-        assert (status, out["code"]) == (400, code)
+        status, out = node.call("POST", "/api/v1/setup" + path, body)
+        assert (status, out["code"]) == refused, path
 
     # A model chosen beside the recommended one is listed after them, not recommended.
     running = {"words-x": {"state": "running", "bytes": 1, "total_bytes": 10, "speed": None}}
@@ -609,12 +654,17 @@ def test_a_model_always_needed_of_a_kind_the_words_dont_know_is_named_as_it_is()
     assert (need.job, need.noun, need.installed) == ("x", "Fake", True)
 
 
-def test_with_no_region_chosen_the_band_plans_line_names_every_region(node: Running) -> None:
+def test_with_no_region_chosen_the_band_plans_line_names_every_region(
+    node: Running, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """The lines call the machine what it is: here one that isn't a Mac."""
+    monkeypatch.setattr(platform, "MACHINE", "computer")
     assert node.app.radio.region()[0] == "auto"  # none chosen, none in the config
     r = ok(node, "GET", "/ready")
-    [line] = [x["words"] for x in r["on_this_mac"] if x["what"] == "band_plans"]
-    assert line == "The band plans for every region are on this Mac."
+    lines = {x["what"]: x["words"] for x in r["on_this_mac"]}
+    assert lines["band_plans"] == "The band plans for every region are on this computer."
+    assert lines["guides"] == "The guides are on this computer: they open with no internet."
     node.app.radio.set_region("cept")
     r = ok(node, "GET", "/ready")
     [line] = [x["words"] for x in r["on_this_mac"] if x["what"] == "band_plans"]
-    assert line == "The band plan for the CEPT countries (Europe) is on this Mac."
+    assert line == "The band plan for the CEPT countries (Europe) is on this computer."

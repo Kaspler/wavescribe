@@ -15,7 +15,6 @@ from tests.support.withheld import SCAN_FIND_MHZ, world
 from wavescribe.radio import plan as rp
 from wavescribe.radio import service
 from wavescribe.radio.bandplan import privacy_of
-from wavescribe.radio.catalog import Catalog
 from wavescribe.radio.ear import EarOn
 from wavescribe.radio.scan import Signal
 from wavescribe.radio.service import RadioError
@@ -142,7 +141,6 @@ def heard(tmp_path: Path) -> Running:
         ],
     }
     r = Running(make_app(tmp_path, stations=raw))
-    r.app._radio = service.RadioService(r.app, Catalog(tmp_path / "radio"))
     fm = [
         Signal(
             f.freq_hz,
@@ -457,7 +455,7 @@ def test_where_to_look_is_asked_once_then_said(tmp_path: Path) -> None:
     try:
         la = r.call("GET", "/api/manage/radio")[1]["look_around"]
         assert la["ask"] is True and la["looking_in"].startswith("Looking in: Radio stations")
-        status, view = r.call("POST", "/api/manage/radio/look_around", {"groups": ["broadcast"]})
+        status, view = r.call("POST", "/api/v1/radio/look_around", {"groups": ["broadcast"]})
         assert status == 200, view
         la = r.call("GET", "/api/manage/radio")[1]["look_around"]
         assert la["ask"] is False and la["looking_in"] == "Looking in: Radio stations"
@@ -529,7 +527,7 @@ def test_a_measured_limit_caps_the_plan_and_one_not_measured_higher_caps_nothing
 def test_the_command_shows_the_plan_and_follows_it_through_the_running_serve(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
 ) -> None:
-    from tests.tooling.test_running_commands import held, run
+    from tests.support.commands import held, run
     from wavescribe.invocation import typed
 
     r = heard(tmp_path)
@@ -613,7 +611,7 @@ def test_a_kind_that_asks_first_is_listed_once_confirmed_never_proposed_and_kept
     try:
         # Looking around in a group that asks first confirms nothing: its finds are only counted.
         body = {"groups": ["broadcast", "walkie-talkies"]}
-        assert r.call("POST", "/api/manage/radio/look_around", body)[0] == 200
+        assert r.call("POST", "/api/v1/radio/look_around", body)[0] == 200
         v = r.call("GET", "/api/manage/radio/plan")[1]
         assert [g["class"] for g in v["found"]["asks_first"]] == ["private"]
         assert walkie not in [f["id"] for f in v["found"]["finds"]]
@@ -692,8 +690,8 @@ def test_every_way_of_proposing_stations_asks_the_same_rule(
     offered, and adding it says the fact; a private find is counted with what it waits for until
     listening is confirmed, then listed but never ticked for the person; a kind no band plan has
     is private; utility, once confirmed, is proposed like any other."""
+    from tests.support.commands import held, run
     from tests.support.v1 import call, token
-    from tests.tooling.test_running_commands import held, run
     from wavescribe.radio import confirmations
     from wavescribe.radio.offers import DIGITAL_FACT
 

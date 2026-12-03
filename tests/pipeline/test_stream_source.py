@@ -9,6 +9,7 @@ import numpy as np
 import pytest
 
 from tests.helpers import make_tone, requires_ffmpeg
+from tests.support.stream import DEAD_HOST
 from wavescribe.audio import SAMPLE_RATE
 from wavescribe.sources.stream import StreamSource
 
@@ -101,15 +102,28 @@ def test_close_from_another_thread_stops_iteration(tmp_path: Path) -> None:
     assert len(chunks) < 10
 
 
-def test_web_streams_may_only_use_web_protocols() -> None:
-    cmd = StreamSource("x", "https://example.org/a.m3u8")._command()
+def ffmpeg_args(tmp_path: Path, url: str, **settings: object) -> list[str]:
+    """The arguments ffmpeg is first run with for ``url``: a stand-in records them and ends."""
+    args, fake = tmp_path / "args", tmp_path / "ffmpeg"
+    args.unlink(missing_ok=True)
+    fake.write_text(f'#!/bin/sh\n[ -e "{args}" ] || printf "%s\\n" "$@" > "{args}"\n')
+    fake.chmod(0o755)
+    for _ in StreamSource("x", url, ffmpeg=str(fake), max_reconnects=0, **settings):
+        pass
+    return args.read_text().splitlines()
+
+
+def test_web_streams_may_only_use_web_protocols(tmp_path: Path) -> None:
+    cmd = ffmpeg_args(tmp_path, "https://example.org/a.m3u8")
     assert cmd[cmd.index("-protocol_whitelist") + 1] == "http,https,tcp,tls,crypto"
     # No TLS option: ffmpeg refuses an input when one is used by nothing (plain http).
     assert not {"-tls_verify", "-ca_file", "-verify"} & set(cmd)
-    assert "-protocol_whitelist" not in StreamSource("x", "/tmp/clip.wav")._command()
+    clip = tmp_path / "clip.wav"
+    clip.write_bytes(b"")
+    assert "-protocol_whitelist" not in ffmpeg_args(tmp_path, str(clip))
     # However a web address is written, it gets the list.
     for url in ("HTTP://example.org/a.m3u8", " http://example.org/a", "Https://example.org/a"):
-        assert "-protocol_whitelist" in StreamSource("x", url)._command(), url
+        assert "-protocol_whitelist" in ffmpeg_args(tmp_path, url), url
 
 
 def test_a_file_is_played_once(tmp_path: Path) -> None:
@@ -243,13 +257,6 @@ def test_a_web_stream_is_paced_and_nothing_is_dropped(tmp_path: Path) -> None:
     assert times[-1] - times[0] > 1.0
 
 
-# What ffmpeg and ffprobe wrote for a host that doesn't exist and a port nobody listens on.
-DEAD_HOST = (
-    "[tcp @ 0x7b8ec40080] Failed to resolve hostname dead.invalid: nodename nor servname "
-    "provided, or not known\n[in#0 @ 0x7b8f03c000] Error opening input: Input/output error\n"
-    "Error opening input file http://dead.invalid/live.mp3.\n"
-    "Error opening input files: Input/output error\n"
-)
 REFUSED_PROBE = (
     "[tcp @ 0x7653080080] Connection to tcp://127.0.0.1:9 failed: Connection refused\n"
     "http://127.0.0.1:9/x.mp3: Connection refused\n"
@@ -301,8 +308,13 @@ REFUSED_PROBE = (
         ("", "http://x.test/", ""),
     ],
 )
-def test_a_stream_that_will_not_open_says_why_and_what_to_check(stderr, url, said) -> None:
+def test_a_stream_that_will_not_open_says_why_and_what_to_check(
+    stderr, url, said, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from wavescribe import platform
     from wavescribe.sources.stream import ffmpeg_error
+
+    monkeypatch.setattr(platform, "MACHINE", "Mac")  # the words as said on a Mac
 
     assert ffmpeg_error(stderr, url) == said
 
@@ -345,16 +357,36 @@ def test_a_stream_that_played_and_dropped_gives_only_ffmpegs_reason() -> None:
     ],
 )
 def test_what_was_wrong_with_a_certificate_is_told_apart(said: str, kind: str | None) -> None:
-    from wavescribe.sources.stream import CERTIFICATE_SAYS, certificate_problem, ffmpeg_error
+    from wavescribe.sources.stream import certificate_problem, certificate_says, ffmpeg_error
 
     assert certificate_problem(said) == kind
     error = ffmpeg_error(said, "https://x.test/live.mp3")
-    assert error.startswith(CERTIFICATE_SAYS[kind]) if kind else not error.startswith("this st")
+    assert error.startswith(certificate_says(kind)) if kind else not error.startswith("this st")
+
+
+def test_a_refused_certificate_calls_the_machine_what_it_is(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    from wavescribe import platform
+    from wavescribe.sources.stream import ffmpeg_error
+
+    monkeypatch.setattr(platform, "MACHINE", "computer")
+    said = ffmpeg_error(
+        "[tls @ 0x1] error:0A000086:SSL routines::certificate verify failed: certificate has "
+        "expired",
+        "https://x.test/live.mp3",
+    )
+    assert said.startswith(
+        "this station's address has a certificate that has expired or isn't valid yet, so it "
+        "isn't played; check the computer's date and time first; use the station's http:// "
+    )
+    assert "anyone between this computer and the station could then feed it" in said
+    assert "Mac" not in said
 
 
 def test_an_hls_stream_names_its_certificate_where_a_piece_failed_to_load() -> None:
     """ffmpeg 9 says it about a piece, then that the piece didn't load: the certificate leads."""
-    from wavescribe.sources.stream import CERTIFICATE_SAYS, CERTIFICATE_STILL_CHECKED, ffmpeg_error
+    from wavescribe.sources.stream import CERTIFICATE_STILL_CHECKED, certificate_says, ffmpeg_error
 
     stderr = (
         "[tls @ 0x1] Unable to negotiate TLS/SSL session: -9807\n"
@@ -363,7 +395,7 @@ def test_an_hls_stream_names_its_certificate_where_a_piece_failed_to_load() -> N
         "[in#0 @ 0x3] Error opening input: Invalid data found when processing input\n"
     )
     said = ffmpeg_error(stderr, "https://x.test/hls/index.m3u8")
-    assert said.startswith(CERTIFICATE_SAYS["untrusted"])
+    assert said.startswith(certificate_says("untrusted"))
     assert said.endswith("ffmpeg said: Unable to negotiate TLS/SSL session: -9807")
     # Allowed, and still refused: the allowance doesn't reach the pieces.
     still = ffmpeg_error(stderr, "https://x.test/hls/index.m3u8", allowed=True)
@@ -381,11 +413,9 @@ def test_an_hls_stream_names_its_certificate_where_a_piece_failed_to_load() -> N
     ],
 )
 def test_only_an_allowed_station_tells_ffmpeg_not_to_check(
-    url: str, allowed: bool, passed: bool
+    url: str, allowed: bool, passed: bool, tmp_path: Path
 ) -> None:
-    from wavescribe.sources.stream import StreamSource
-
-    cmd = StreamSource("s", url, accept_invalid_certificate=allowed)._command()
+    cmd = ffmpeg_args(tmp_path, url, accept_invalid_certificate=allowed)
     assert ("-tls_verify" in cmd) is passed
     if passed:
         assert cmd[cmd.index("-tls_verify") + 1] == "0" and cmd.index("-tls_verify") < cmd.index(

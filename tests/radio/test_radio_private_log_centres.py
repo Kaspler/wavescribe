@@ -12,12 +12,19 @@ from pathlib import Path
 
 import pytest
 
-from tests.radio.test_radio_claims import power  # noqa: F401 (fixture)
-from tests.radio.test_radio_dropouts import plug, plug_in, returned, unplug, usb, written_by  # noqa: F401
-from tests.radio.test_radio_keeper import A, B, heard, radio_app, sky, stations  # noqa: F401
-from tests.radio.test_radio_look_around import radio  # noqa: F401 (fixture)
-from tests.radio.test_radio_private_finds import json_log  # noqa: F401 (fixture)
 from tests.support.app import Running
+from tests.support.logs import json_log  # noqa: F401 (fixture)
+from tests.support.look import radio  # noqa: F401 (fixture)
+from tests.support.radio import (  # noqa: F401
+    A,
+    B,
+    heard,
+    power,
+    radio_app,
+    sky,
+    stations,
+)
+from tests.support.receivers import plug, plug_in, returned, unplug, usb, written_by  # noqa: F401
 from tests.support.v1 import call, token
 from tests.support.wait import wait_for
 

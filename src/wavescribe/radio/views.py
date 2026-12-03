@@ -3,7 +3,7 @@
 
 Every dongle the serve app opens has a session (radio/receiver.py) that keeps its waterfall:
 lines of ``LINE_BINS`` bytes, eight a second. ``Views.waterfall`` answers
-``GET /api/manage/radio/receivers/<id>/waterfall``: the lines after ``since``, never older than
+``GET /api/v1/receivers/<id>/waterfall``: the lines after ``since``, never older than
 ``WATERFALL_S``, lowest frequency first, each as base64.
 
 A receiver nothing runs on has no lines. Asking for its waterfall opens it (a ``SpectrumMonitor``

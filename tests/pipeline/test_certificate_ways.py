@@ -10,11 +10,11 @@ from pathlib import Path
 from tests.support.app import BASE, Running, make_app
 from tests.support.v1 import call, token
 from wavescribe.config import parse_stations
-from wavescribe.sources.stream import CERTIFICATE_CHOICES
+from wavescribe.sources.stream import certificate_choices
 
 
 def test_the_ways_a_refused_certificate_names_are_ways_that_exist(tmp_path: Path) -> None:
-    assert "accept_invalid_certificate = true" in CERTIFICATE_CHOICES
+    assert "accept_invalid_certificate = true" in certificate_choices()
 
     allowed = {**BASE["station"][0], "accept_invalid_certificate": True}
     stations = parse_stations({**BASE, "station": [allowed]}, tmp_path / "stations.toml")

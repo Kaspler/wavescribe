@@ -11,18 +11,18 @@ from pathlib import Path
 import numpy as np
 import pytest
 
-from tests.pipeline.test_pipeline import (
+from tests.support.audio import silence, tone
+from tests.support.fakes.clock import FakeClock
+from tests.support.pipeline import (
     ENTRY,
     PLAN,
     FakeTranslator,
     HeldSource,
     fake_pipeline,
     line,
-    run_in_background,
     station,
 )
-from tests.pipeline.test_segmenter import silence, tone
-from tests.support.fakes.clock import FakeClock
+from tests.support.translation import SlowTranslator, _started, _translators, held, logged, started
 from tests.support.wait import wait_for
 from wavescribe.pipeline import Plan, Result, fan_out
 from wavescribe.platform import MACHINE
@@ -142,12 +142,6 @@ def quick(monkeypatch):
     return monkeypatch
 
 
-# What a test started, stopped after it even when it fails, so that its threads never go on
-# logging into the next test: the pipelines, and the translators they may be waiting on.
-_started: list = []
-_translators: list = []
-
-
 @pytest.fixture(autouse=True)
 def _stopped_after_each_test():
     yield
@@ -158,47 +152,8 @@ def _stopped_after_each_test():
     _translators.clear()
 
 
-class SlowTranslator:
-    """Slower than speech: every line waits until ``release()``; after that they go as fast as
-    they come. It notes what it was given and what it finished."""
-
-    model_id = "slow-mt"
-
-    def __init__(self) -> None:
-        self.go = threading.Event()
-        self.started: list[str] = []
-        self.done: list[str] = []
-        _translators.append(self)
-
-    def translate(self, text: str, source: str, target: str) -> str:
-        self.started.append(text)
-        self.go.wait(10)
-        self.done.append(text)
-        return f"{target}:{text}"
-
-    def release(self) -> None:
-        self.go.set()
-
-
-def held(st):
-    return HeldSource(st.id, silence(0.5))
-
-
-def started(pipeline, *stations):
-    _started.append(pipeline)
-    run_in_background(pipeline)
-    assert wait_for(
-        lambda: pipeline.ready and set(pipeline.status()["stations"]) == {s.id for s in stations}
-    )
-    return pipeline
-
-
 def paused(pipeline, sid: str) -> bool:
     return "translation_paused" in pipeline.status()["stations"].get(sid, {})
-
-
-def logged(caplog, name: str) -> list[dict]:
-    return [r.fields for r in caplog.records if r.getMessage() == name]
 
 
 def clocked() -> FakeClock:
@@ -428,9 +383,9 @@ def test_a_restart_in_the_middle_of_a_pause_starts_afresh(quick, tmp_path) -> No
 
 
 def test_alert_rules_read_a_paused_stations_own_words(quick, tmp_path) -> None:
-    from tests.alerts.test_alerts import EN, UK, make, settle
+    from tests.support.alerts import DE, EN, make, settle
 
-    alerter, actions, _, _, seen = make(tmp_path, {"en": EN, "uk": UK}, wait=0.5)
+    alerter, actions, _, _, seen = make(tmp_path, {"en": EN, "de": DE}, wait=0.5)
     a, b = station("a", priority=9), station("b", priority=1)
     mt = SlowTranslator()
     clock = clocked()

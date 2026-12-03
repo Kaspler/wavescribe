@@ -11,10 +11,10 @@ from pathlib import Path
 
 import pytest
 
-from tests.setup.test_modelfetch import Setup, setup  # noqa: F401 (a fixture)
 from tests.support.app import Running, make_app
+from tests.support.commands import held
+from tests.support.fetch import Setup, setup  # noqa: F401 (a fixture)
 from tests.support.v1 import call, token
-from tests.tooling.test_running_commands import held
 from wavescribe.cli import main
 from wavescribe.modelfetch import FOR_SERVE_ENV
 from wavescribe.settings import Settings

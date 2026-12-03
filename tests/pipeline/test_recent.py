@@ -8,7 +8,7 @@ import json
 import time
 from pathlib import Path
 
-from tests.web.test_agent import UTTERANCE_KEYS, stored
+from tests.support.agent import UTTERANCE_KEYS, stored
 from wavescribe.cli import main
 from wavescribe.store import Store
 

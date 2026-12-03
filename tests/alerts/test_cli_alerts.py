@@ -8,8 +8,8 @@ from pathlib import Path
 
 import pytest
 
-from tests.core.test_app import alert_on
-from tests.pipeline.test_store import result
+from tests.support.kept import alert_on
+from tests.support.pipeline import result
 from wavescribe.cli import main
 from wavescribe.store import Store
 
@@ -75,7 +75,7 @@ def test_listen_counts_every_kind_of_rule_as_serve_does(project: Path, capsys) -
 def test_check_and_replay_read_the_page_settings_serve_was_given(project: Path, capsys) -> None:
     """serve --settings elsewhere: check and replay take the same option, so they answer with
     that page's rules, not the default file's."""
-    from tests.pipeline.test_store import result
+    from tests.support.pipeline import result
     from wavescribe.store import Store
 
     elsewhere = project / "other-ui.toml"

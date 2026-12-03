@@ -11,8 +11,8 @@ from pathlib import Path
 
 import pytest
 
-from tests.radio.test_radio_keeper import heard, radio_app, sky, stations, view  # noqa: F401
 from tests.support.app import Running
+from tests.support.radio import heard, radio_app, sky, stations, view  # noqa: F401
 from tests.support.v1 import call, token
 from tests.support.wait import wait_for
 from wavescribe.radio import ear as ears

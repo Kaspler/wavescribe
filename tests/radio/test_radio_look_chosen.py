@@ -10,8 +10,8 @@ from pathlib import Path
 
 import pytest
 
-from tests.radio.test_radio_look import LOOK, done, starts, two  # noqa: F401
 from tests.support.app import Running
+from tests.support.look import LOOK, done, starts, two  # noqa: F401
 from tests.support.wait import wait_for
 
 

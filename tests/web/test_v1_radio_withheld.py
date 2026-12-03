@@ -23,13 +23,13 @@ from typing import Any
 import numpy as np
 import pytest
 
-from tests.pipeline.test_store import result
-from tests.radio.test_radio_antennas import file_with
-from tests.radio.test_radio_events_kinds import BETWEEN, caught
-from tests.radio.test_radio_keeper import A, B, radio_app, sky, stations  # noqa: F401 (sky: a fixture)
-from tests.radio.test_radio_look_around import radio  # noqa: F401 (a fixture)
 from tests.support.app import Running, make_app
+from tests.support.events import BETWEEN, caught
 from tests.support.fakes import FAKES_DIR
+from tests.support.look import radio  # noqa: F401 (a fixture)
+from tests.support.pipeline import result
+from tests.support.radio import A, B, radio_app, sky, stations  # noqa: F401 (sky: a fixture)
+from tests.support.receivers import file_with
 from tests.support.v1 import TOKEN_EVERY_S, call, token
 from tests.support.wait import wait_for
 from wavescribe import admin, refusal
@@ -464,7 +464,7 @@ def test_the_ear_on_private_radio_tells_a_barred_token_neither_where_nor_who_tal
     assert set(ear["scan"]) >= TALKING and set(ear) >= WHERE
 
 
-def test_the_radio_view_leaves_out_what_the_setup_screen_says_of_usb(
+def test_the_radio_view_says_what_is_plugged_in_where_no_receiver_is_set_up(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     exe = tmp_path / "bin" / "rtl_test"
@@ -479,8 +479,11 @@ def test_the_radio_view_leaves_out_what_the_setup_screen_says_of_usb(
     node = Running(make_app(tmp_path))  # no receiver yet: the page offers the dongles
     try:
         status, view, _ = call(node, "GET", "/radio", token(node, "control"))
-        assert status == 200, view
-        assert view["receivers"] == [] and not SETUP_SCREEN & set(view)
+        assert status == 200 and view["receivers"] == [], view
+        page = node.call("GET", "/api/manage/radio")[1]  # as the page's view gives them
+        assert view["listing"] and {k: view[k] for k in SETUP_SCREEN} == {
+            k: page[k] for k in SETUP_SCREEN
+        }, view
     finally:
         node.close()
 
@@ -636,6 +639,29 @@ def test_what_is_aimed_at_a_kind_not_given_is_refused_as_what_was_found_or_heard
     for method, path, body in asks:
         status, answer, _ = call(node, method, path, mine, body=body)
         assert (status, answer) == (403, refused), path
+
+
+def test_the_terms_answer_before_what_is_aimed_for_the_ear_and_the_hand_tuner(
+    node: Running, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Until the terms of use are accepted, the ear and the hand tuner answer 409 terms, also
+    to a token aiming them at a kind of radio it isn't given, or at a receiver there isn't:
+    one order for every route that opens a receiver."""
+    from wavescribe import terms
+
+    monkeypatch.setattr(terms, "ENFORCED", True)
+    monkeypatch.delenv(terms.ENV, raising=False)
+    mine = token(node, "control")
+    asks = (
+        ("POST", "/radio/ear", {"mhz": ONE, "mode": "nfm"}),
+        ("POST", "/radio/ear/scan", {"freqs_mhz": [ONE], "mode": "nfm"}),
+        ("POST", "/radio/hand/b", {"mhz": ONE}),
+        ("POST", "/radio/hand/b/scan", {"freqs_mhz": [ONE]}),
+        ("POST", "/radio/hand/nowhere", {"mhz": ONE}),
+    )
+    for method, path, body in asks:
+        status, answer, _ = call(node, method, path, mine, body=body)
+        assert (status, answer.get("code")) == (409, "terms"), (path, answer)
 
 
 def test_a_note_is_judged_where_it_is_kept_on_its_band_s_raster(node: Running) -> None:

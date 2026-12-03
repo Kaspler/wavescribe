@@ -11,6 +11,7 @@ from dataclasses import dataclass, field
 from datetime import datetime
 from typing import Any
 
+from wavescribe import platform
 from wavescribe.digest.grounding import Point
 from wavescribe.digest.prompts import TIME_FORMAT, station_names, window_span
 from wavescribe.digest.request import Request
@@ -258,7 +259,7 @@ class Digest:
         model = self.model or "a model"
         by = {
             "built_in": "the local model",
-            "this_mac": f"{model} in a model program on this Mac",
+            "this_mac": f"{model} in a model program on this {platform.MACHINE}",
             "own_computer": f"{model} on another computer of yours",
             "online": f"{model} online",
         }.get(self.place, "the local model")

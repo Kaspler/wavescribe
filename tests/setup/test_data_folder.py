@@ -21,24 +21,17 @@ import huggingface_hub
 import pytest
 
 from tests.helpers import free_port, requires_ffmpeg
-from tests.pipeline.test_store import result
-from tests.setup.test_modelremove import put
+from tests.support.cache import put
+from tests.support.database import Space, by_hand, writers, writing
+from tests.support.pipeline import result
 from wavescribe import home, modelfetch, modelfiles
-from wavescribe import store as store_module
 from wavescribe.cli import main
 from wavescribe.invocation import typed
 from wavescribe.log import LOG_FILE_FAILED, _FileHandler
-from wavescribe.registry import Licenses, ModelEntry, ModelError, ModelRegistry, _whole
-from wavescribe.store import (
-    GONE_SAID,
-    SCHEMA_VERSION,
-    AudioArchive,
-    NotCopied,
-    Store,
-    StoreDamaged,
-    UpgradeFailed,
-    _note_written_by,
-)
+from wavescribe.registry import Licenses, ModelEntry, ModelError, ModelRegistry
+from wavescribe.storage.database import NotCopied, StoreDamaged
+from wavescribe.storage.schema import SCHEMA_VERSION
+from wavescribe.store import GONE_SAID, AudioArchive, Store
 
 REV, OTHER_REV = "a" * 40, "b" * 40
 
@@ -132,63 +125,39 @@ def test_a_data_folder_whose_disk_is_gone_says_to_plug_it_back_in(
         volumes.chmod(0o755)
 
 
-class InTheWay:
-    """The store's connection, but the statement that has ``part`` in it fails, as something
-    in the way of it would."""
-
-    def __init__(self, db: sqlite3.Connection, part: str) -> None:
-        self.db, self.part = db, part
-
-    @property
-    def in_transaction(self) -> bool:
-        return self.db.in_transaction
-
-    def execute(self, sql: str, *args: object) -> sqlite3.Cursor:
-        if self.part in sql:
-            raise sqlite3.OperationalError(f"something in the way of {self.part}")
-        return self.db.execute(sql, *args)
-
-
 def test_an_upgrade_that_fails_halfway_leaves_the_store_as_it_was(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
 ) -> None:
-    path = tmp_path / "w.db"
-    Store(path).close()
-    old = sqlite3.connect(path)  # a schema-15 store
+    folder = tmp_path / "h"
+    path = folder / "data" / "wavescribe.db"
+    store = Store(path)
+    store.add_transcript(result("a", "cheias no rio", time.time()))
+    store.close()
+    old = sqlite3.connect(path)  # a schema-15 store with a table where the upgrade's index goes
     old.execute("ALTER TABLE alerts DROP COLUMN place")
+    old.execute("DROP INDEX segments_class")
+    old.execute("CREATE TABLE segments_class (x)")
     old.execute("PRAGMA user_version = 15")
     old.commit()
     old.close()
-    real = store_module._upgrade
-    in_the_way = "ADD COLUMN place "
-    monkeypatch.setattr(store_module, "_upgrade", lambda db, v: real(InTheWay(db, in_the_way), v))
-    with pytest.raises(UpgradeFailed, match="so the version that used it before still opens it"):
-        Store(path)
+    assert main(["search", "cheias", "--home", str(folder)]) == 1
+    err = capsys.readouterr().err
+    assert "couldn't be brought up to date for this version. Nothing in it was changed" in err
+    assert "so the version that used it before still opens it" in err
     db = sqlite3.connect(path)
     assert db.execute("PRAGMA user_version").fetchone()[0] == 15
-    assert "place" not in columns(db, "alerts")
+    assert "place" not in columns(db, "alerts")  # the step before the one in the way: undone
+    db.execute("DROP TABLE segments_class")  # out of the way: the next start brings it up to date
+    db.commit()
     db.close()
-    monkeypatch.undo()  # out of the way: the next start brings it up to date
-    Store(path).close()
+    assert main(["search", "cheias", "--home", str(folder)]) == 0
+    assert "no rio" in capsys.readouterr().out
     db = sqlite3.connect(path)
     assert db.execute("PRAGMA user_version").fetchone()[0] == SCHEMA_VERSION
     assert "place" in columns(db, "alerts")
-
-
-def test_a_step_that_fails_is_undone_with_the_steps_before_it(tmp_path: Path) -> None:
-    path = tmp_path / "w.db"
-    Store(path).close()
-    db = sqlite3.connect(path, isolation_level=None)
-    db.execute("ALTER TABLE alerts DROP COLUMN place")
-    db.execute("DROP INDEX segments_class")
-    with pytest.raises(sqlite3.OperationalError, match="in the way of secure-delete"):
-        store_module._upgrade(InTheWay(db, "secure-delete"), 15)  # type: ignore[arg-type]  # last
-    assert not db.in_transaction  # the column and the index the steps before it made: undone
-    assert "place" not in columns(db, "alerts")
-    assert not db.execute("SELECT 1 FROM sqlite_master WHERE name = 'segments_class'").fetchone()
-    store_module._upgrade(db, 15)
-    assert "place" in columns(db, "alerts")
-    assert db.execute("SELECT 1 FROM sqlite_master WHERE name = 'segments_class'").fetchone()
+    assert db.execute(
+        "SELECT type FROM sqlite_master WHERE name = 'segments_class'"
+    ).fetchone() == ("index",)
 
 
 def test_a_store_file_that_isnt_a_database_is_said_plainly_and_left_as_it_is(
@@ -289,17 +258,13 @@ def test_a_later_copy_from_the_same_schema_takes_the_place_of_the_earlier(tmp_pa
     assert kept.execute("SELECT value FROM meta WHERE key = 'later'").fetchone() == ("yes",)
 
 
-def test_without_room_for_the_copy_the_store_stays_as_it_was(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
-) -> None:
+def test_without_room_for_the_copy_the_store_stays_as_it_was(tmp_path: Path) -> None:
     path = tmp_path / "wavescribe.db"
     older(path)
     copy = tmp_path / f"wavescribe.schema-{SCHEMA_VERSION - 1}.db"
     copy.write_bytes(b"an earlier copy")  # never replaced by one that failed
-    real = store_module.shutil.disk_usage
-    monkeypatch.setattr(store_module.shutil, "disk_usage", lambda p: real(p)._replace(free=1024))
     with pytest.raises(NotCopied) as said:
-        Store(path)
+        Store(path, free_space=Space(free=1024))
     assert str(said.value) == (
         f"The data in {path} wasn't brought up to date for this version, as there isn't room on "
         "its disk for the copy kept from before. Nothing in it was changed, so the version that "
@@ -311,8 +276,7 @@ def test_without_room_for_the_copy_the_store_stays_as_it_was(
     db.close()
     assert copy.read_bytes() == b"an earlier copy"
     assert copies(tmp_path) == [copy.name]
-    monkeypatch.undo()  # room made: the next start copies it and brings it up to date
-    Store(path).close()
+    Store(path).close()  # room made: the next start copies it and brings it up to date
     assert sqlite3.connect(copy).execute("PRAGMA user_version").fetchone() == (SCHEMA_VERSION - 1,)
     assert sqlite3.connect(path).execute("PRAGMA user_version").fetchone() == (SCHEMA_VERSION,)
 
@@ -362,46 +326,31 @@ def test_a_stop_during_the_copy_leaves_no_half_copy_and_ones_left_before_go(
     assert sqlite3.connect(path).execute("PRAGMA user_version").fetchone() == (SCHEMA_VERSION,)
 
 
-def test_a_full_disk_at_start_doesnt_stop_the_store_opening() -> None:
-    class Full:
-        def execute(self, sql: str, *args: object) -> Full:
-            if sql.startswith("INSERT"):
-                raise sqlite3.OperationalError("database or disk is full")
-            return self
-
-        def fetchone(self) -> None:
-            return None
-
-    _note_written_by(Full())  # type: ignore[arg-type]  # not noted; the first write says why
-
-
-class Unplugged:
-    """The store's connection once its disk is unplugged: every write fails as SQLite's does."""
-
-    def __init__(self, db: sqlite3.Connection) -> None:
-        self.db = db
-
-    @property
-    def in_transaction(self) -> bool:
-        return self.db.in_transaction
-
-    def execute(self, sql: str, *args: object) -> sqlite3.Cursor:
-        if sql.split(None, 1)[0].upper() in ("INSERT", "UPDATE", "DELETE", "REPLACE"):
-            raise sqlite3.OperationalError("disk I/O error")
-        return self.db.execute(sql, *args)
-
-    def __getattr__(self, name: str) -> object:
-        return getattr(self.db, name)
+def test_a_full_disk_at_start_doesnt_stop_the_store_opening(tmp_path: Path) -> None:
+    path = tmp_path / "w.db"
+    Store(path).close()
+    with by_hand(path) as db:  # last opened by another version, which this one would note
+        db.execute("UPDATE meta SET value = '0.0.1' WHERE key = 'written_by'")
+    with writers(full=True) as made:
+        store = Store(path)  # not noted; the first write says why
+    try:
+        assert store.add_transcript(result("a", "sem espaço", time.time())) is None
+        writing(made, path).full = False
+        assert store.add_transcript(result("a", "com espaço", time.time())) is not None
+    finally:
+        store.close()
+    db = sqlite3.connect(path)
+    assert db.execute("SELECT value FROM meta WHERE key = 'written_by'").fetchone() == ("0.0.1",)
 
 
 def test_a_disk_unplugged_while_it_runs_keeps_nothing_new_and_says_to_plug_it_back_in(
     tmp_path: Path, caplog: pytest.LogCaptureFixture
 ) -> None:
-    store = Store(tmp_path / "w.db")
-    real = store._db
+    with writers() as made:
+        store = Store(tmp_path / "w.db", free_space=Space())  # room: it isn't the cure
+    disk = writing(made, tmp_path / "w.db")
     try:
-        store._db = Unplugged(real)  # type: ignore[assignment]
-        store._free = lambda: 10 * 1024**3  # type: ignore[method-assign]  # room isn't the cure
+        disk.unplugged = True
         with caplog.at_level(logging.INFO, logger="wavescribe.store"):
             for _ in range(3):
                 assert store.add_transcript(result("a", "sem disco", time.time())) is None
@@ -410,11 +359,10 @@ def test_a_disk_unplugged_while_it_runs_keeps_nothing_new_and_says_to_plug_it_ba
             said = [r for r in caplog.records if r.getMessage() == "cant_keep"]
             assert [r.fields["said"] for r in said] == [GONE_SAID]  # type: ignore[attr-defined]
             assert not any(r.exc_info for r in caplog.records)
-        store._db = real  # plugged in and started again: the first write that works ends it
+        disk.unplugged = False  # plugged in and started again: the first write that works ends it
         assert store.add_transcript(result("a", "de volta", time.time())) is not None
         assert store.cant_keep() is None
     finally:
-        store._db = real
         store.close()
 
 
@@ -544,7 +492,6 @@ def test_weights_cut_short_or_gone_from_the_cache_arent_taken_as_a_model(
     blob = (snapshot / "model.safetensors").resolve()
     with blob.open("r+b") as f:
         f.truncate(blob.stat().st_size - 100)
-    modelfiles._checked.clear()
     assert registry.local_path(SPEECH) is None
     assert registry.damaged["speech"] == "model.safetensors isn't whole"  # by the record
     blob.unlink()  # the cache moved or partly deleted while it ran
@@ -583,12 +530,6 @@ def test_a_download_fetches_damaged_files_again_rather_than_taking_them_as_done(
     assert sorted(dropped) == ["config.json", "model.safetensors"]
     assert not blob.exists() and not os.path.lexists(snapshot / "model.safetensors")
     assert (snapshot / "tokenizer.json").exists()  # what was whole stays
-    # Big files: a blob of another size than the repository says is fetched again.
-    other = snapshot.parent.parent / "blobs" / ("f" * 64)
-    other.write_bytes(b"x" * 10)
-    assert not _whole(other, 11) and not other.exists()
-    other.write_bytes(b"x" * 11)
-    assert _whole(other, 11)
 
 
 def test_only_the_files_it_downloads_count(models: tuple[ModelRegistry, Path]) -> None:

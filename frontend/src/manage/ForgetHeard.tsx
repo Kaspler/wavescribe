@@ -2,17 +2,14 @@
 // frequency a scan or a receiver heard, with its name), and Forget all. Kept stations, what they
 // wrote down, what was caught on the air and each receiver's own signals stay.
 import { ConfirmButton, Section, act } from "../components/ui";
-import { type Any, del, get } from "../lib/http";
+import { v1 } from "../lib/http";
 import { usePoll } from "../lib/poll";
 
 export function ForgetHeard() {
   // A Wavescribe without radio answers nothing here, and the section isn't shown.
-  const { data, reload } = usePoll(
-    () => get("/radio").catch(() => null) as Promise<Any | null>,
-    null,
-  );
+  const { data, reload } = usePoll(() => v1("GET", "/api/v1/radio/heard").catch(() => null), null);
   if (!data) return null;
-  const n: number = data.heard?.length ?? 0;
+  const n = data.heard?.length ?? 0;
   return (
     <Section
       id="forget-heard"
@@ -26,7 +23,7 @@ export function ForgetHeard() {
             confirm="Forget everything heard"
             onConfirm={() =>
               act(async () => {
-                await del("/radio/heard");
+                await v1("DELETE", "/api/v1/radio/heard");
                 await reload();
               }, "Forgotten")
             }

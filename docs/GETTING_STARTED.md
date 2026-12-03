@@ -1014,7 +1014,9 @@ uv run wavescribe serve --lan
 
 Then on a phone or tablet on the same Wi-Fi, open `http://<your Mac's name>.local:8765`. The
 name is in System Settings → General → Sharing → Local hostname. Open the page by that `.local`
-name or the address `serve --lan` prints; for any other name (a router's, a VPN's), set it as
+name or the address `serve --lan` prints (where the Mac's own name hasn't resolved by the time
+serve has started, it prints the address once it does; nothing waits for it); for any other
+name (a router's, a VPN's), set it as
 the *Public URL* under Settings → **Connections** → *For other programs* first, or the phone
 gets an error. Other devices can
 read and listen, but can't change anything; only the Mac itself can. They can't use Ask either,

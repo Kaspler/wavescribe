@@ -1,5 +1,8 @@
 # SPDX-License-Identifier: Apache-2.0
-"""The app harness: an App with fake models in a test's folder, behind a real HTTP server."""
+"""The app harness: an App with fake models in a test's folder, behind a real HTTP server, and a
+fixture of one running."""
+
+from __future__ import annotations
 
 import http.client
 import json
@@ -7,12 +10,13 @@ import threading
 from pathlib import Path
 
 import numpy as np
+import pytest
 
-from tests.alerts.test_rules import pack
-from tests.pipeline.test_pipeline import ENTRY, FakeTranslator
-from tests.pipeline.test_segmenter import EnergyVad, silence, tone
+from tests.support.alerts import pack
+from tests.support.audio import EnergyVad, silence, tone
 from tests.support.elsewhere import ElsewhereConnection
 from tests.support.fakes.pipeline import NowSource, SpeakingTranscriber
+from tests.support.pipeline import ENTRY, FakeTranslator
 from tests.support.wait import wait_for
 from wavescribe.app import App
 from wavescribe.config import parse_stations
@@ -61,6 +65,7 @@ def make_app(
     name: str = "node",
     *,
     transcriber=SpeakingTranscriber,
+    translator=FakeTranslator,
     audio=None,
     transport=None,
     start=None,
@@ -68,11 +73,14 @@ def make_app(
     page=None,
     models=None,
     store: Store | None = None,
+    source=None,  # a station's audio source, made from its Station (by default ``audio``)
+    loaders: bool = False,
 ) -> App:
     """``page``: what config/ui.toml holds before the app starts. ``models``: the registry,
     made from the app's folder (by default one model, "m", for every job). ``stations``: the
     stations file's tables, {} for a home with none (by default BASE). ``store``: one the test
-    filled already, else a new one in the app's folder."""
+    filled already, else a new one in the app's folder. ``loaders``: each model is loaded as
+    serve loads it, by the backend its entry names (models/backends.py), not by stand-ins."""
     root = tmp_path / name
     root.mkdir()
     (root / "alerts.toml").write_text(ALERTS)
@@ -89,10 +97,16 @@ def make_app(
         keywords_dir=pack(root),
         start=start if start is not None else [],
         pipeline_kwargs={
-            "source_factory": lambda st: NowSource(st.id, audio),
+            "source_factory": source or (lambda st: NowSource(st.id, audio)),
             "vad_factory": lambda _p: EnergyVad(),
-            "transcriber_factory": lambda _e, _p: transcriber(),
-            "translator_factory": lambda _e, _p: FakeTranslator(),
+            **(
+                {}
+                if loaders
+                else {
+                    "transcriber_factory": lambda _e, _p: transcriber(),
+                    "translator_factory": lambda _e, _p: translator(),
+                }
+            ),
         },
         outputs_transport=transport,
     )
@@ -103,6 +117,12 @@ def make_app(
 
 class Running:
     def __init__(self, app: App) -> None:
+        # Its radio's heard catalogue in the test's folder before it starts (make_app and
+        # radio_app give it): App would make it on the checkout's data/radio.
+        assert getattr(app, "_radio", None) is not None, (
+            "a test app must have its radio's catalogue in the test's folder before it starts, "
+            "never the checkout's data/radio: build it with make_app"
+        )
         self.app = app
         self.server = WebServer(("127.0.0.1", 0), app.hub)
         app.port = self.server.server_address[1]
@@ -150,3 +170,10 @@ class Running:
         if self.runner.is_alive():
             raise AssertionError(f"the app did not stop within {STOP_S:g} s")
         self.app.store.close()
+
+
+@pytest.fixture
+def node(tmp_path: Path):
+    r = Running(make_app(tmp_path))
+    yield r
+    r.close()

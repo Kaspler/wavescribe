@@ -7,34 +7,31 @@ from __future__ import annotations
 
 import dataclasses
 import errno
-import hashlib
 import http.client
 import io
 import logging
 import os
+import re
 import signal
 import ssl
 import subprocess
 import sys
 import threading
 import time
-import types
 import urllib.error
 import urllib.request
 from collections.abc import Iterator
 from pathlib import Path
 
-import huggingface_hub
-import huggingface_hub.file_download
-import huggingface_hub.utils
 import pytest
 from huggingface_hub.errors import LocalEntryNotFoundError
 
-from wavescribe import invocation, modelfetch, partfiles, registry
+from tests.support.fetch import BIG, REVISION, SMALL, FakeHub, Setup, model, sha
+from tests.support.fetch import setup as setup  # a fixture
+from wavescribe import invocation, modelfetch, partfiles, platform, registry
 from wavescribe.cli import main
-from wavescribe.registry import Licenses, ModelEntry, ModelRegistry
+from wavescribe.registry import ModelEntry, ModelRegistry
 
-REVISION = "0" * 40
 NOTICE = (
     "Warning: You are sending unauthenticated requests to the HF Hub. Please set a HF_TOKEN "
     "to enable higher rate limits and faster downloads."
@@ -45,30 +42,6 @@ CONTINUES = (
     "Nothing is broken; what was downloaded is kept. Run the same command again and it "
     "continues where it stopped."
 )
-
-
-def model(mid: str, capability: str, source: str, size_gb: float | None) -> ModelEntry:
-    revision = REVISION if source.startswith("hf:") else None
-    return ModelEntry(
-        mid,
-        capability,
-        "fake",
-        source,
-        "u",
-        "MIT",
-        "https://licence.example",
-        "default",
-        False,
-        ("*",),
-        "",
-        revision=revision,
-        size_gb=size_gb,
-    )
-
-
-SMALL = model("small", "vad", "url:https://models.example/small.bin", 0.002)
-BIG = model("big", "asr", "hf:example-org/big", 1.5)
-LLM = model("llm", "translate", "hf:example-org/llm", 5.5)
 
 
 class ConnectError(Exception):
@@ -84,198 +57,11 @@ def because(outer: BaseException, inner: BaseException) -> BaseException:
     return outer
 
 
-def sha(body: bytes) -> str:
-    return hashlib.sha256(body).hexdigest()
-
-
-class Answer(io.BytesIO):
-    """An answer from the web: its status, and a body that breaks off after ``cut_after``."""
-
-    def __init__(self, body: bytes, status: int = 200, cut_after: int | None = None) -> None:
-        super().__init__(body)
-        self.status, self.cut_after = status, cut_after
-
-    def read(self, n: int | None = -1) -> bytes:
-        if self.cut_after is None:
-            return super().read(n)
-        if self.tell() >= self.cut_after:
-            raise http.client.IncompleteRead(b"", 0)
-        return super().read(min(n if n and n > 0 else self.cut_after, self.cut_after - self.tell()))
-
-
-class FakeWeb:
-    """Stands in for urllib.request.urlopen. With ``body`` set it serves that file and honours a
-    Range header (unless ``ranges`` is off), as a web server does."""
-
-    def __init__(self) -> None:
-        self.error: BaseException | None = None
-        self.answer: io.BytesIO | None = None
-        self.body: bytes | None = None
-        self.ranges = True
-        self.cut_after: int | None = None  # the answer breaks off after this many bytes
-        self.opened: list[str] = []
-        self.asked: list[str] = []  # each request's Range header ("" for none)
-        self.contexts: list[object] = []
-
-    def __call__(self, url, timeout: float | None = None, context: object = None):
-        request = url if isinstance(url, urllib.request.Request) else None
-        full = request.get_full_url() if request else url
-        self.opened.append(full)
-        self.contexts.append(context)
-        if self.error is not None:
-            raise self.error
-        if self.body is None:
-            return self.answer or io.BytesIO(b"small model")
-        asked = request.get_header("Range", "") if request else ""
-        self.asked.append(asked)
-        start = int(asked.removeprefix("bytes=").rstrip("-")) if asked and self.ranges else 0
-        if start and start >= len(self.body):
-            raise urllib.error.HTTPError(full, 416, "Range Not Satisfiable", None, None)  # type: ignore[arg-type]
-        return Answer(self.body[start:], 206 if start else 200, self.cut_after)
-
-
-class FakeHub:
-    """Stands in for the hub library: ``snapshot_download``, and what Wavescribe downloads a
-    large file with itself (``list_repo_tree``, ``get_hf_file_metadata``, ``http_get``). Files
-    land in the cache the way the library lays them out: each first as a part-file among the
-    blobs, then the whole blob, named by its sha256, and a link to it in the snapshot folder. A
-    blob that is there already isn't transferred again.
-    """
-
-    FILES = {"config.json": b"c" * 2_000_000, "weights.bin": b"w" * 4096}  # noqa: RUF012
-
-    def __init__(self, cache: Path) -> None:
-        self.cache = cache
-        self.transferred: list[str] = []  # what snapshot_download transferred
-        self.ranges: list[tuple[str, int]] = []  # what http_get was asked for: file, first byte
-        self.fail: dict[str, BaseException] = {}  # "repo/file" -> what its download raises
-        self.stall = ""  # "repo/file" whose download hangs, its part-file on disk
-        self.stalled = threading.Event()
-        self.release = threading.Event()
-        self.says: list[str] = []  # warnings logged as the library logs them
-
-    def folder(self, repo: str) -> Path:
-        return self.cache / ("models--" + repo.replace("/", "--"))
-
-    def __call__(
-        self,
-        repo: str,
-        *,
-        revision: str | None = None,
-        allow_patterns=None,
-        local_files_only: bool = False,
-    ) -> str:
-        snapshot = self.folder(repo) / "snapshots" / str(revision)
-        if local_files_only:
-            if all((snapshot / name).exists() for name in self.FILES):
-                return str(snapshot)
-            raise LocalEntryNotFoundError("not in the cache")
-        for text in self.says:
-            logging.getLogger("huggingface_hub.utils._http").warning(text)
-        blobs = self.folder(repo) / "blobs"
-        blobs.mkdir(parents=True, exist_ok=True)
-        snapshot.mkdir(parents=True, exist_ok=True)
-        for name, body in self.FILES.items():
-            if (snapshot / name).exists():
-                continue
-            blob = blobs / sha(body)
-            if not blob.exists():
-                part = blobs / f"{sha(body)}.1a2b3c4d.incomplete"
-                part.write_bytes(body[: len(body) // 2])
-                key = f"{repo}/{name}"
-                if key == self.stall:
-                    self.stalled.set()
-                    self.release.wait()
-                    raise RuntimeError("the test is over")
-                if key in self.fail:
-                    part.unlink()  # the library removes the part of a download that failed
-                    raise self.fail[key]
-                part.write_bytes(body)
-                part.rename(blob)
-                self.transferred.append(key)
-            (snapshot / name).symlink_to(blob)
-        return str(snapshot)
-
-    def tree(self, repo: str, *, revision=None, recursive=False) -> Iterator[object]:
-        """``HfApi.list_repo_tree`` (a bound method on the class is called without the api)."""
-        for name, body in self.FILES.items():
-            lfs = types.SimpleNamespace(sha256=sha(body))
-            yield types.SimpleNamespace(path=name, size=len(body), lfs=lfs)
-
-    def metadata(self, url: str) -> object:
-        repo, name = url.removeprefix("https://huggingface.co/").split("/resolve/")
-        name = name.split("/", 1)[1]
-        return types.SimpleNamespace(
-            etag=sha(self.FILES[name]),
-            size=len(self.FILES[name]),
-            location=f"https://cdn.example/{repo}/{name}",
-        )
-
-    def http_get(
-        self,
-        url: str,
-        out,
-        *,
-        resume_size: int = 0,
-        headers=None,
-        expected_size=None,
-        displayed_filename=None,
-    ) -> None:
-        key = url.removeprefix("https://cdn.example/")
-        name = key.rsplit("/", 1)[1]
-        assert "authorization" not in headers  # the token stays off another host
-        self.ranges.append((name, resume_size))
-        rest = self.FILES[name][resume_size:]
-        if key == self.stall or key in self.fail:
-            out.write(rest[: len(rest) // 2])
-            out.flush()
-            if key in self.fail:
-                raise self.fail[key]
-            self.stalled.set()
-            self.release.wait()
-            raise RuntimeError("the test is over")
-        out.write(rest)
-
-
-class Setup:
-    def __init__(self, tmp_path: Path) -> None:
-        self.tmp = tmp_path
-        self.web = FakeWeb()
-        self.hub = FakeHub(tmp_path / "hub")
-        self.free = 500e9
-        self.registry = ModelRegistry(
-            [SMALL, BIG, LLM],
-            {"vad": ["small"], "asr": ["big"], "translate": ["llm"]},
-            models_dir=tmp_path / "models",
-            licenses=Licenses(tmp_path / "accepted.json"),
-        )
-
-
-@pytest.fixture
-def setup(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Iterator[Setup]:
-    s = Setup(tmp_path)
-    monkeypatch.chdir(tmp_path)  # the credits file goes to ./data
-    monkeypatch.setenv("HF_HUB_CACHE", str(tmp_path / "hub"))
-    for name in ("HF_ENDPOINT", "SSL_CERT_FILE", "SSL_CERT_DIR"):
-        monkeypatch.delenv(name, raising=False)
-    monkeypatch.setattr(urllib.request, "urlopen", s.web)
-    monkeypatch.setattr(huggingface_hub, "snapshot_download", s.hub)
-    monkeypatch.setattr(huggingface_hub.HfApi, "list_repo_tree", s.hub.tree)
-    monkeypatch.setattr(huggingface_hub, "get_hf_file_metadata", s.hub.metadata)
-    monkeypatch.setattr(huggingface_hub.file_download, "http_get", s.hub.http_get)
-    monkeypatch.setattr(
-        huggingface_hub.utils,
-        "build_hf_headers",
-        lambda: {"authorization": "Bearer hf_x", "user-agent": "x"},
-    )
-    monkeypatch.setattr(ModelRegistry, "load", classmethod(lambda cls, *a, **k: s.registry))
-    monkeypatch.setattr(modelfetch, "free_bytes", lambda _path: int(s.free))
-    yield s
-    s.hub.release.set()
-    for thread in threading.enumerate():  # a stopped download's thread, and the lock it holds
-        if thread.name == "model-download":
-            thread.join(5)
-    huggingface_hub.utils.enable_progress_bars()  # a fetch whose output isn't a terminal
+@pytest.fixture(autouse=True)
+def on_a_mac(monkeypatch: pytest.MonkeyPatch) -> None:
+    """The sentences here are checked as said on a Mac, on whatever system the tests run on; a
+    test of another machine's word sets it itself."""
+    monkeypatch.setattr(platform, "MACHINE", "Mac")
 
 
 @pytest.fixture
@@ -353,6 +139,28 @@ def test_fetch_refuses_before_downloading_when_the_disk_has_no_room(
         f"Not enough room on the disk: 7.0 GB to download and 3.0 GB free at {setup.tmp}. "
         "Nothing was downloaded. Make 4.0 GB of room, then run the same command again."
     )
+    assert setup.web.opened == [] and setup.hub.transferred == []
+
+
+LOAD_SHIPPED = ModelRegistry.load  # the shipped catalogue, before the fixture puts its own in
+
+
+def test_the_shipped_default_is_about_8_gb_and_the_disk_is_checked_for_it_first(
+    setup: Setup, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """The guides' "about 8 GB" (the README's "about 9 GB of free disk" is that and the app):
+    the first model of each shipped chain, said first, and nothing downloaded where the disk
+    hasn't room for it."""
+    setup.registry = LOAD_SHIPPED(
+        setup.tmp / "models", local=None, catalog=None, ledger=setup.tmp / "licenses.json"
+    )
+    setup.free = 1e9
+    assert main(["models", "fetch"]) == 1
+    out = capsys.readouterr().out
+    said = re.fullmatch(
+        r"Downloading \d+ models, ([\d.]+) GB in all; 1\.0 GB free on the disk\.\n", out
+    )
+    assert said and 7.5 <= float(said[1]) <= 8.5, out
     assert setup.web.opened == [] and setup.hub.transferred == []
 
 
@@ -612,6 +420,20 @@ def test_a_large_hub_file_that_was_stopped_continues_where_it_stopped(
     assert not part.exists() and setup.registry.local_path(BIG) is not None
     assert (setup.registry.local_path(BIG) / "weights.bin").read_bytes() == weights
     assert setup.hub.transferred == ["example-org/big/config.json"]  # the library, the rest only
+
+
+def test_a_large_hub_file_cut_short_in_the_cache_is_fetched_again_from_its_start(
+    setup: Setup, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(FakeHub, "FILES", LARGE)
+    monkeypatch.setattr(registry, "BIG_FILE", 1_000_000)  # the weights download as a large file
+    weights = LARGE["weights.bin"]
+    blobs = setup.hub.folder("example-org/big") / "blobs"
+    blobs.mkdir(parents=True)
+    (blobs / sha(weights)).write_bytes(weights[:-1])  # another size than the repository says
+    assert main(["models", "fetch", "big"]) == 0
+    assert setup.hub.ranges == [("weights.bin", 0)]  # from its start, not taken as done
+    assert (setup.registry.local_path(BIG) / "weights.bin").read_bytes() == weights
 
 
 def test_a_large_hub_file_that_broke_off_says_the_rerun_continues(

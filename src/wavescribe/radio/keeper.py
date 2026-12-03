@@ -302,7 +302,7 @@ class Keeper:
 
     def held_by(self, device_id: str) -> str | None:
         """What has a receiver to itself, so that nothing here starts or stops on it: a scan,
-        or the hand tuner (``/api/manage/live``) where it took the dongle out of the window the
+        or the hand tuner (``/api/v1/radio/hand``) where it took the dongle out of the window the
         stations use, or Hear it or a look there where they borrowed it (``Ear.lent_to``: such
         a receiver still writes what its window holds there, ``lent``); or one of them about
         to (``claim``); or the person, who set it aside for another program (SET_ASIDE)."""

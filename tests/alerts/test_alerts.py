@@ -8,149 +8,55 @@ from pathlib import Path
 
 import pytest
 
-from tests.alerts.test_rules import RULES, pack
-from tests.pipeline.test_store import result
+from tests.support.alerts import (
+    CONFIG,
+    DE,
+    EN,
+    FakeActions,
+    latest,
+    make,
+    newest,
+    pack,
+    quiet,
+    settle,
+)
 from tests.support.fakes.clock import FakeClock
+from tests.support.pipeline import result
 from tests.support.wait import wait_for
 from wavescribe.alerts import Alerter, parse_alerts
-from wavescribe.alerts.actions import ActionError
 from wavescribe.alerts.cap import NS, to_cap
 from wavescribe.config import ConfigError
 from wavescribe.store import Store
 
-CONFIG = {
-    **RULES,
-    "delivery": {"notify_language": "en", "translation_wait_s": 2, "cooldown_minutes": 15},
-    "speak": {
-        "uk": {"voice": "Lesya", "intro": "Увага. Радіо повідомляє:", "fallback": "Увага. Радіо."},
-    },
-    "actions": {
-        "critical": ["notify", "speak:uk", "log"],
-        "high": ["notify", "log"],
-        "medium": ["notify", "log"],
-        "low": ["log"],
-    },
-}
-UK = "Завтра відключать воду в центрі міста через ремонт труб."
-EN = "Water will be cut tomorrow in the city centre because of pipe repairs."
 
-
-class FakeActions:
-    def __init__(self, fail: set[str] = frozenset(), shown_by: str | None = None) -> None:
-        self.calls: list[tuple] = []
-        self.sounds: list[str | None] = []
-        self.notices: list = []
-        self.fail = fail
-        self.shown_by = shown_by  # what notify says showed it, as alerts/notify.py does
-
-    def notify(self, title: str, body: str, *, sound: str | None = None, notice=None):
-        if "notify" in self.fail:
-            raise ActionError("notifications are off")
-        digest = notice is not None and notice.kind == "digest"
-        self.calls.append(("show" if digest else "notify", title, body))  # show: a digest
-        self.sounds.append(sound)
-        self.notices.append(notice)
-        return self.shown_by
-
-    def speak(self, voice: str, text: str) -> None:
-        if "speak" in self.fail:
-            raise ActionError("no audio device")
-        self.calls.append(("speak", voice, text))
-
-    def speak_until(self, voice: str, text: str, stopped) -> bool:
-        if stopped():
-            return False
-        self.speak(voice, text)
-        return True
-
-    def voices(self) -> set[str]:
-        return {"Lesya"}
-
-
-def make(tmp_path, translations=None, *, fail=frozenset(), store=None, wait=2.0, **delivery):
-    raw = {**CONFIG, "delivery": {**CONFIG["delivery"], "translation_wait_s": wait, **delivery}}
-    config = parse_alerts(raw, None, pack(tmp_path))
-    actions, clock, seen = FakeActions(fail), FakeClock(), []
-    alerter = Alerter(
-        config,
-        store=store,
-        actions=actions,
-        clock=clock,
-        on_alert=seen.append,
-        station_names={"a": "Rádio A"},
-    )
-    requests = []
-
-    def translate(text, source, targets, callback):
-        requests.append((text, source, list(targets)))
-        if translations is not None:
-            threading.Thread(
-                target=callback,
-                args=({t: translations[t] for t in targets if t in translations}, "fake-mt"),
-            ).start()
-
-    alerter.attach(translate)
-    return alerter, actions, clock, requests, seen
-
-
-def newest(seen: list[dict]) -> dict[tuple[str, float], dict]:
-    """Each alert's newest event, as observers got them; an alert is its rule and when it began
-    (it has no id without a store)."""
-    return {(e["rule"], e["first_at"]): e for e in seen}
-
-
-def watched(alerter: Alerter) -> list[dict]:
-    """What ``alerter``'s observers are told from now on."""
-    seen: list[dict] = []
-    alerter.on_alert = seen.append
-    return seen
-
-
-def latest(seen: list[dict], rule: str = "water") -> dict:
-    """The newest event of ``rule``'s alert."""
-    return [e for e in seen if e["rule"] == rule][-1]
-
-
-def settle(seen: list[dict], n: int = 1, timeout: float = 5) -> list[dict]:
-    """Wait until n alerts have left 'pending'; each one's newest event."""
-
-    def done() -> list[dict]:
-        left = [e for e in newest(seen).values() if e["status"] != "pending"]
-        return left if len(left) >= n else []
-
-    wait_for(done, timeout, "alerts never delivered")
-    time.sleep(0.05)
-    return done()
-
-
-def test_critical_alert_is_notified_in_english_and_spoken_in_ukrainian(tmp_path: Path) -> None:
-    alerter, actions, _, requests, seen = make(tmp_path, {"en": EN, "uk": UK})
+def test_critical_alert_is_notified_in_english_and_spoken_in_german(tmp_path: Path) -> None:
+    alerter, actions, _, requests, seen = make(tmp_path, {"en": EN, "de": DE})
     r = result("a", "Corte de água em Vila Nova amanhã.", 1000.0)
     alerter.on_transcript(r)
     [alert] = settle(seen)
     assert [h.rule_id for h in r.hits] == ["water"]  # the page highlights these
-    assert requests == [("Corte de água em Vila Nova amanhã.", "pt-PT", ["en", "uk"])]
+    assert requests == [("Corte de água em Vila Nova amanhã.", "pt-PT", ["en", "de"])]
     assert actions.calls == [
         ("notify", "CRITICAL · water · Rádio A", EN),
-        ("speak", "Lesya", f"Увага. Радіо повідомляє: {UK}"),
+        ("speak", "Anna", f"Achtung. Das Radio meldet: {DE}"),
     ]
     assert alert["status"] == "delivered" and alert["delivered_severity"] == "critical"
-    assert alert["actions"] == {"notify": "ok", "speak:uk": "ok", "log": "ok"}
-    assert seen[-1]["status"] == "delivered" and seen[-1]["summaries"]["uk"] == UK
+    assert alert["actions"] == {"notify": "ok", "speak:de": "ok", "log": "ok"}
+    assert seen[-1]["status"] == "delivered" and seen[-1]["summaries"]["de"] == DE
 
 
 def test_words_heard_in_the_voices_language_are_spoken_after_its_intro(tmp_path: Path) -> None:
     config = {
         **CONFIG,
         "speak": {
-            "pt": {"voice": "Lesya", "intro": "Atenção. A rádio diz:", "fallback": "Atenção."}
+            "pt": {"voice": "Joana", "intro": "Atenção. A rádio diz:", "fallback": "Atenção."}
         },
         "actions": {**CONFIG["actions"], "critical": ["speak:pt"]},
     }
     seen: list[dict] = []
     alerter = Alerter(
         parse_alerts(config, None, pack(tmp_path)),
-        actions=(actions := FakeActions()),
+        actions=(actions := FakeActions(voices=frozenset({"Joana"}))),
         on_alert=seen.append,
     )
     alerter.attach(lambda text, source, targets, callback: callback({}, "fake-mt"))
@@ -158,16 +64,16 @@ def test_words_heard_in_the_voices_language_are_spoken_after_its_intro(tmp_path:
     settle(seen)
     # Untranslated, as they are already in its language, but never as if the radio spoke.
     assert actions.calls == [
-        ("speak", "Lesya", "Atenção. A rádio diz: Corte de água em Vila Nova amanhã.")
+        ("speak", "Joana", "Atenção. A rádio diz: Corte de água em Vila Nova amanhã.")
     ]
 
 
 def test_translation_in_the_wrong_language_is_never_spoken(tmp_path: Path) -> None:
-    # A translator answering in English when asked for Ukrainian (it happened in testing).
-    alerter, actions, _, _, seen = make(tmp_path, {"en": EN, "uk": EN})
+    # A translator answering in English when asked for another language (it happened in testing).
+    alerter, actions, _, _, seen = make(tmp_path, {"en": EN, "de": EN})
     alerter.on_transcript(result("a", "Corte de água em Vila Nova amanhã.", 1000.0))
     [alert] = settle(seen)
-    assert ("speak", "Lesya", "Увага. Радіо.") in actions.calls  # the fixed fallback phrase
+    assert ("speak", "Anna", "Achtung. Radio.") in actions.calls  # the fixed fallback phrase
     assert alert["summaries"] == {"en": EN}
 
 
@@ -182,7 +88,7 @@ def test_delivery_does_not_wait_forever_for_a_translation(tmp_path: Path) -> Non
         "CRITICAL · water · Rádio A",
         "Corte de água em Vila Nova amanhã.",
     )
-    assert actions.calls[1] == ("speak", "Lesya", "Увага. Радіо.")
+    assert actions.calls[1] == ("speak", "Anna", "Achtung. Radio.")
 
 
 def test_repeats_inside_the_cooldown_are_folded_in_not_announced(tmp_path: Path) -> None:
@@ -258,7 +164,7 @@ def test_an_announced_alerts_line_said_again_after_the_cooldown_is_announced_aga
 
 
 def test_an_alert_that_gets_more_serious_is_announced_again(tmp_path: Path) -> None:
-    alerter, actions, clock, _, seen = make(tmp_path, {"en": EN, "uk": UK})
+    alerter, actions, clock, _, seen = make(tmp_path, {"en": EN, "de": DE})
     alerter.on_transcript(result("a", "Corte de água em Lisboa.", 1000.0))
     settle(seen)
     clock.now += 60
@@ -351,7 +257,7 @@ def followed(text: str, said_at: float, clock_ahead_s: float = 0.0):
 def test_a_line_said_days_before_it_came_is_kept_low_and_never_announced(tmp_path: Path) -> None:
     """A followed machine that catches up after days away hands on what was said then: on
     record, but not news now. The same said now is announced as usual."""
-    alerter, actions, clock, _, seen = make(tmp_path, {"en": EN, "uk": UK})
+    alerter, actions, clock, _, seen = make(tmp_path, {"en": EN, "de": DE})
     said = "Corte de água em Vila Nova amanhã."
     old = followed(said, time.time() - 5 * 86400)
     alerter.on_transcript(old)
@@ -373,7 +279,7 @@ def test_a_followed_machine_whose_clock_runs_behind_is_judged_by_its_own_clock(
     """A machine with no internet and no clock battery can run hours behind: a line it says now
     reads as hours old here. Its answers say its time (the follower's ``clock_ahead_s``), so a
     line said now is announced, and one said days ago is still held at low."""
-    alerter, actions, _, _, seen = make(tmp_path, {"en": EN, "uk": UK})
+    alerter, actions, _, _, seen = make(tmp_path, {"en": EN, "de": DE})
     behind = 2 * 3600
     line = followed("Corte de água em Vila Nova amanhã.", time.time() - behind - ago_s, -behind)
     alerter.on_transcript(line)
@@ -394,7 +300,7 @@ def wanting(r, *languages: str):
 def test_alerts_are_translated_into_their_stations_alert_languages(tmp_path: Path) -> None:
     store = Store(tmp_path / "w.db")
     alerter, actions, _, requests, seen = make(
-        tmp_path, {"en": EN, "es": ES, "uk": UK}, store=store
+        tmp_path, {"en": EN, "es": ES, "de": DE}, store=store
     )
     quote = "Corte de água em Lisboa."
     r = wanting(result("a", quote, 1000.0), "es", "en", "pt")
@@ -410,7 +316,7 @@ def test_alerts_are_translated_into_their_stations_alert_languages(tmp_path: Pat
 
 
 def test_low_alerts_wait_for_their_alert_languages_until_they_rise(tmp_path: Path) -> None:
-    alerter, actions, clock, requests, seen = make(tmp_path, {"en": EN, "es": ES, "uk": UK})
+    alerter, actions, clock, requests, seen = make(tmp_path, {"en": EN, "es": ES, "de": DE})
     quote = "Sabotagem e corte de água em Lisboa."
     alerter.on_transcript(
         wanting(dataclasses.replace(result("a", quote, 1000.0), flags=("lang:en",)), "es")
@@ -429,14 +335,14 @@ def test_a_repeated_call_with_a_message_is_announced(tmp_path: Path) -> None:
     text = "Atenção, atenção, atenção, atenção. Corte de água em Vila Nova."
     check = check_transcript(text, 6, "pt-PT")
     assert check.drop is None
-    alerter, actions, _, _, seen = make(tmp_path, {"en": EN, "uk": UK})
+    alerter, actions, _, _, seen = make(tmp_path, {"en": EN, "de": DE})
     alerter.on_transcript(dataclasses.replace(result("a", text, 1000.0), flags=check.flags))
     [alert] = settle(seen)
     assert alert["severity"] == "critical" and [c[0] for c in actions.calls] == ["notify", "speak"]
 
 
 def test_a_dropped_loop_of_a_rule_term_is_kept_low_and_never_announced(tmp_path: Path) -> None:
-    alerter, actions, clock, _, seen = make(tmp_path, {"en": EN, "uk": UK})
+    alerter, actions, clock, _, seen = make(tmp_path, {"en": EN, "de": DE})
     loop = result("a", "Sabotagem, sabotagem, sabotagem, sabotagem, sabotagem.", 1000.0)
     alerter.on_filtered(loop, "repetition")
     [alert] = settle(seen)
@@ -457,7 +363,7 @@ def test_a_dropped_loop_of_a_rule_term_is_kept_low_and_never_announced(tmp_path:
 
 def test_store_keeps_alerts_mentions_and_summaries(tmp_path: Path) -> None:
     store = Store(tmp_path / "w.db")
-    alerter, _, _, _, seen = make(tmp_path, {"en": EN, "uk": UK}, store=store)
+    alerter, _, _, _, seen = make(tmp_path, {"en": EN, "de": DE}, store=store)
     r = result("a", "Corte de água em Vila Nova amanhã.", 1000.0)
     store.add_transcript(r)
     alerter.on_transcript(r)
@@ -469,8 +375,8 @@ def test_store_keeps_alerts_mentions_and_summaries(tmp_path: Path) -> None:
         "delivered",
         r.segment_id,
     )
-    assert a["summaries"] == {"en": EN, "uk": UK} and a["summaries_model"] == "fake-mt"
-    assert a["actions"]["speak:uk"] == "ok"
+    assert a["summaries"] == {"en": EN, "de": DE} and a["summaries_model"] == "fake-mt"
+    assert a["actions"]["speak:de"] == "ok"
     [u] = store.recent("a")
     [hit] = u["hits"]
     assert hit["rule"] == "water" and hit["alert"] == a["id"]
@@ -552,7 +458,7 @@ def test_cap_document(tmp_path: Path) -> None:
 
 
 def test_one_sentence_tripping_several_rules_is_announced_once(tmp_path: Path) -> None:
-    alerter, actions, _, _, seen = make(tmp_path, {"en": EN, "uk": UK})
+    alerter, actions, _, _, seen = make(tmp_path, {"en": EN, "de": DE})
     alerter.on_transcript(result("a", "Sabotagem: corte de água em Vila Nova.", 1000.0))
     settle(seen, 2)
     water, conflict = latest(seen, "water"), latest(seen, "conflict")
@@ -566,7 +472,7 @@ def test_one_sentence_tripping_several_rules_is_announced_once(tmp_path: Path) -
 def test_escalation_during_a_delivery_is_still_announced_once(tmp_path: Path) -> None:
     # A low alert is still being delivered when a sentence makes it serious and trips a
     # critical rule too: one announcement for that sentence, not two.
-    alerter, actions, clock, _, seen = make(tmp_path, {"en": EN, "uk": UK})
+    alerter, actions, clock, _, seen = make(tmp_path, {"en": EN, "de": DE})
     gate = threading.Event()
     deliver = alerter._deliver
     alerter._deliver = lambda *a: (gate.wait(5), deliver(*a))
@@ -628,7 +534,7 @@ def test_a_wrongly_shaped_alerts_file_says_what_is_wrong(tmp_path: Path, change,
         parse_alerts({**CONFIG, **change}, Path("alerts.toml"), pack(tmp_path))
 
 
-VOICE = {"voice": "Lesya", "fallback": "Увага. Радіо."}
+VOICE = {"voice": "Anna", "fallback": "Achtung. Radio."}
 
 
 @pytest.mark.parametrize(
@@ -642,8 +548,8 @@ VOICE = {"voice": "Lesya", "fallback": "Увага. Радіо."}
             r"'sound', 'translation_wait_s'\]$",
         ),
         (
-            {"speak": {"uk": {**VOICE, "intros": "Увага."}}},
-            r"^alerts\.toml \[speak\.uk\]: unknown keys \['intros'\]; it takes \['earlier', "
+            {"speak": {"de": {**VOICE, "intros": "Achtung."}}},
+            r"^alerts\.toml \[speak\.de\]: unknown keys \['intros'\]; it takes \['earlier', "
             r"'fallback', 'intro', 'summary', 'voice'\]$",
         ),
         ({"actions": {"hihg": ["notify"]}}, r"^alerts\.toml \[actions\]: unknown severity 'hihg'$"),
@@ -697,8 +603,8 @@ def test_every_key_the_alerts_file_takes_loads(tmp_path: Path) -> None:
         '[delivery]\nnotify_language = "en"\nnotify_sound = ""\nsound = "wood"\n'
         "translation_wait_s = 5\n"
         "cooldown_minutes = 10\nremind_minutes = 0\n"
-        '[speak.uk]\nvoice = "Lesya"\nfallback = "Увага."\nintro = "Увага:"\n'
-        'summary = "Огляд {stations}."\nearlier = "Раніше: {alerts}."\n'
+        '[speak.de]\nvoice = "Anna"\nfallback = "Achtung."\nintro = "Achtung:"\n'
+        'summary = "Überblick {stations}."\nearlier = "Vorher: {alerts}."\n'
         '[[rule]]\nid = "water"\nkind = "keyword"\ntopics = ["water"]\nnear = ["local"]\n'
         'severity = "high"\nmin_mentions = 2\nstations = ["a"]\nverify = true\n'
         'unverified = "hold"\n'
@@ -708,15 +614,15 @@ def test_every_key_the_alerts_file_takes_loads(tmp_path: Path) -> None:
         '[[rule]]\nid = "quiet"\nkind = "silence"\nafter_minutes = 5\nlevel_db = -50\n'
         'severity = "medium"\nstations = ["a"]\n'
         '[[rule]]\nid = "jam"\nkind = "traffic"\nseverity = "low"\nstations = ["a"]\n'
-        '[actions]\ncritical = ["notify", "speak:uk", "log"]\nhigh = ["notify"]\n'
+        '[actions]\ncritical = ["notify", "speak:de", "log"]\nhigh = ["notify"]\n'
         'medium = ["log"]\nlow = []\n'
-        '[digest]\nevery_minutes = 30\nstations = ["a"]\nlanguage = "uk"\nspeak = true\n'
+        '[digest]\nevery_minutes = 30\nstations = ["a"]\nlanguage = "de"\nspeak = true\n'
         'quiet_hours = ["22:00", "07:00"]\n',
         encoding="utf-8",
     )
     raw = read_alerts(path)
     # The file above has every key there is: one added to the program is added here.
-    assert set(raw["delivery"]) == DELIVERY_KEYS and set(raw["speak"]["uk"]) == VOICE_KEYS
+    assert set(raw["delivery"]) == DELIVERY_KEYS and set(raw["speak"]["de"]) == VOICE_KEYS
     assert {r["kind"]: set(r) for r in raw["rule"]} == RULE_KEYS and set(raw["digest"]) == KEYS
     words = pack(tmp_path)
     config = load_alerts(path, words)
@@ -724,7 +630,7 @@ def test_every_key_the_alerts_file_takes_loads(tmp_path: Path) -> None:
     # What the page keeps in config/ui.toml lays over it: its delivery settings and voices,
     # its rules, the file rules it switched off and its digest schedule, off or not.
     page = {
-        "delivery": {"notify_language": "uk", "translation_wait_s": 3, "cooldown_minutes": 20},
+        "delivery": {"notify_language": "es", "translation_wait_s": 3, "cooldown_minutes": 20},
         "actions": {"high": ["notify", "log"]},
         "speak": {"en": {"voice": "Daniel", "intro": "Attention:", "fallback": "Attention."}},
         "rule": [
@@ -740,7 +646,7 @@ def test_every_key_the_alerts_file_takes_loads(tmp_path: Path) -> None:
     }
     merged, rules, disabled = merge_page(raw, page)
     config = parse_alerts(merged, path, words, rules, disabled)
-    assert config.notify_language == "uk" and set(config.voices) == {"uk", "en"}
+    assert config.notify_language == "es" and set(config.voices) == {"de", "en"}
     assert [r.id for r in config.rules.rules] == ["water", "bridge"]
     assert config.rules.station_rules[0].id == "quiet" and len(config.rules.station_rules) == 1
     assert "digest" not in merged
@@ -814,7 +720,7 @@ def test_the_sound_comes_from_the_setting_and_the_severity(
     for i, (severity, text) in enumerate(said.items()):
         folder = tmp_path / str(i)
         folder.mkdir()
-        alerter, actions, _, _, seen = make(folder, {"en": EN, "uk": UK}, **delivery)
+        alerter, actions, _, _, seen = make(folder, {"en": EN, "de": DE}, **delivery)
         alerter.on_transcript(result("a", text, 1000.0))
         settle(seen)
         assert actions.sounds == [{"critical": critical, "high": high, "medium": medium}[severity]]
@@ -838,7 +744,7 @@ def test_the_page_sound_is_laid_over_the_file(tmp_path: Path) -> None:
 
 
 def test_who_showed_the_notification_is_kept_with_the_delivery(tmp_path: Path) -> None:
-    alerter, actions, _, _, seen = make(tmp_path, {"en": EN, "uk": UK})
+    alerter, actions, _, _, seen = make(tmp_path, {"en": EN, "de": DE})
     actions.shown_by = "app"
     alerter.on_transcript(result("a", "Corte de água em Lisboa amanhã.", 1000.0))
     [alert] = settle(seen)
@@ -958,7 +864,7 @@ def test_listen_marks_trigger_words_and_prints_each_announcement_once(tmp_path, 
     from wavescribe.cli import ResultPrinter
 
     printer = ResultPrinter(tty=False)
-    alerter, _, _, _, seen = make(tmp_path, {"en": EN, "uk": UK})
+    alerter, _, _, _, seen = make(tmp_path, {"en": EN, "de": DE})
     alerter.on_alert = lambda event: (seen.append(event), printer.on_alert(event))
     r = result("a", "Corte de água em Vila Nova amanhã.", 1000.0)
     alerter.on_transcript(r)
@@ -996,7 +902,7 @@ STORE_WRITES = ["add_alert", "add_mention", "add_alert_summaries", "update_deliv
 @pytest.mark.parametrize("failing", STORE_WRITES)
 def test_alerts_are_delivered_whatever_the_store_does(tmp_path: Path, failing: str) -> None:
     store = FailingStore(Store(tmp_path / "w.db"), failing)
-    alerter, actions, clock, _, seen = make(tmp_path, {"en": EN, "uk": UK}, store=store)
+    alerter, actions, clock, _, seen = make(tmp_path, {"en": EN, "de": DE}, store=store)
     pushed: list[str] = []  # webhooks and feed pushes go out after the store is written
     alerter.on_delivered = lambda _payload, severity, _text, _checked: pushed.append(severity)
     alerter.on_transcript(result("a", "Corte de água em Lisboa.", 1000.0))
@@ -1024,7 +930,7 @@ def test_an_alert_the_store_refused_is_stored_with_a_later_write(tmp_path: Path)
 
 
 def test_a_delivery_that_cannot_run_does_not_leave_the_alert_pending(tmp_path: Path) -> None:
-    alerter, actions, clock, _, seen = make(tmp_path, {"en": EN, "uk": UK})
+    alerter, actions, clock, _, seen = make(tmp_path, {"en": EN, "de": DE})
     deliver, failures = alerter._deliver, [RuntimeError("unexpected")]
 
     def flaky(*args):
@@ -1046,7 +952,7 @@ def test_a_delivery_that_cannot_run_does_not_leave_the_alert_pending(tmp_path: P
 def test_an_alert_joined_by_radio_kept_only_days_stays_out_of_the_log(
     tmp_path: Path, caplog
 ) -> None:
-    alerter, _, clock, _, seen = make(tmp_path, {"en": EN, "uk": UK})
+    alerter, _, clock, _, seen = make(tmp_path, {"en": EN, "de": DE})
     with caplog.at_level("INFO", logger="wavescribe.alerts"):
         alerter.on_transcript(result("a", "Corte de água em Lisboa.", 1000.0))
         settle(seen)  # broadcast radio opened it: its words are logged
@@ -1061,21 +967,6 @@ def test_an_alert_joined_by_radio_kept_only_days_stays_out_of_the_log(
 
 
 # -- one announcement per incident ------------------------------------------------------------
-
-
-def quiet(tmp_path: Path, *, fail=frozenset(), remind=None, severity="high"):
-    """An Alerter without a translator, so each delivery is queued at once (``drain`` waits for
-    it), with the webhooks' calls and the feed's events recorded."""
-    tmp_path.mkdir(exist_ok=True)
-    rule = {"id": "water", "topics": ["water"], "near": ["local"], "severity": severity}
-    delivery = {**CONFIG["delivery"]} | ({} if remind is None else {"remind_minutes": remind})
-    config = parse_alerts({**CONFIG, "rule": [rule], "delivery": delivery}, None, pack(tmp_path))
-    actions, clock, seen, pushed, tries = FakeActions(fail), FakeClock(), [], [], []
-    alerter = Alerter(config, actions=actions, clock=clock, on_alert=seen.append)
-    alerter.on_delivered = lambda payload, severity, _text, _c: pushed.append(payload["change"])
-    deliver = alerter._deliver
-    alerter._deliver = lambda *a: (tries.append(a[1]), deliver(*a))
-    return alerter, actions, clock, seen, pushed, tries
 
 
 def mention_every(

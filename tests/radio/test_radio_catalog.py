@@ -3,15 +3,9 @@ from pathlib import Path
 
 import numpy as np
 
+from tests.support.catalog import sig
 from wavescribe.radio.catalog import Catalog
-from wavescribe.radio.scan import Signal, Sweep
-
-
-def sig(mhz: float, privacy: str = "broadcast", **kw) -> Signal:
-    mode = {"broadcast": "wfm", "digital": None}.get(privacy, "nfm")
-    return Signal(
-        round(mhz * 1e6), -20.0, 15.0, 150e3, band="x", label="X", mode=mode, privacy=privacy, **kw
-    )
+from wavescribe.radio.scan import Sweep
 
 
 def test_scans_build_up_what_was_heard(tmp_path: Path) -> None:

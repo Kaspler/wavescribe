@@ -13,8 +13,9 @@ import re
 import socket
 import threading
 import time
+import urllib.parse
 from collections.abc import Iterator
-from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+from http.server import BaseHTTPRequestHandler
 from pathlib import Path
 from typing import Any, ClassVar
 
@@ -22,6 +23,7 @@ import numpy as np
 import pytest
 
 from tests.helpers import make_tone, requires_ffmpeg
+from tests.support.http_server import LocalHTTPServer
 from wavescribe.audio import SAMPLE_RATE
 from wavescribe.catalog import stations as cs
 from wavescribe.catalog.stations import (
@@ -274,32 +276,77 @@ STATIONS = [
 ]
 
 
-class FakeApi:
-    """Stands in for Radio Browser's API: pages of /json/stations and canned searches."""
+class StandInDirectory:
+    """Radio Browser's API on a loopback server (``url``): pages of /json/stations from
+    ``records``, or new stations without end while ``endless`` (``made`` so far), and every
+    record for any other question; a 503 for everything while ``down``. ``calls``: each path
+    asked, with its query."""
 
     def __init__(self, records: list[dict[str, Any]]) -> None:
         self.records = records
-        self.calls: list[tuple[str, dict[str, Any]]] = []
+        self.calls: list[tuple[str, dict[str, str]]] = []
+        self.down = self.endless = False
+        self.made = 0
+        directory = self
 
-    def get(self, path: str, params: dict[str, Any]) -> Any:
-        self.calls.append((path, dict(params)))
-        if path == "/json/stations":
-            return self.records[params["offset"] : params["offset"] + params["limit"]]
-        return self.records
+        class Handler(BaseHTTPRequestHandler):
+            def do_GET(self) -> None:
+                asked = urllib.parse.urlsplit(self.path)
+                status, answer = directory.answer(
+                    asked.path, dict(urllib.parse.parse_qsl(asked.query))
+                )
+                body = json.dumps(answer).encode()
+                self.send_response(status)
+                self.send_header("Content-Type", "application/json")
+                self.send_header("Content-Length", str(len(body)))
+                self.end_headers()
+                self.wfile.write(body)
+
+            def log_message(self, format: str, *args: Any) -> None:
+                pass
+
+        self.server = LocalHTTPServer(("127.0.0.1", 0), Handler)
+        threading.Thread(target=self.server.serve_forever, daemon=True).start()
+        self.url = f"http://127.0.0.1:{self.server.server_address[1]}"
+
+    def answer(self, path: str, query: dict[str, str]) -> tuple[int, Any]:
+        self.calls.append((path, query))
+        if self.down:
+            return 503, {"error": "down"}
+        if path != "/json/stations":
+            return 200, self.records
+        offset, limit = int(query["offset"]), int(query["limit"])
+        if self.endless:
+            self.made += limit
+            return 200, [
+                {"stationuuid": f"u{self.made - i}", "url": "http://s.example/a"}
+                for i in range(limit)
+            ]
+        return 200, self.records[offset : offset + limit]
+
+    def close(self) -> None:
+        self.server.shutdown()
+        self.server.server_close()
 
 
 @pytest.fixture
-def fake_api(monkeypatch: pytest.MonkeyPatch) -> FakeApi:
-    api = FakeApi(STATIONS)
-    monkeypatch.setattr(cs, "_Api", lambda timeout: api)
-    monkeypatch.setattr(cs, "_PAGE_SIZE", 3)
-    return api
+def directory() -> Iterator[StandInDirectory]:
+    d = StandInDirectory(STATIONS)
+    try:
+        yield d
+    finally:
+        d.close()
+
+
+def reading(*directories: StandInDirectory, **limits: int) -> cs.Directory:
+    """The station directory at ``directories``, three stations a page unless ``limits`` say."""
+    return cs.Directory(5, servers=[d.url for d in directories], **{"page": 3, **limits})
 
 
 @pytest.fixture
-def snapshot(tmp_path: Path, fake_api: FakeApi) -> Path:
+def snapshot(tmp_path: Path, directory: StandInDirectory) -> Path:
     path = tmp_path / "catalog" / "radio-browser.json.gz"
-    refresh_snapshot(path)
+    refresh_snapshot(path, directory=reading(directory))
     return path
 
 
@@ -308,13 +355,14 @@ def names(stations: list[cs.CatalogStation]) -> list[str]:
 
 
 def test_refresh_pages_through_the_api_and_writes_a_compact_snapshot(
-    tmp_path: Path, fake_api: FakeApi
+    tmp_path: Path, directory: StandInDirectory
 ) -> None:
     path = tmp_path / "catalog" / "radio-browser.json.gz"
-    assert refresh_snapshot(path) == 9  # 11 records: one duplicate uuid, one without a stream
-    offsets = [params["offset"] for _, params in fake_api.calls]
+    # 11 records: one duplicate uuid, one without a stream
+    assert refresh_snapshot(path, directory=reading(directory)) == 9
+    offsets = [int(query["offset"]) for _, query in directory.calls]
     assert offsets == [0, 3, 6, 9]  # pages of 3 until a short page
-    assert all(params["hidebroken"] == "false" for _, params in fake_api.calls)
+    assert all(query["hidebroken"] == "false" for _, query in directory.calls)
 
     data = json.loads(gzip.decompress(path.read_bytes()))
     assert tuple(data["fields"]) == cs.SNAPSHOT_FIELDS
@@ -404,14 +452,16 @@ def test_to_station_dict_is_a_valid_config_entry(snapshot: Path) -> None:
 
 
 def test_snapshot_is_cached_and_reloaded_when_the_file_changes(
-    snapshot: Path, fake_api: FakeApi
+    snapshot: Path, directory: StandInDirectory
 ) -> None:
     assert len(search(snapshot)) == 9
-    first = cs._load_snapshot(snapshot)
-    assert cs._load_snapshot(snapshot) is first  # loaded once
+    stat = snapshot.stat()
+    snapshot.write_bytes(b"\0" * stat.st_size)  # the same size and time: not read again
+    os.utime(snapshot, ns=(stat.st_atime_ns, stat.st_mtime_ns))
+    assert len(search(snapshot)) == 9  # loaded once
 
-    fake_api.records = STATIONS[:2]
-    refresh_snapshot(snapshot)
+    directory.records = STATIONS[:2]
+    refresh_snapshot(snapshot, directory=reading(directory))
     stat = snapshot.stat()
     os.utime(snapshot, ns=(stat.st_atime_ns, stat.st_mtime_ns + 1_000_000_000))
     assert names(search(snapshot)) == ["Aurora Jazz", "Rádio Aurora"]
@@ -430,10 +480,12 @@ def test_missing_or_foreign_snapshot_is_a_catalog_error(tmp_path: Path) -> None:
         search(foreign)
 
 
-def test_search_online_asks_the_api_and_ranks_like_offline(fake_api: FakeApi) -> None:
-    found = search_online("jazz", language="en-US", country="us", limit=5)
-    assert names(found) == ["Aurora Jazz"]  # the fake returns everything; filters still apply
-    lookups = [params for path, params in fake_api.calls if path == "/json/stations/search"]
+def test_search_online_asks_the_api_and_ranks_like_offline(directory: StandInDirectory) -> None:
+    found = search_online(
+        "jazz", language="en-US", country="us", limit=5, directory=reading(directory)
+    )
+    assert names(found) == ["Aurora Jazz"]  # the stand-in sends everything; filters still apply
+    lookups = [query for path, query in directory.calls if path == "/json/stations/search"]
     assert [p.get("name") or p.get("tag") for p in lookups] == ["jazz", "jazz"]
     assert all(p["language"] == "english" and p["countrycode"] == "US" for p in lookups)
 
@@ -447,44 +499,33 @@ def test_api_servers_come_from_dns_with_a_fallback(monkeypatch: pytest.MonkeyPat
 
     monkeypatch.setattr(socket, "getaddrinfo", getaddrinfo)
     monkeypatch.setattr(socket, "gethostbyaddr", lambda ip: (addresses[ip], [], [ip]))
-    servers = cs._api_servers()
-    assert servers[0] == "xx1.api.radio-browser.info"  # a foreign name is ignored
-    assert servers[1:] == list(cs._FALLBACK_SERVERS)
+    fixed = ["https://de1.api.radio-browser.info", "https://de2.api.radio-browser.info"]
+    servers = cs.Directory().servers
+    assert servers == ["https://xx1.api.radio-browser.info", *fixed]  # a foreign name is not
 
     def no_dns(*args: Any, **kwargs: Any) -> list[Any]:
         raise socket.gaierror("no network")
 
     monkeypatch.setattr(socket, "getaddrinfo", no_dns)
-    assert cs._api_servers() == list(cs._FALLBACK_SERVERS)
+    assert cs.Directory().servers == fixed
 
 
-def test_api_fails_over_to_the_next_server(monkeypatch: pytest.MonkeyPatch) -> None:
-    monkeypatch.setattr(cs, "_api_servers", lambda: ["down.example", "up.example"])
-    asked: list[str] = []
-
-    def get_json(url: str, timeout: float) -> Any:
-        asked.append(url)
-        if "down.example" in url:
-            raise TimeoutError("timed out")
-        return [{"ok": True}]
-
-    monkeypatch.setattr(cs, "_get_json", get_json)
-    api = cs._Api(timeout=1)
-    assert api.get("/json/stations", {"limit": 1}) == [{"ok": True}]
-    assert asked == [
-        "https://down.example/json/stations?limit=1",
-        "https://up.example/json/stations?limit=1",
-    ]
-    asked.clear()
-    api.get("/json/stations", {"limit": 1})
-    assert asked == ["https://up.example/json/stations?limit=1"]  # the dead server went last
-
-    def all_down(url: str, timeout: float) -> Any:
-        raise OSError("connection refused")
-
-    monkeypatch.setattr(cs, "_get_json", all_down)
-    with pytest.raises(CatalogError, match="unreachable"):
-        api.get("/json/stations", {})
+def test_api_fails_over_to_the_next_server() -> None:
+    down, up = StandInDirectory([]), StandInDirectory([{"ok": True}])
+    try:
+        down.down = True
+        api = reading(down, up)
+        assert api.get("/json/stations/search", {"limit": 1}) == [{"ok": True}]
+        asked = [("/json/stations/search", {"limit": "1"})]
+        assert (down.calls, up.calls) == (asked, asked)
+        api.get("/json/stations/search", {"limit": 1})
+        assert (len(down.calls), len(up.calls)) == (1, 2)  # the dead server went last
+        up.down = True
+        with pytest.raises(CatalogError, match="unreachable"):
+            api.get("/json/stations/search", {})
+    finally:
+        down.close()
+        up.close()
 
 
 # -- Playlist download (loopback server) ---------------------------------------------------------
@@ -521,8 +562,9 @@ class _PlaylistHandler(BaseHTTPRequestHandler):
     }
 
     def do_GET(self) -> None:
-        ctype, body, headers = self.routes.get(self.path, ("text/plain", b"", {}))
-        self.send_response(200 if self.path in self.routes else 404)
+        path = urllib.parse.urlsplit(self.path).path
+        ctype, body, headers = self.routes.get(path, ("text/plain", b"", {}))
+        self.send_response(200 if path in self.routes else 404)
         self.send_header("Content-Type", ctype)
         self.send_header("Content-Length", str(len(body)))
         for key, value in headers.items():
@@ -537,7 +579,7 @@ class _PlaylistHandler(BaseHTTPRequestHandler):
 
 @pytest.fixture
 def playlist_server() -> Iterator[str]:
-    server = ThreadingHTTPServer(("127.0.0.1", 0), _PlaylistHandler)
+    server = LocalHTTPServer(("127.0.0.1", 0), _PlaylistHandler)
     threading.Thread(target=server.serve_forever, daemon=True).start()
     try:
         yield f"http://127.0.0.1:{server.server_address[1]}"
@@ -563,40 +605,25 @@ def test_fetch_playlist(playlist_server: str) -> None:
         fetch_playlist(f"{playlist_server}/missing.pls")
 
 
-def test_directory_answers_are_read_up_to_a_limit(
-    playlist_server: str, monkeypatch: pytest.MonkeyPatch
-) -> None:
-    monkeypatch.setattr(cs, "_MAX_RESPONSE_BYTES", 64 * 1024)
-    assert cs._get_json(f"{playlist_server}/api/plain", 5) == [{"name": "Aurora"}]
-    assert cs._get_json(f"{playlist_server}/api/packed", 5) == [{"name": "Aurora"}]
-    for path in ("long", "bomb", "noise"):
-        with pytest.raises(ValueError):
-            cs._get_json(f"{playlist_server}/api/{path}", 5)
-    with pytest.raises(EOFError):
-        cs._get_json(f"{playlist_server}/api/cut", 5)
-    # To the caller each of these is a server that failed, like one that is down.
-    read = cs._get_json
-    monkeypatch.setattr(cs, "_api_servers", lambda: ["directory.example"])
-    monkeypatch.setattr(cs, "_get_json", lambda url, t: read(f"{playlist_server}/api/bomb", t))
-    with pytest.raises(CatalogError, match="unreachable"):
-        cs._Api(timeout=5).get("/json/stations", {})
+def test_directory_answers_are_read_up_to_a_limit(playlist_server: str) -> None:
+    api = cs.Directory(5, servers=[f"{playlist_server}/api"], max_bytes=64 * 1024)
+    assert api.get("/plain", {}) == [{"name": "Aurora"}]
+    assert api.get("/packed", {}) == [{"name": "Aurora"}]
+    # Too long as sent or once unpacked, not gzip, or cut short: each is a server that failed,
+    # like one that is down.
+    for path in ("/long", "/bomb", "/noise", "/cut"):
+        with pytest.raises(CatalogError, match="unreachable"):
+            api.get(path, {})
 
 
 def test_a_directory_that_never_runs_out_of_stations_is_cut_off(
-    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+    tmp_path: Path, directory: StandInDirectory
 ) -> None:
-    monkeypatch.setattr(cs, "_api_servers", lambda: ["api.example"])
-    monkeypatch.setattr(cs, "_PAGE_SIZE", 2)
-    monkeypatch.setattr(cs, "_MAX_STATIONS", 6)
-    made = iter(range(1000))
-
-    def endless(url: str, timeout: float) -> Any:
-        return [{"stationuuid": f"u{next(made)}", "url": "http://s.example/a"} for _ in range(2)]
-
-    monkeypatch.setattr(cs, "_get_json", endless)
+    directory.endless = True
+    api = reading(directory, page=2, max_stations=6)
     with pytest.raises(CatalogError, match="more stations"):
-        refresh_snapshot(tmp_path / "snapshot.json.gz")
-    assert next(made) < 20
+        refresh_snapshot(tmp_path / "snapshot.json.gz", directory=api)
+    assert directory.made < 20
 
 
 def test_language_text_is_split_in_linear_time() -> None:

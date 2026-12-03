@@ -15,11 +15,13 @@ from __future__ import annotations
 
 from typing import Any
 
+from wavescribe import refusal
+from wavescribe.radio.bandplan import PRIVACY
 from wavescribe.web import api
-from wavescribe.web.v1.table import Call, arr, b, i, manage, nullable, obj, route, s
+from wavescribe.web.v1.table import Call, Refused, arr, b, i, manage, nullable, obj, route, s
 
 JOB = {"type": "string", "enum": ["assistant"]}
-KIND = {"type": "string", "pattern": "^[a-z]+$", "maxLength": 20}
+KIND = {"type": "string", "enum": list(PRIVACY)}  # another: 404 not_found
 LOOSE = "as the page shows it; its fields can change with the page"
 KEY_VIEW = nullable(
     obj(
@@ -97,7 +99,6 @@ EXAMPLE_JOB = {
     name="get_jobs",
     scope="read",
     tag="models",
-    covers=("GET /jobs",),
     summary="Where the assistant's jobs run: the built-in model, a model program, or online",
     response=obj(
         ["jobs", "programs", "classes", "online_warning"],
@@ -134,7 +135,6 @@ def _jobs(call: Call) -> Any:
     name="set_job",
     scope="admin",
     tag="models",
-    covers=("POST /jobs/{job}",),
     path_params={"job": JOB},
     summary="Set where a job runs: built_in, a model program (address, model) or online",
     body=obj(
@@ -164,13 +164,20 @@ def _jobs(call: Call) -> Any:
     ),
     response=JOB_VIEW,
     example=EXAMPLE_JOB,
-    refusals=("bad_source", "unknown_job"),
+    refusals=("unknown_job",),
 )
 def _set_job(call: Call) -> Any:
     """It replaces what was set. A key isn't set here (``set_job_key``). Online, only
-    broadcast radio's words are sent, and the kinds of radio an admin let go online."""
+    broadcast radio's words are sent, and the kinds of radio an admin let go online. A source
+    that is never taken (an address that isn't https without ``plain_http``, say) is 400
+    ``bad_source``, as a body that doesn't fit."""
     call.acts.append("job_source")
-    return manage(api._set_job)(call)
+    try:
+        return manage(api._set_job)(call)
+    except refusal.Refusal as e:
+        if e.code != "bad_source":
+            raise
+        raise Refused(400, "bad_source", str(e)) from None
 
 
 @route(
@@ -179,7 +186,6 @@ def _set_job(call: Call) -> Any:
     name="test_job",
     scope="control",
     tag="models",
-    covers=("POST /jobs/{job}/test",),
     path_params={"job": JOB},
     summary="Send one small request, holding no radio text, to where a job runs",
     response=obj(
@@ -208,7 +214,6 @@ def _test_job(call: Call) -> Any:
     name="look_for_programs",
     scope="control",
     tag="models",
-    covers=("POST /programs/look",),
     summary="Look for model programs answering on this Mac now (127.0.0.1 and ::1 only)",
     response=obj(
         ["programs"],
@@ -227,7 +232,6 @@ def _look(call: Call) -> Any:
     name="set_job_key",
     scope="admin",
     tag="models",
-    covers=("POST /jobs/{job}/key",),
     path_params={"job": JOB},
     summary="Keep the key for where a job runs (write-only: no route reads it back)",
     body=obj(
@@ -258,7 +262,6 @@ def _set_key(call: Call) -> Any:
     name="forget_job_key",
     scope="admin",
     tag="models",
-    covers=("DELETE /jobs/{job}/key",),
     path_params={"job": JOB},
     summary="Forget the key kept for where a job runs",
     response=obj(["key"], key=KEY_VIEW),
@@ -276,7 +279,6 @@ def _forget_key(call: Call) -> Any:
     name="set_online_class",
     scope="admin",
     tag="models",
-    covers=("POST /online/{cls}",),
     path_params={"cls": KIND},
     summary="Whether a kind of radio other than broadcast may go to a model online",
     body=obj(["on"], additional=False, on=b()),
@@ -289,7 +291,7 @@ def _forget_key(call: Call) -> Any:
         warning=s(),
     ),
     example={"classes": {}, "warning": "…you take responsibility for it."},
-    refusals=("unconfirmed", "fixed", "unknown_class", "bad_value"),
+    refusals=("unconfirmed", "fixed", "bad_value"),
 )
 def _online(call: Call) -> Any:
     """Broadcast always may; every other kind is off until turned on. Turning one on waits for

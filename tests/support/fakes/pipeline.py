@@ -6,8 +6,8 @@ import threading
 import time
 from collections.abc import Iterator
 
-from tests.pipeline.test_pipeline import FakeTranscriber, ListSource
-from tests.pipeline.test_segmenter import silence
+from tests.support.audio import silence
+from tests.support.pipeline import FakeTranscriber, ListSource
 from wavescribe.audio import AudioChunk
 from wavescribe.config import Station
 

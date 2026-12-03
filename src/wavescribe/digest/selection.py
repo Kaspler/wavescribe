@@ -213,9 +213,12 @@ def unheard(
         stop = start if started is None else min(start, started)
         a, b = (since if edge is None else max(since, edge)), min(until, stop)
         if b - a > QUIET_S:
-            heard_then = [limits[s] for s, t in last.items() if edge - t <= limits[s]]
-            if edge is None or stop - edge > min(heard_then):
+            if edge is None:  # nothing heard yet, so no station had stopped
                 out.append((a, b))
+            else:
+                heard_then = [limits[s] for s, t in last.items() if edge - t <= limits[s]]
+                if stop - edge > min(heard_then):
+                    out.append((a, b))
         if sid:
             last[sid] = max(end, last.get(sid, end))
         edge = end if edge is None else max(edge, end)

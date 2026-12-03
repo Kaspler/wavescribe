@@ -21,7 +21,6 @@ from __future__ import annotations
 
 import contextlib
 import gc
-import heapq
 import itertools
 import logging
 import queue
@@ -31,7 +30,7 @@ from collections import Counter, deque
 from collections.abc import Callable, Collection, Iterable
 from dataclasses import dataclass, field, replace
 from pathlib import Path
-from typing import Any
+from typing import TYPE_CHECKING, Any
 
 import numpy as np
 
@@ -43,6 +42,7 @@ from wavescribe.asr.recheck import Rechecker
 from wavescribe.audio import AudioChunk
 from wavescribe.clock import Clock
 from wavescribe.config import SdrTuning, Station
+from wavescribe.events import utterance_view
 from wavescribe.gate import Gate, Verdict
 from wavescribe.gate.yamnet import YamnetGate
 from wavescribe.invocation import typed
@@ -67,6 +67,17 @@ from wavescribe.translate.checks import (
     without_flag,
 )
 from wavescribe.translate.pauses import Backlog, Pauses, paused_reason
+from wavescribe.workers.queue import (
+    JOB_KINDS,
+    LLM_JOB_PRIORITY,
+    SPENT_KEPT,
+    LlmJob,
+    TranslationJob,
+    WorkQueue,
+)
+
+if TYPE_CHECKING:
+    from wavescribe.radio.policies import Snapshot
 
 log = logging.getLogger(__name__)
 
@@ -167,6 +178,37 @@ class Result:
         return self.utterance.freq_hz or own
 
 
+def line_view(
+    result: Result, snap: Snapshot, *, final: bool, mt: bool = False, audio: bool = False
+) -> dict[str, Any]:
+    """``result`` as the page takes it (``events.utterance_view``), live as it is heard or
+    ``final``: its kind of radio as ``snap`` has it; ``mt``: translations are made, so a live
+    line says those it waits for; ``audio``: the store keeps sound, which it does for the
+    line's kind of radio only where that kind keeps it."""
+    u, st = result.utterance, result.station
+    stored = result.segment_id is not None
+    policy = snap.policy_of(st)
+    return utterance_view(
+        station=st.id,
+        segment_id=result.segment_id,
+        seq=u.seq,
+        privacy=snap.class_of(st),
+        t_start=u.t_start,
+        duration=u.duration,
+        language=result.transcript.language,
+        text=result.transcript.text,
+        translations=result.translations,
+        flags=result.flags,
+        hits=[h.payload() for h in result.hits],
+        # Archived only where its class keeps audio (Store.add_transcript), as a reload says.
+        audio=audio and stored and (policy is None or policy.audio),
+        freq_hz=result.freq_hz,
+        pending=() if final or not mt else st.translation_targets,
+        final=final,
+        latency_ms=result.timings.get("total_ms"),
+    )
+
+
 def fan_out(*callbacks: Callable[..., object] | None) -> Callable[..., None]:
     """One observer that calls several in order; one failing never stops the others."""
     active = [c for c in callbacks if c is not None]
@@ -179,152 +221,6 @@ def fan_out(*callbacks: Callable[..., object] | None) -> Callable[..., None]:
                 log.exception("observer %r failed", callback)
 
     return call
-
-
-@dataclass(frozen=True)
-class TranslationJob:
-    """An ad-hoc translation (an alert's text), served ahead of every station's backlog."""
-
-    text: str
-    source: str
-    targets: tuple[str, ...]
-    callback: Callable[[dict[str, str], str | None], None]  # (translations, model id)
-
-
-@dataclass(frozen=True)
-class LlmJob:
-    """Work for the translation model itself (answering a question about the transcripts). It
-    runs on the translation thread, after alert translations and ahead of station backlogs."""
-
-    run: Callable[[Translator], None]
-    name: str = "llm"
-    # Whose text it reads: an LLM rule check's, for the drop counts; a stored line translated
-    # afterwards ("later"), which that station's own translator translates, if it chose one.
-    station: str | None = None
-    queued_at: float = field(default_factory=time.time)
-    # A job that may make way for any other work when the queue is full (a digest): told here,
-    # instead of being counted as dropped work.
-    given_up: Callable[[], None] | None = None
-    # What it is about, for whoever is told what the model was busy with: the ids of the alert
-    # rules a check reads for, a digest's id.
-    about: tuple[str, ...] = ()
-    # A job that can be put off, but not for ever (an LLM rule's pass, a digest's call): it
-    # waits at its own priority until ``urgent_at``, and sorts at ``urgent`` from then on.
-    urgent_at: float | None = None
-    urgent: float | None = None
-    # Told, in plain words (modelload.py), when its translator couldn't be loaded, so it never
-    # ran: whoever waits for it says why at once instead of waiting for its time to run out.
-    no_model: Callable[[str], None] | None = None
-
-
-class _WorkQueue:
-    """A bounded priority queue of ``(priority, tiebreak, item)`` entries, lowest first.
-
-    When it is full, a more urgent entry takes the place of the least urgent one that
-    ``evictable`` allows (station work, and a job that may make way; never other jobs, model
-    loads or stop markers) instead of
-    being turned away, and ``on_evict`` is told, outside the lock. Otherwise it is refused
-    (``queue.Full``), as is an entry no more urgent than everything there: among equals the
-    newest goes. An LLM rule check or an alert's translation must not be refused because the
-    station backlog filled the queue.
-
-    An item with ``urgent_at`` and ``urgent`` (an ``LlmJob`` that can be put off) sorts at its
-    ``urgent`` priority once ``clock`` passes ``urgent_at``, among the entries of that priority
-    in the order they came: what is put off still gets its turn."""
-
-    def __init__(
-        self,
-        maxsize: int,
-        evictable: Callable[[object], bool],
-        on_evict: Callable[[tuple], None],
-        clock: Callable[[], float] = time.time,
-    ) -> None:
-        self.maxsize = maxsize
-        self._heap: list[tuple] = []
-        self._cond = threading.Condition()
-        self._evictable = evictable
-        self._on_evict = on_evict
-        self._clock = clock
-
-    def qsize(self) -> int:
-        with self._cond:
-            return len(self._heap)
-
-    def put_nowait(self, entry: tuple) -> None:
-        evicted = None
-        with self._cond:
-            if len(self._heap) >= self.maxsize:
-                self._age()  # what is due makes way as what it now is
-                least = max(
-                    (e for e in self._heap if self._evictable(e[2])),
-                    key=lambda e: e[:2],
-                    default=None,
-                )
-                if least is None or entry[:2] >= least[:2]:
-                    raise queue.Full
-                self._heap.remove(least)
-                heapq.heapify(self._heap)
-                evicted = least
-            heapq.heappush(self._heap, entry)
-            self._cond.notify_all()
-        if evicted is not None:
-            self._on_evict(evicted)
-
-    def put(self, entry: tuple, give_up: Callable[[], bool] = lambda: False) -> None:
-        """Wait for room (the drained stop marker: the worker is consuming), unless
-        ``give_up`` says to stop waiting (``queue.Full``)."""
-        with self._cond:
-            while len(self._heap) >= self.maxsize:
-                if give_up():
-                    raise queue.Full
-                self._cond.wait(0.2)
-            heapq.heappush(self._heap, entry)
-            self._cond.notify_all()
-
-    def get(self, timeout: float | None = None) -> tuple:
-        with self._cond:
-            end = None if timeout is None else time.monotonic() + timeout
-            while not self._heap:
-                left = None if end is None else end - time.monotonic()
-                if left is not None and left <= 0:
-                    raise queue.Empty
-                self._cond.wait(left)
-            self._age()
-            entry = heapq.heappop(self._heap)
-            self._cond.notify_all()  # room for a waiting put
-            return entry
-
-    def _age(self) -> None:
-        """Entries put off until now sort at their ``urgent`` priority from here on (the caller
-        holds the lock)."""
-        now: float | None = None
-        aged = False
-        for i, (priority, tiebreak, item) in enumerate(self._heap):
-            at = getattr(item, "urgent_at", None)
-            if at is None or item.urgent is None or item.urgent >= priority:
-                continue
-            now = self._clock() if now is None else now
-            if at <= now:
-                self._heap[i] = (item.urgent, tiebreak, item)
-                aged = True
-        if aged:
-            heapq.heapify(self._heap)
-
-    def snapshot(self) -> list[tuple]:
-        """The entries as they sort now, in no order."""
-        with self._cond:
-            self._age()
-            return list(self._heap)
-
-    def take(self, which: Callable[[tuple], bool]) -> list[tuple]:
-        """Remove and return the entries ``which`` picks."""
-        with self._cond:
-            out = [e for e in self._heap if which(e)]
-            if out:
-                self._heap = [e for e in self._heap if not which(e)]
-                heapq.heapify(self._heap)
-                self._cond.notify_all()
-            return out
 
 
 class _Recent:
@@ -356,35 +252,6 @@ class _Recent:
                 elif not rows or rows[-1][0] <= oldest:
                     del self._counts[key]  # nothing recent: forget it
         return out
-
-
-# The one LLM's work, in the order it is taken (lowest first; equals in the order they came):
-#   -1    model loads and swaps
-#   0     an alert's translation (``request_translation``)
-#   0.3   the check of a keyword match (rules/llm.py, VERIFY_PRIORITY): an alert on its way
-#   0.4   word suggestions for a rule being written on the page
-#   0.5   a question (``LLM_JOB_PRIORITY``)
-#   0.7   an LLM rule's pass that has been put off a minute (rules/llm.py, RULES_DUE_PRIORITY)
-#   0.8   a call of a digest that has waited its two minutes (digest, DIGEST_DUE_PRIORITY)
-#   1...  station lines to translate, by the station's priority
-#   big   a digest's call (digest, DIGEST_PRIORITY)
-#   bigger  a stored line translated afterwards, on request (translate/later.py, LATER_PRIORITY)
-#   max   an LLM rule's pass (rules/llm.py, RULES_PRIORITY)
-# So live translation goes before a digest and a digest before the rule passes, and neither a
-# digest nor a rule pass waits for ever: the queue moves them up when their time is up
-# (``LlmJob.urgent_at``). A digest's call stops between tokens only for what sorts under 0.6
-# (digest, GIVE_WAY_BELOW).
-LLM_JOB_PRIORITY = 0.5
-SPENT_KEPT = 2000  # units of the LLM's work remembered, for saying what kept it busy
-# What a job of the translation queue is, in the words the status and a refusal use.
-JOB_KINDS = {
-    "llm": "question",
-    "ask": "question",
-    "llm-rules": "rules",
-    "verify": "check",
-    "digest": "digest",
-    "later": "later",
-}
 
 
 def work_kind(item: object) -> str:
@@ -652,12 +519,12 @@ class Pipeline:
         # A station's speech, or its transcript waiting for translation, can make way for more
         # urgent work; jobs (rule checks, alert translations, questions, re-checks), model
         # loads and the stop markers never do.
-        self._asr_q = _WorkQueue(
+        self._asr_q = WorkQueue(
             ASR_QUEUE_MAX,
             lambda item: isinstance(item, tuple),  # (station, utterance)
             lambda e: self._drop("asr", e[2][0].id, "full"),
         )
-        self._mt_q = _WorkQueue(
+        self._mt_q = WorkQueue(
             MT_QUEUE_MAX,
             lambda item: isinstance(item, Result) or getattr(item, "given_up", None) is not None,
             self._made_way,
@@ -909,7 +776,7 @@ class Pipeline:
             return False
         return True
 
-    def _control(self, q: _WorkQueue, item: object) -> None:
+    def _control(self, q: WorkQueue, item: object) -> None:
         with contextlib.suppress(queue.Full):
             q.put_nowait((_CONTROL, next(self._tiebreak), item))
 
@@ -1571,7 +1438,7 @@ class Pipeline:
     def _alive(self, name: str) -> bool:
         return any(t.name == name and t.is_alive() for t in list(self._threads))
 
-    def _put_sentinel(self, q: _WorkQueue, wait: bool = True, drained: bool | None = None) -> None:
+    def _put_sentinel(self, q: WorkQueue, wait: bool = True, drained: bool | None = None) -> None:
         """Tell a worker to finish: after its queued work (``drained``, by default when the
         stop drains) or at once."""
         if (self._drain if drained is None else drained) and wait:

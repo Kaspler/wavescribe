@@ -8,18 +8,21 @@ plays."""
 
 from __future__ import annotations
 
+import json
 import logging
+import stat
+import sys
 from pathlib import Path
 
 import pytest
 
-from tests.radio.test_radio_antennas import file_with
-from tests.radio.test_radio_keeper import sky  # noqa: F401 (a fixture)
 from tests.support.app import Running, make_app
+from tests.support.fakes import FAKES_DIR
+from tests.support.radio import sky  # noqa: F401 (a fixture)
+from tests.support.receivers import file_with
 from tests.support.v1 import audited, call, token
 from tests.support.wait import wait_for
 from wavescribe.radio import service
-from wavescribe.radio.catalog import Catalog
 from wavescribe.web.v1 import ROUTES
 from wavescribe.web.v1.schema import validate
 
@@ -51,7 +54,6 @@ PRIVATE = {
 @pytest.fixture
 def node(tmp_path: Path, sky: Path):  # noqa: F811 (the fixture, imported above)
     r = Running(make_app(tmp_path, stations=file_with()))
-    r.app._radio = service.RadioService(r.app, Catalog(tmp_path / "radio"))
     yield r
     r.close()
 
@@ -94,6 +96,39 @@ def test_a_read_token_reads_what_was_found_and_nothing_of_the_receivers(node: Ru
         assert status == 403 and data["needs"] == "control", path
     status, data, _ = call(node, "POST", "/radio/scan", read, body={"device": "a"})
     assert status == 403 and data["needs"] == "control"
+
+
+# What My setup's USB lines read in the radio view, and only where they are asked for.
+USB = ("dongles", "listing", "usb_seen", "usb_held")
+
+
+def test_the_radio_view_says_what_is_plugged_in_where_asked(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    sky: Path,  # noqa: F811 (the fixture, imported above)
+) -> None:
+    """``GET /radio`` with ``dongles`` gives what the page's view gives My setup's USB lines:
+    the dongles plugged in that no receiver uses, each with what else holds it, how many the
+    system sees on USB, what holds those nothing here accounts for, and why the listing failed
+    when it did. Without it, a home with receivers gets none of them, as the page doesn't."""
+    exe = tmp_path / "bin" / "rtl_test"  # beside the rtl_sdr stand-in, already on PATH
+    exe.write_text(f'#!/bin/sh\nexec "{sys.executable}" "{FAKES_DIR / "rtl_test.py"}" "$@"\n')
+    exe.chmod(exe.stat().st_mode | stat.S_IEXEC)
+    monkeypatch.setenv("FAKE_RTL_SERIALS", "SN9")  # plugged in, and no receiver uses it
+    other = {"pid": 1234, "program": "rtl_tcp", "other_wavescribe": False}
+    monkeypatch.setattr(service.holders, "held_elsewhere", lambda: {"SN9": other, "SN7": other})
+    node = Running(make_app(tmp_path, stations=file_with()))
+    try:
+        control = token(node, "control")
+        status, view, _ = call(node, "GET", "/radio?dongles=true", control)
+        page = node.call("GET", "/api/manage/radio?dongles=1")[1]
+        assert status == 200 and {k: view.get(k) for k in USB} == {k: page.get(k) for k in USB}
+        [dongle] = view["dongles"]
+        assert (dongle["serial"], dongle["held_elsewhere"]) == ("SN9", other), view["dongles"]
+        assert view["usb_held"] == [other], view  # SN7: plugged in, held, and listed nowhere
+        assert not set(USB) & set(call(node, "GET", "/radio", control)[1])
+    finally:
+        node.close()
 
 
 def test_a_read_token_reads_the_antenna_catalogue_and_what_an_antenna_would_give(
@@ -511,3 +546,20 @@ def test_a_receiver_set_aside_checked_and_what_happened_on_the_radio(node: Runni
     assert status == 409 and data["code"] == "refused" and "a week" in data["error"], data
     status, data, _ = call(node, "GET", "/radio/events?hours=0", control)  # a value, not none
     assert status == 409 and "more than 0" in data["error"], data
+
+
+def test_the_page_hears_whoever_talks_on_every_channel_of_the_airband(node: Running) -> None:
+    """With no receiver holding any of them, the page asks for every channel of the band: the
+    airband's 2,281 at 8.33 kHz, a body near 25 KB. Neither the list nor its body is too long;
+    what answers is the ear's own reply."""
+    freqs, k = [], 0
+    while (f := round(118 + k * 0.00833, 5)) <= 137:
+        freqs.append(f)
+        k += 1
+    assert len(freqs) == 2281
+    body = {"freqs_mhz": freqs, "mode": "am", "acknowledge": True, "channel_khz": 8.33}
+    assert len(json.dumps(body)) > 16_384
+    status, data = node.call("POST", "/api/v1/radio/ear/scan", body)
+    assert data.get("code") not in ("bad_request", "too_large"), data
+    # the kind's own question (it isn't confirmed here), asked of the whole list
+    assert (status, data["code"], data["kind"]) == (409, "acknowledge", "utility"), data

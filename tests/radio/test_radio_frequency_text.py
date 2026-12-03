@@ -10,10 +10,10 @@ from pathlib import Path
 
 import pytest
 
-from tests.radio.test_radio_look_around import radio  # noqa: F401 (fixture)
 from tests.support.app import Running
+from tests.support.commands import held, run
+from tests.support.look import radio  # noqa: F401 (fixture)
 from tests.support.v1 import call, token
-from tests.tooling.test_running_commands import held, run
 
 
 def test_a_6_25_khz_channel_is_written_to_the_hertz_by_the_commands_and_the_api(

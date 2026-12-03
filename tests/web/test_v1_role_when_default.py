@@ -10,7 +10,7 @@ from pathlib import Path
 
 import pytest
 
-from tests.radio.test_radio_keeper import A, B, radio_app, stations
+from tests.support.radio import A, B, radio_app, stations
 from tests.support.v1 import call, token
 from wavescribe.radio import service
 

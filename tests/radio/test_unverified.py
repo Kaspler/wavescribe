@@ -8,18 +8,15 @@ from pathlib import Path
 
 import pytest
 
-from tests.alerts.test_alerts import latest, settle, watched
-from tests.alerts.test_llm_rules import FakeLlm, make_alerter
-from tests.pipeline.test_store import result
+from tests.support.alerts import YES, FakeLlm, Verifier, latest, make_alerter, rule, settle, watched
+from tests.support.pipeline import result
 from tests.support.wait import wait_for
 from wavescribe.alerts.cap import NS, to_cap
 from wavescribe.events import alert_event, as_text
-from wavescribe.rules import Hit, KeywordRule, parse_rule
-from wavescribe.rules.llm import NOT_RUN, LlmRuleChecker
+from wavescribe.rules import Hit, parse_rule
+from wavescribe.rules.llm import NOT_RUN
 from wavescribe.store import Store
 
-YES = '{"real": true, "reason": "the bridge is shut"}'
-NO = '{"real": false, "reason": "a song"}'
 # The ways a check can fail to answer, and what each is counted as.
 WAYS = {
     "timeout": "timeout",  # queued, and the model never gets to it
@@ -29,84 +26,6 @@ WAYS = {
     "no model": "no_model",  # nothing is loaded
     "not an llm": "no_model",  # what is loaded translates and can't judge
 }
-
-
-class NotAnLlm:
-    model_id = "only-translates"
-
-
-def rule(unverified: str | None = None, severity: str = "high") -> KeywordRule:
-    raw = {
-        "id": "bridge",
-        "severity": severity,
-        "verify": True,
-        "terms": {"es": ["puente cerrado"]},
-    }
-    parsed = parse_rule(raw if unverified is None else {**raw, "unverified": unverified})
-    assert isinstance(parsed, KeywordRule)
-    return parsed
-
-
-class Verifier:
-    """An LlmRuleChecker whose checks of keyword hits go as ``how`` says: one of WAYS, or "yes"
-    or "no" for a model that answers. Its clock is ``now``; a check that is to time out does
-    after 20 ms."""
-
-    def __init__(self, how: str, on_hits=None) -> None:
-        self.now = 1000.0
-        self.asked = 0  # checks asked for
-        self.waiting: list = []  # jobs queued and never run
-        self.raised: list[Hit] = []
-
-        def raised(r, hits: list[Hit]) -> None:
-            self.raised.extend(hits)
-            if on_hits is not None:
-                on_hits(r, hits)
-
-        self.checker = LlmRuleChecker(
-            lambda: [],
-            self.submit,
-            raised,
-            timer=False,
-            clock=lambda: self.now,
-            has_llm=lambda: self.how != "no model",
-        )
-        self.how = how
-
-    @property
-    def how(self) -> str:
-        return self._how
-
-    @how.setter
-    def how(self, how: str) -> None:
-        self._how = how
-        self.checker.verify_timeout_s = 0.02 if how == "timeout" else 60.0
-
-    def submit(self, run, name, priority, station=None, **how) -> bool:
-        self.asked += 1
-        if self.how in ("queue full", "no model"):
-            return False
-        if self.how == "timeout":
-            self.waiting.append(run)
-            return True
-        llm = FakeLlm({"yes": YES, "no": NO}.get(self.how, "sure!"))
-        if self.how == "crash":
-            llm.complete = lambda *a, **k: 1 / 0  # type: ignore[method-assign]
-        run(NotAnLlm() if self.how == "not an llm" else llm)
-        return True
-
-    def verify(self, rule: KeywordRule, severity: str | None = None) -> Hit:
-        hit = Hit(rule.id, severity or rule.severity, ["puente cerrado"], [], [], again=True)
-        said = result("a", "El puente cerrado desde ayer.", 1.0, "es-ES")
-        self.checker.verify(said, hit, rule)
-        return hit
-
-    def counts(self) -> dict:
-        return self.checker.status()["verify"]
-
-    def unanswered(self, tries: int) -> None:
-        """Wait until that many tries are known not to have answered (a timeout takes 20 ms)."""
-        wait_for(lambda: sum(self.counts()["not_run"].values()) >= tries)
 
 
 def not_run(**counted: int) -> dict[str, int]:
@@ -422,13 +341,13 @@ def test_checked_is_about_the_match_the_alerts_severity_comes_from(tmp_path: Pat
         "CRITICAL, not checked · bridge · Rádio A",
     ]
     wait_for(lambda: any(c[0] == "speak" for c in actions.calls))
-    assert [c for c in actions.calls if c[0] == "speak"] == [("speak", "Lesya", "Увага. Радіо.")]
+    assert [c for c in actions.calls if c[0] == "speak"] == [("speak", "Anna", "Achtung. Radio.")]
     assert mention("critical", True) is True
     alerter.close()
 
 
 def test_a_reminder_says_it_too(tmp_path: Path) -> None:
-    from tests.alerts.test_alerts import quiet
+    from tests.support.alerts import quiet
 
     alerter, actions, clock, _seen, pushed, _ = quiet(tmp_path, remind=30)
     said = result("a", "Corte de água em Lisboa.", 1000.0)

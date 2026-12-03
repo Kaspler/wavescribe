@@ -2,6 +2,8 @@
 // link is, whether an address is kept already, and what Hear it can do now. Plain functions, so
 // they can be tested without a page.
 
+import { TRIAL_NAME_MAX, addressLong } from "../lib/limits";
+
 /** A station as the directory gives it (catalog/stations.py CatalogStation). */
 export interface DirStation {
   name: string;
@@ -39,14 +41,6 @@ export function rowMeta(st: DirStation, lang: (tag: string) => string): string {
     .join(" · ");
 }
 
-/** The longest address Wavescribe checks, plays or reads a playlist from (POST /api/v1/probe,
- * /playlist and /hear take this many characters). */
-export const ADDRESS_MAX = 2000;
-/** The longest directory search (GET /api/v1/catalog/stations' q). */
-export const SEARCH_MAX = 200;
-/** The longest name a station heard before keeping it is given (POST /api/v1/hear's name). */
-export const TRIAL_NAME_MAX = 120;
-
 /** What was pasted: a playlist's own text (several lines), a playlist's address (.m3u, .pls, .xspf;
  * not .m3u8, which is a stream in pieces), a stream's address, an address longer than any
  * Wavescribe takes (`long`), or nothing usable. */
@@ -60,7 +54,7 @@ export function linkKind(pasted: string): LinkKind {
   )
     return "text";
   if (!/^https?:\/\/\S+$/i.test(t)) return "bad";
-  if (Array.from(t).length > ADDRESS_MAX) return "long";
+  if (addressLong(t)) return "long";
   return /\.(m3u|pls|xspf)(\?|#|$)/i.test(t) ? "playlist" : "address";
 }
 

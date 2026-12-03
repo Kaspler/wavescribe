@@ -10,7 +10,8 @@ from types import SimpleNamespace
 import numpy as np
 import pytest
 
-from tests.pipeline.test_pipeline import ENTRY, PLAN, FakeTranscriber, FakeTranslator
+from tests.support.audio import EnergyVad, silence, tone
+from tests.support.pipeline import PLAN, FakeTranscriber, FakeTranslator, ListSource, station
 from wavescribe import mlxmem, platform
 from wavescribe.pipeline import Pipeline
 from wavescribe.system import process_memory
@@ -51,7 +52,7 @@ class FakeCore(types.ModuleType):
 @pytest.fixture
 def fresh(monkeypatch: pytest.MonkeyPatch) -> None:
     """A process that hasn't set the limit yet, with no limit asked for in the environment."""
-    monkeypatch.setattr(mlxmem, "_limited", False)
+    mlxmem.forget_limit()
     monkeypatch.delenv(mlxmem.CACHE_ENV, raising=False)
 
 
@@ -150,11 +151,25 @@ def test_each_backend_sets_the_limit_before_it_loads(
     from wavescribe.translate.llm import LlmTranslator
 
     ParakeetMlx("p", Path("p"))
-    mlxmem._limited = False  # each as if it were the first to load
+    mlxmem.forget_limit()  # each as if it were the first to load
     MlxAudioTranscriber("w", Path("w")).transcribe(np.zeros(4, dtype=np.float32), "pt")
-    mlxmem._limited = False
+    mlxmem.forget_limit()
     LlmTranslator("l", Path("l"))
     assert seen == ["parakeet after 1 limit", "mlx-audio after 2 limit", "mlx-lm after 3 limit"]
+
+
+def heard(transcriber, translator) -> Pipeline:
+    """A pipeline whose one station hears two lines to translate, its models made by these."""
+    audio = np.concatenate([tone(2), silence(1), tone(2), silence(1)])
+    return Pipeline(
+        [station("a")],
+        PLAN,
+        lambda _r: None,
+        source_factory=lambda s: ListSource(s.id, audio),
+        vad_factory=lambda _p: EnergyVad(),
+        transcriber_factory=transcriber,
+        translator_factory=translator,
+    )
 
 
 def test_a_model_load_clears_the_cache_before_and_after(monkeypatch: pytest.MonkeyPatch) -> None:
@@ -168,38 +183,30 @@ def test_a_model_load_clears_the_cache_before_and_after(monkeypatch: pytest.Monk
 
         return factory
 
-    pipeline = Pipeline(
-        [],
-        PLAN,
-        lambda _r: None,
-        transcriber_factory=made(FakeTranscriber()),
-        translator_factory=made(FakeTranslator()),
-    )
-    loaded: dict = {}
-    pipeline._load_asr(loaded, ENTRY, Path())
-    assert (at_load, core.cleared) == ([1], 2)
-    pipeline._load_asr(loaded, ENTRY, Path())  # already loaded: nothing to clear
-    assert core.cleared == 2
-    assert pipeline._load_mt() is not None  # the translator arriving on a warm speech path
+    heard(made(FakeTranscriber()), made(FakeTranslator())).run(duration=30)
+    # Cleared before and after each: the speech model, loaded once for both lines, then the
+    # translator arriving on a warm speech path.
     assert (at_load, core.cleared) == ([1, 3], 4)
 
 
-def test_a_failed_load_was_cleared_only_before_it(monkeypatch: pytest.MonkeyPatch) -> None:
+# How often the cache was cleared when the failing model began loading: once for the speech model,
+# just before it; three times for the translator, the speech model's two and then its own.
+@pytest.mark.parametrize(("failing", "before"), [("speech", 1), ("translation", 3)])
+def test_a_failed_load_was_cleared_only_before_it(
+    monkeypatch: pytest.MonkeyPatch, failing: str, before: int
+) -> None:
     core = install(monkeypatch, FakeCore())
+    tried: list[int] = []  # how often it was cleared when the failing model began loading
 
     def fails(_e, _p):
+        tried.append(core.cleared)
         raise RuntimeError("no such model")
 
-    pipeline = Pipeline(
-        [], PLAN, lambda _r: None, transcriber_factory=fails, translator_factory=fails
-    )
-    with pytest.raises(RuntimeError):
-        pipeline._load_asr({}, ENTRY, Path())
-    # The same model failed a moment ago: tried again only once due (modelload.LoadRetry), so
-    # it is forgotten here for the second try this test is about.
-    pipeline.model_backoff.forget()
-    assert pipeline._load_mt() is None
-    assert core.cleared == 2  # each cleared before it tried, not after it failed
+    if failing == "speech":
+        heard(fails, lambda _e, _p: FakeTranslator()).run(duration=30)
+    else:
+        heard(lambda _e, _p: FakeTranscriber(), fails).run(duration=30)
+    assert tried[0] == before and core.cleared == tried[-1]  # before it tried, not after it failed
 
 
 @pytest.mark.parametrize("old_spelling", [False, True])

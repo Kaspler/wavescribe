@@ -15,6 +15,7 @@ import { Button, Kbd, Toasts } from "./components/ui";
 import { AlertAnnouncer, AlertsRail, openAlert } from "./reading/Alerts";
 import { NowPlaying } from "./components/NowPlaying";
 import { installShellHooks } from "./lib/stopSound";
+import { ear } from "./radio/data";
 import { Header, readHref } from "./reading/Header";
 import { Rack } from "./reading/Rack";
 import { Reading } from "./reading/Reading";
@@ -38,7 +39,7 @@ const Journey = lazy(retrying(() => import("./journey/Journey")));
 
 export function App() {
   // What the Mac app's menus call in the page (window.wavescribe.stopSound).
-  useEffect(installShellHooks, []);
+  useEffect(() => installShellHooks(ear), []);
   useTopics("prefs", "narrow", "state", "auth", "terms", "journey");
   useEffect(() => {
     loadTerms();

@@ -12,9 +12,10 @@ from pathlib import Path
 
 import pytest
 
-from tests.alerts.test_alerts import FakeActions
+from tests.support.alerts import FakeActions
+from tests.support.elsewhere import ElsewhereConnection
+from tests.support.feed import feed_server, open_stream
 from tests.support.wait import wait_for
-from tests.web.test_feed import feed_server, open_stream
 from wavescribe.alerts.actions import DIGEST, Notice
 from wavescribe.alerts.notify import Late, Notifier, Unknown
 
@@ -185,8 +186,19 @@ def test_the_event_names_only_the_sounds_the_app_knows() -> None:
 class NotifyStream:
     """A program on this machine holding the notifications: reads the events it is sent."""
 
-    def __init__(self, server, headers=None, path="/feed/v1/events?events=alert,status,notify"):
-        self.conn = http.client.HTTPConnection(*server.server_address, timeout=10)
+    def __init__(
+        self,
+        server,
+        headers=None,
+        path="/feed/v1/events?events=alert,status,notify",
+        *,
+        elsewhere: bool = False,  # a program on another machine
+    ):
+        self.conn = (
+            ElsewhereConnection(server, timeout=10)
+            if elsewhere
+            else http.client.HTTPConnection(*server.server_address, timeout=10)
+        )
         self.conn.request("GET", path, headers={"X-Wavescribe": "1", **(headers or {})})
         self.resp = self.conn.getresponse()
         self.status = self.resp.status
@@ -322,9 +334,8 @@ def test_a_test_notification_goes_to_the_program_too(tmp_path: Path) -> None:
 
 
 def test_an_alert_shown_by_the_app_keeps_who_showed_it(tmp_path: Path) -> None:
-    from tests.alerts.test_alerts import CONFIG, EN, UK, settle, watched
-    from tests.alerts.test_rules import pack
-    from tests.pipeline.test_store import result
+    from tests.support.alerts import CONFIG, DE, EN, pack, settle, watched
+    from tests.support.pipeline import result
     from wavescribe.alerts import Alerter, parse_alerts
     from wavescribe.digest.speech import Speech
 
@@ -335,7 +346,7 @@ def test_an_alert_shown_by_the_app_keeps_who_showed_it(tmp_path: Path) -> None:
     config = parse_alerts({**CONFIG, "delivery": delivery}, None, pack(tmp_path))
     alerter = Alerter(config, actions=Speech(notifier), station_names={"a": "Rádio A"})
     seen = watched(alerter)
-    alerter.attach(lambda text, src, targets, done: done({"en": EN, "uk": UK}, "fake"))
+    alerter.attach(lambda text, src, targets, done: done({"en": EN, "de": DE}, "fake"))
     alerter.on_transcript(result("a", "Corte de água em Lisboa amanhã.", 1000.0))
     ev = sent(q)
     got = (ev["kind"], ev["severity"], ev["rule"], ev["sound"])
@@ -348,9 +359,8 @@ def test_an_alert_shown_by_the_app_keeps_who_showed_it(tmp_path: Path) -> None:
     alerter.close()
 
 
-def test_the_page_gets_the_alert_sounds_on_this_machine_only(tmp_path: Path, monkeypatch) -> None:
+def test_the_page_gets_the_alert_sounds_on_this_machine_only(tmp_path: Path) -> None:
     from wavescribe.alerts import sound
-    from wavescribe.web.server import Handler
 
     server, _, store = feed_server(tmp_path)
     try:
@@ -366,8 +376,9 @@ def test_the_page_gets_the_alert_sounds_on_this_machine_only(tmp_path: Path, mon
             resp, conn = open_stream(server, missing)
             assert resp.status == 404, missing
             conn.close()
-        monkeypatch.setattr(Handler, "_is_local", lambda self: False)  # another machine
-        resp, conn = open_stream(server, "/api/sounds/valve-high.wav")
+        conn = ElsewhereConnection(server)  # another machine
+        conn.request("GET", "/api/sounds/valve-high.wav")
+        resp = conn.getresponse()
         assert resp.status == 403
         conn.close()
     finally:
@@ -443,43 +454,41 @@ def test_a_claim_goes_over_a_refusal() -> None:
 
 
 def test_a_voice_never_waits_for_the_app_to_answer_a_notification(tmp_path: Path) -> None:
-    from tests.alerts.test_alerts import CONFIG, EN, UK, latest, settle, watched
-    from tests.alerts.test_rules import pack
-    from tests.pipeline.test_store import result
+    from tests.support.alerts import CONFIG, DE, EN, latest, pack, settle, watched
+    from tests.support.pipeline import result
     from wavescribe.alerts import Alerter, parse_alerts
     from wavescribe.digest.speech import Speech
 
     actions = FakeActions()
     notifier, q = Notifier(actions, page_url=page, ack_s=30), queue.Queue()
     notifier.claim(q)
-    spoken = {**CONFIG["actions"], "high": ["notify", "speak:uk", "log"]}
+    spoken = {**CONFIG["actions"], "high": ["notify", "speak:de", "log"]}
     alerter = Alerter(
         parse_alerts({**CONFIG, "actions": spoken}, None, pack(tmp_path)),
         actions=Speech(notifier),
         station_names={"a": "Rádio A"},
     )
     seen = watched(alerter)
-    alerter.attach(lambda text, src, targets, done: done({"en": EN, "uk": UK}, "fake"))
+    alerter.attach(lambda text, src, targets, done: done({"en": EN, "de": DE}, "fake"))
     alerter.on_transcript(result("a", "Corte de água em Lisboa amanhã.", 1000.0))
     ev = sent(q)  # the app has it, and hasn't answered yet
     wait_for(lambda: any(c[0] == "speak" for c in actions.calls))  # spoken meanwhile
     assert latest(seen)["status"] == "pending"  # judged once it is settled
     notifier.answer(ev["id"], True)
     [alert] = settle(seen)
-    assert [(a, alert["actions"][a]) for a in ("notify", "speak:uk", "log")] == [
+    assert [(a, alert["actions"][a]) for a in ("notify", "speak:de", "log")] == [
         ("notify", "ok"),
-        ("speak:uk", "ok"),
+        ("speak:de", "ok"),
         ("log", "ok"),
     ]
-    assert list(alert["actions"]).index("notify") < list(alert["actions"]).index("speak:uk")
+    assert list(alert["actions"]).index("notify") < list(alert["actions"]).index("speak:de")
     assert alert["actions"]["shown_by"] == "app" and alert["status"] == "delivered"
     alerter.close()
 
 
 def test_an_alert_nobody_showed_keeps_why_and_its_other_actions_run(tmp_path: Path) -> None:
-    from tests.alerts.test_alerts import CONFIG, EN, UK, settle, watched
-    from tests.alerts.test_rules import pack
-    from tests.pipeline.test_store import result
+    from tests.support.alerts import CONFIG, DE, EN, pack, settle, watched
+    from tests.support.pipeline import result
     from wavescribe.alerts import Alerter, parse_alerts
     from wavescribe.alerts.actions import TURNED_OFF
     from wavescribe.digest.speech import Speech
@@ -493,7 +502,7 @@ def test_an_alert_nobody_showed_keeps_why_and_its_other_actions_run(tmp_path: Pa
         station_names={"a": "Rádio A"},
     )
     seen = watched(alerter)
-    alerter.attach(lambda text, src, targets, done: done({"en": EN, "uk": UK}, "fake"))
+    alerter.attach(lambda text, src, targets, done: done({"en": EN, "de": DE}, "fake"))
     alerter.on_transcript(result("a", "Corte de água em Lisboa amanhã.", 1000.0))
     [alert] = settle(seen)
     assert alert["actions"]["shown_by"] == "nobody"
@@ -550,10 +559,7 @@ def test_a_refusal_with_its_claim_is_a_refusal(tmp_path: Path) -> None:
         store.close()
 
 
-def test_a_refusal_from_elsewhere_or_without_the_header_is_ignored(
-    tmp_path: Path, monkeypatch
-) -> None:
-    from wavescribe.web.server import Handler
+def test_a_refusal_from_elsewhere_or_without_the_header_is_ignored(tmp_path: Path) -> None:
 
     server, hub, store = feed_server(tmp_path)
     hub.notifier = Notifier(FakeActions())
@@ -564,8 +570,7 @@ def test_a_refusal_from_elsewhere_or_without_the_header_is_ignored(
         stream.next("status")
         assert hub.notifier.who == "server"
         stream.close()
-        monkeypatch.setattr(Handler, "_is_local", lambda self: False)  # another machine
-        stream = NotifyStream(server, REFUSED, path="/feed/v1/events?events=status")
+        stream = NotifyStream(server, REFUSED, "/feed/v1/events?events=status", elsewhere=True)
         assert stream.status == 200  # the LAN reads the feed: the stream itself is let in
         stream.next("status")
         assert hub.notifier.who == "server"

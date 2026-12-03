@@ -19,7 +19,7 @@ import pytest
 
 from tests.support.app import registry
 from tests.support.wait import wait_for
-from wavescribe import downloads, modelfetch
+from wavescribe import downloads, modelfetch, platform
 from wavescribe.registry import ModelEntry, ModelError, ModelRegistry
 
 # What the designer saw on the page, walking the first start offline: the library's text with
@@ -63,6 +63,13 @@ def chained(outer: BaseException, inner: BaseException) -> BaseException:
             raise outer from e
     except BaseException as e:  # noqa: BLE001 - the chained exception is what the test needs
         return e
+
+
+@pytest.fixture(autouse=True)
+def on_a_mac(monkeypatch: pytest.MonkeyPatch) -> None:
+    """The sentences here are checked as said on a Mac, on whatever system the tests run on; a
+    test of another machine's word sets it itself."""
+    monkeypatch.setattr(platform, "MACHINE", "Mac")
 
 
 @pytest.fixture
@@ -227,11 +234,11 @@ def test_the_room_check_counts_the_downloads_already_running(tmp_path: Path, mon
 
 
 def test_a_search_of_hugging_face_that_fails_is_answered_in_plain_words(monkeypatch) -> None:
-    """Before, the route let the error through and the connection closed with no answer. The
-    machine is called what it is: here, one that isn't a Mac."""
-    from wavescribe import platform
+    """Before, the search let the error through and the connection closed with no answer; now
+    it is a sentence /api/v1 answers as written (test_api_v1). The machine is called what it is:
+    here, one that isn't a Mac."""
+    from wavescribe import admin, platform
     from wavescribe.catalog import models as cat
-    from wavescribe.web import api
 
     monkeypatch.setattr(platform, "MACHINE", "computer")
 
@@ -241,9 +248,9 @@ def test_a_search_of_hugging_face_that_fails_is_answered_in_plain_words(monkeypa
         )
 
     monkeypatch.setattr(cat, "search_hf", offline)
-    status, out = api.dispatch(None, "GET", "/api/manage/catalog/models", {"q": "whisper"}, None)  # type: ignore[arg-type]
-    assert status == 400
-    assert out["error"] == (
+    with pytest.raises(admin.AdminError) as refused:
+        admin.search_models("whisper", "asr")
+    assert str(refused.value) == (
         "Couldn't search for models on Hugging Face: this computer couldn't reach it, as when it "
         "is offline. Nothing is broken. Check the internet, then try again."
     )

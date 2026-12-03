@@ -16,8 +16,8 @@ from typing import Any
 
 import pytest
 
-from tests.setup.test_models_plan import MAC_16, models
 from tests.support.app import Running, make_app
+from tests.support.models import MAC_16, models
 from tests.support.v1 import call, token
 from wavescribe import declined, downloads, setup
 from wavescribe.catalog import models as cat

@@ -8,9 +8,8 @@ from pathlib import Path
 
 import pytest
 
-from tests.pipeline.test_pipeline import ENTRY, PLAN, FakeTranslator, fake_pipeline, line, station
-from tests.pipeline.test_store import result
-from tests.pipeline.test_translation_pause import SlowTranslator, held, started
+from tests.support.pipeline import ENTRY, PLAN, FakeTranslator, fake_pipeline, line, result, station
+from tests.support.translation import SlowTranslator, held, started
 from tests.support.wait import wait_for
 from wavescribe.pipeline import Plan
 from wavescribe.store import Store

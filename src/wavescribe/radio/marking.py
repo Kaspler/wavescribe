@@ -1,6 +1,6 @@
 # SPDX-License-Identifier: Apache-2.0
 """The serve app's marks: every receiver's session feeds one ``Marks`` (radio/marks.py), which
-the Radio page reads (``GET /api/manage/radio/marks``) and which is kept in the store.
+the Radio page reads (``GET /api/v1/radio/marks``) and which is kept in the store.
 
 A receiver's session reports on its dongle's thread what its detector saw, each look once its
 window is settled, and each landing; ``MarkKeeper.attach`` wires a session to the marks. The
@@ -514,7 +514,7 @@ class MarkKeeper:
         *,
         kinds: Collection[str] | None = None,
     ) -> dict[str, Any]:
-        """``GET /api/manage/radio/marks``: the marks between ``lo_hz`` and ``hi_hz`` (those
+        """``GET /api/v1/radio/marks``: the marks between ``lo_hz`` and ``hi_hz`` (those
         receiver ``receiver``'s window covers now, if given), lowest first; the steady carriers
         the windows there hold, counted, and the wide signals out of place in each receiver's
         latest look there (``marks.out_of_place``), counted, with those the latest sweep found

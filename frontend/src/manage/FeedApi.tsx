@@ -16,7 +16,7 @@ import {
   toast,
 } from "../components/ui";
 import type { ListTokens } from "../lib/api-types";
-import { type Any, type V1Answer, del, v1 } from "../lib/http";
+import { type Any, ApiError, type V1Answer, v1 } from "../lib/http";
 import { NODE_NAME_MAX, TOKEN_LABEL_MAX, publicUrlLong } from "../lib/limits";
 import { usePoll } from "../lib/poll";
 import { docUrl } from "./api";
@@ -138,9 +138,13 @@ function Tokens({ tokens, reload }: { tokens: Token[]; reload: () => Promise<voi
                 confirm="Revoke it"
                 onConfirm={() =>
                   act(async () => {
-                    // An admin token, or one used from other machines, /api/v1 doesn't revoke
-                    // for the page yet: revoking stays on /api/manage until it does.
-                    await del(`/tokens/${t.id}`);
+                    // The page revokes any token. One revoked already (in another window, or
+                    // with a command) is gone either way.
+                    await v1("DELETE", "/api/v1/tokens/{id}", { params: { id: t.id } }).catch(
+                      (e) => {
+                        if (!(e instanceof ApiError && e.code === "not_found")) throw e;
+                      },
+                    );
                     await reload();
                   }, "Revoked")
                 }

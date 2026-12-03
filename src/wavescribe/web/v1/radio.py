@@ -22,11 +22,12 @@ from __future__ import annotations
 
 from typing import Any
 
-from wavescribe import admin, refusal
+from wavescribe import admin, refusal, terms
 from wavescribe.dsp import DEFAULT_CHANNEL_HZ
 from wavescribe.radio import offers
 from wavescribe.radio.bandplan import (
     band_group,
+    bands,
     kind_given,
     lookup,
     may_tell_where,
@@ -41,6 +42,7 @@ from wavescribe.web import api, feed
 from wavescribe.web.v1 import given
 from wavescribe.web.v1.core import LOAN_KEPT, WRITER
 from wavescribe.web.v1.table import (
+    MAX_BODY,
     PAGE,
     STARTS,
     Call,
@@ -67,6 +69,25 @@ KIND_PATH = {
     "description": "a kind of radio",
 }
 MHZ = n("a frequency in MHz", minimum=0)
+
+
+def _most_channels() -> int:
+    """The most channels a scan can be asked to go round: every channel of the band plans'
+    widest band that is heard by ear (one with a mode), on its channel list or its raster, as
+    the page lists them (radio/scan.ts ``bandChannels``)."""
+    most = 1
+    for band in bands():
+        if band.mode:
+            step = band.step_hz or (25_000 if band.mode == "am" else 12_500)
+            raster = int((band.stop_hz - band.start_hz) / step + 1e-6) + 1
+            most = max(most, len(band.channels) or raster)
+    return most
+
+
+SCAN_MAX = _most_channels()
+# A scan's body: each channel in MHz as the page writes it (at most 16 bytes with its comma),
+# and the rest of the request.
+SCAN_BODY = SCAN_MAX * 16 + MAX_BODY
 ACT_PATH = {
     "type": "string",
     "enum": ["listen", "keep_more", "send_out"],
@@ -507,10 +528,8 @@ def _receivers(call: Call) -> Any:
     refusals=("not_found",),
 )
 def _receiver(call: Call) -> Any:
-    found = next((d for d in _receivers(call)["devices"] if d["id"] == call.path["id"]), None)
-    if found is None:
-        raise Refused(404, "not_found", f"no receiver {call.path['id']!r}")
-    return found
+    rid = admin.known_receiver(call.app, call.path["id"])
+    return next(d for d in _receivers(call)["devices"] if d["id"] == rid)  # each one is listed
 
 
 @route(
@@ -779,6 +798,14 @@ def _waterfall(call: Call) -> Any:
     summary="The Radio page's view: the region and its bands, the receivers, what was heard "
     "(as far as this token may be given it), the scan, the spurs and what is kept of each "
     "kind of radio",
+    params=(
+        Param(
+            "dongles",
+            b(),
+            "also what is plugged in (dongles, listing, usb_seen, usb_held), which comes "
+            "anyway where no receiver is set up",
+        ),
+    ),
     response=obj(
         ["region", "receivers", "heard"],
         region=s(),
@@ -793,6 +820,34 @@ def _waterfall(call: Call) -> Any:
         policies=obj(),
         groups=arr(obj()),
         look_around=obj(),
+        dongles=arr(
+            obj(
+                description="a dongle plugged in that no receiver uses: its index, vendor, "
+                "product and serial, whether another on USB has its serial (shared), and what "
+                "else holds it (held_elsewhere: the program, or null); with dongles, or where "
+                "no receiver is set up"
+            )
+        ),
+        listing=obj(
+            ["error", "detail"],
+            description="why the dongles couldn't be listed; only when that failed, as dongles is",
+            error=s("the plain reason"),
+            detail=s(
+                "the first line of the listing tool's own output that says it; empty for none"
+            ),
+        ),
+        usb_seen=nullable(
+            i(
+                "how many RTL-SDR dongles the system itself sees on USB, receivers set up "
+                "included; null where that can't be told; as dongles is"
+            )
+        ),
+        usb_held=arr(
+            obj(
+                description="what holds a dongle on USB that neither dongles nor a receiver "
+                "accounts for; as dongles is"
+            )
+        ),
     ),
     example={
         "region": "cept",
@@ -808,7 +863,8 @@ def _waterfall(call: Call) -> Any:
     },
 )
 def _radio(call: Call) -> Any:
-    return _radio_open(call, call.app.radio.view(kinds=_classes(call)))
+    view = call.app.radio.view(bool(call.query.get("dongles")), kinds=_classes(call))
+    return _radio_open(call, view)
 
 
 def _radio_open(call: Call, view: dict[str, Any]) -> dict[str, Any]:
@@ -817,8 +873,6 @@ def _radio_open(call: Call, view: dict[str, Any]) -> dict[str, Any]:
     if view.get("scan"):
         view["scan"] = _scan_open(call, view["scan"])
     view["last_scan"] = _scan_open(call, view.get("last_scan"))
-    for key in ("dongles", "listing", "usb_seen", "usb_held"):  # the page's own setup screen
-        view.pop(key, None)
     view["receivers"] = _place_open(call, view["receivers"], "span_mhz")
     return view
 
@@ -1008,7 +1062,7 @@ def _cancel_scan(call: Call) -> Any:
     name="get_scan_picture",
     scope="control",
     tag="radio",
-    covers=("GET /radio/scans",),
+    covers=(),
     summary="A still picture of a stretch of the dial from the saved scans",
     params=(
         Param("lo", n(minimum=0), "from (MHz)", required=True),
@@ -1138,7 +1192,7 @@ def _cancel_look(call: Call) -> Any:
     name="choose_look_around",
     scope="control",
     tag="radio",
-    covers=("POST /radio/look_around",),
+    covers=(),
     summary="Choose where to look around; it asks nothing, whatever the groups hold",
     body=obj(
         ["groups"],
@@ -1150,7 +1204,7 @@ def _cancel_look(call: Call) -> Any:
     ),
     response=obj(description="the Radio page's view after it, as ``GET /radio`` gives it"),
     example={"look_around": {"groups": ["broadcast"]}},
-    refusals=("not_offered", "unknown_group"),
+    refusals=("not_offered", "unknown_group", "no_groups"),
 )
 def _look_around(call: Call) -> Any:
     """Answers the Radio view as this token is given it, as ``GET /radio`` does."""
@@ -1363,7 +1417,9 @@ def _hear(call: Call) -> Any:
     API. A receiver that would stop stations, a watch or the alerts on them is borrowed only
     with ``take`` or the remembered choice "always" (``radio_ear_take``); else ``would_stop``
     names what would stop. An agent's call follows the same rules as the page's. A frequency
-    of a kind of radio this token isn't given is refused (``not_given``); nothing plays."""
+    of a kind of radio this token isn't given is refused (``not_given``); nothing plays.
+    The terms of use answer first, as for the hand tuner."""
+    terms.check("receiver", carrying_on=True)  # as the ear's own, before what is aimed
     given.channel_aimed(_classes(call), call.body or {}, call.app.radio.region()[0], "hear")
     return _confirming(
         call,
@@ -1448,11 +1504,12 @@ def _stop_hearing(call: Call) -> Any:
     name="hear_whoever_talks",
     scope="control",
     tag="radio",
-    covers=("POST /ear/scan",),
+    covers=(),
     summary="Hear whoever talks: listen on a list of channels and play the one someone talks on",
+    max_body=SCAN_BODY,
     body=obj(
         ["freqs_mhz"],
-        freqs_mhz=arr(MHZ, minItems=1, maxItems=200),
+        freqs_mhz=arr(MHZ, minItems=1, maxItems=SCAN_MAX),
         mode=s("nfm (the default, as on the page), am or wfm"),
         channel_khz=n(),
         threshold_db=n(),
@@ -1465,7 +1522,8 @@ def _stop_hearing(call: Call) -> Any:
 )
 def _hear_scan(call: Call) -> Any:
     """A list holding a channel of a kind of radio this token isn't given is refused
-    (``not_given``, naming the kind); nothing starts."""
+    (``not_given``, naming the kind); nothing starts. The terms of use answer first."""
+    terms.check("receiver", carrying_on=True)  # as the ear's own, before what is aimed
     _channels_aimed(call, call.body or {}, "hear")
     return _confirming(call, lambda: {"ear": _ear_open(call, call.app.ear.scan(_plain(call)))})
 
@@ -2203,7 +2261,7 @@ def _check_found(call: Call) -> Any:
     name="name_heard",
     scope="control",
     tag="radio",
-    covers=("POST /radio/heard/{freq}",),
+    covers=(),
     summary="Give a frequency the scans found a name of your own (empty: none)",
     body=obj((), name=nullable(s(maxLength=80))),
     response=obj(["ok"], ok=b()),
@@ -2226,7 +2284,7 @@ def _name_heard(call: Call) -> Any:
     name="forget_heard",
     scope="control",
     tag="radio",
-    covers=("DELETE /radio/heard/{freq}",),
+    covers=(),
     summary="Forget one frequency the scans found (all of them: DELETE /radio/heard)",
     response=obj(["ok"], ok=b()),
     example={"ok": True},
@@ -2247,6 +2305,7 @@ def _forget_heard(call: Call) -> Any:
     name="forget_all_heard",
     scope="control",
     tag="radio",
+    covers=(),
     summary="Forget every frequency the scans found",
     response=obj(["ok"], ok=b()),
     example={"ok": True},
@@ -2480,7 +2539,7 @@ def _change_antenna(call: Call) -> Any:
     summary="Delete an antenna added on the page or here; the receivers it fed have none",
     response=obj(["unlinked"], unlinked=arr(s())),
     example={"unlinked": ["a"]},
-    refusals=("not_found",),
+    refusals=("not_found", "from_file"),
 )
 def _delete_antenna(call: Call) -> Any:
     return api._delete_antenna(call.app, call.path, {}, None)
@@ -2655,7 +2714,6 @@ CHECK_EXAMPLE = {"check": None, "before": {"pauses": [], "seconds": 40, "refusal
     core=True,
     scope="control",
     tag="receivers",
-    covers=("GET /radio/receivers/{id}/check",),
     summary="A receiver's last check of its setup, and what a check would do now",
     response=obj(
         ["check", "before"],
@@ -2668,9 +2726,10 @@ CHECK_EXAMPLE = {"check": None, "before": {"pauses": [], "seconds": 40, "refusal
         ),
     ),
     example=CHECK_EXAMPLE,
-    refusals=("bad_request",),
+    refusals=("not_found", "bad_request"),
 )
 def _check(call: Call) -> Any:
+    admin.known_receiver(call.app, call.path["id"])
     return api._check(call.app, call.path, {}, None, kinds=_classes(call))
 
 
@@ -2681,15 +2740,16 @@ def _check(call: Call) -> Any:
     core=True,
     scope="control",
     tag="receivers",
-    covers=("POST /radio/receivers/{id}/check",),
     summary="Check a receiver's setup: its stations stop for a few seconds and start again",
     response=obj(["check"], check=obj()),
     example={"check": {"state": "running"}},
-    refusals=("paused", "looking", "scanning", "hearing", "live", *STARTS),
+    refusals=("not_found", "paused", "looking", "scanning", "hearing", "live", *STARTS),
 )
 def _start_check(call: Call) -> Any:
     """What it measures is the receiver's own (noise, overload, whether it hears broadcast
-    FM), nothing heard."""
+    FM), nothing heard. The terms of use come first, as on every route that opens one."""
+    api._opens_a_receiver()
+    admin.known_receiver(call.app, call.path["id"])
     return api._start_check(call.app, call.path, {}, None, kinds=_classes(call))
 
 
@@ -2702,8 +2762,10 @@ def _start_check(call: Call) -> Any:
     summary="Stop a receiver's check; its stations start again",
     response=obj(["check"], check=nullable(obj())),
     example={"check": None},
+    refusals=("not_found",),
 )
 def _cancel_check(call: Call) -> Any:
+    admin.known_receiver(call.app, call.path["id"])
     return api._cancel_check(call.app, call.path, {}, None, kinds=_classes(call))
 
 

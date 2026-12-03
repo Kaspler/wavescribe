@@ -13,8 +13,7 @@ from pathlib import Path
 import pytest
 
 from tests.helpers import free_port
-from tests.pipeline.test_pipeline import PLAN, station
-from tests.pipeline.test_store import result
+from tests.support.pipeline import PLAN, result, station
 from wavescribe.config import StationsConfig
 from wavescribe.radio.bandplan import apply_policies
 from wavescribe.store import Store

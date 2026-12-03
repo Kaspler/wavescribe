@@ -126,6 +126,7 @@ def plan_detecting(
             if chosen:
                 raise
             continue
+        assert path is not None  # detects_languages is false without one
         return entry, path
     raise ModelError(NEEDS)
 

@@ -59,6 +59,7 @@ from wavescribe.dsp import NARROW_MARGIN_HZ, OFF_CENTRE_HZ
 from wavescribe.log import JsonFormatter
 from wavescribe.radio import bandplan, service
 from wavescribe.radio import scan as scanner
+from wavescribe.radio import walk as walker
 from wavescribe.radio.bandplan import STRICTNESS, mhz_text
 from wavescribe.radio.watch import Catch
 from wavescribe.sources import sdr
@@ -226,7 +227,7 @@ def world(
     stopped and let go after. ``granted``: then every kind is given the ordinary way (sent out,
     each kind confirmed), so every token has every kind, ``every`` is a plain control token and
     there is no barred one."""
-    from tests.radio.test_radio_keeper import radio_app
+    from tests.support.radio import radio_app
 
     (tmp_path / "bin").mkdir()
     for name in ("rtl_sdr", "rtl_power"):
@@ -238,6 +239,9 @@ def world(
     monkeypatch.setenv("FAKE_RTL_WORLD", json.dumps(SKY))
     monkeypatch.setenv("FAKE_RTL_PACE", "1")
     monkeypatch.setattr(service.holders, "held_elsewhere", dict)  # never this Mac's dongles
+    # A look here stays at each window only until its detector has looked: what it finds there
+    # is read, never how long it listened.
+    monkeypatch.setattr(walker, "DWELL_S", 0.1)
 
     log = tmp_path / "wavescribe.jsonl"
     handler = logging.FileHandler(log, encoding="utf-8")

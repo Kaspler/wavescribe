@@ -65,7 +65,7 @@ def test_a_snippet_marks_matches_around_the_first_one() -> None:
 def test_percent_and_underscore_are_themselves_and_apostrophes_match_each_other(
     tmp_path,
 ) -> None:
-    from tests.pipeline.test_store import result
+    from tests.support.pipeline import result
     from wavescribe.store import Store
 
     store = Store(tmp_path / "w.db")
@@ -97,7 +97,7 @@ def test_percent_and_underscore_are_themselves_and_apostrophes_match_each_other(
 
 
 def test_a_phrase_is_found_through_the_index_even_with_short_words(tmp_path) -> None:
-    from tests.pipeline.test_store import result
+    from tests.support.pipeline import result
     from wavescribe.store import HIT_END, HIT_START, Store
 
     store = Store(tmp_path / "w.db")

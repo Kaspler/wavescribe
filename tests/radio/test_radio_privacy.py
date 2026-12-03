@@ -7,9 +7,9 @@ from unittest.mock import MagicMock
 
 import pytest
 
-from tests.alerts.test_outputs import ALERT, UTTERANCE, Recorder
-from tests.pipeline.test_pipeline import station
-from tests.pipeline.test_store import result
+from tests.support.database import by_hand
+from tests.support.outputs import ALERT, UTTERANCE, Recorder
+from tests.support.pipeline import result, station
 from tests.support.wait import wait_for
 from wavescribe.config import ConfigError, parse_stations
 from wavescribe.outputs import OutputConfig, Outputs
@@ -302,7 +302,7 @@ def test_rows_stored_without_a_class_take_their_stations(tmp_path: Path) -> None
         store.add_transcript(result(sid, "kept a month ago", then))
     alert = Alert("water", "high", ["h"], "pt-PT", "kept a month ago", ["kept"], then, then)
     store.add_alert(alert)
-    with store._tx() as db:  # as schema 5 left them while amateur radio was set to "keep"
+    with by_hand(store.path) as db:  # as schema 5 left them while amateur radio was set to "keep"
         db.execute("UPDATE segments SET privacy = NULL")
     store.adopt_classes([replace(station("h"), privacy="amateur"), station("b")])
     assert store.recent("h")[0]["privacy"] == "amateur"

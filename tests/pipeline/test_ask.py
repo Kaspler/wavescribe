@@ -1,60 +1,12 @@
 # SPDX-License-Identifier: Apache-2.0
-import dataclasses
-import http.client
 import json
-from datetime import datetime
 from pathlib import Path
 
-from tests.pipeline.test_pipeline import station
-from tests.pipeline.test_store import result
 from tests.support.app import Running, make_app
-from wavescribe.ask import PLAN_SYSTEM, Asker
-from wavescribe.store import Store
+from tests.support.ask import HOUR, NOW, FakeLlm, llm_node, make_asker, post_question, stocked_store
+from tests.support.pipeline import result, station
+from wavescribe.ask import Asker
 from wavescribe.web.server import ASK_NO_LLM
-
-NOW = datetime(2026, 3, 4, 12, 0).timestamp()
-HOUR = 3600.0
-
-
-class FakeLlm:
-    """Answers the planning prompt with ``plan`` and the answer prompt with ``answer``."""
-
-    model_id = "fake-llm"
-
-    def __init__(self, plan: str | dict, answer: str = "Water is back on [1].") -> None:
-        self.plan = plan if isinstance(plan, str) else json.dumps(plan)
-        self.answer = answer
-        self.prompts: list[list[dict[str, str]]] = []
-        self.last_stats = {"prompt_tokens": 1}
-
-    def complete(self, messages, *, max_tokens=512, on_text=None) -> str:
-        self.prompts.append(messages)
-        text = self.plan if messages[0]["content"] == PLAN_SYSTEM else self.answer
-        if on_text:
-            for i in range(0, len(text), 5):
-                on_text(text[i : i + 5])
-        return text
-
-
-def stocked_store(tmp_path: Path) -> Store:
-    store = Store(tmp_path / "w.db")
-    rows = [
-        ("a", "Corte de água amanhã no centro da vila", NOW - 30 * HOUR, "Water cut tomorrow"),
-        ("a", "O abastecimento de água foi reposto", NOW - 2 * HOUR, "The water supply is back"),
-        ("b", "Previsão de chuva forte para a tarde", NOW - 1 * HOUR, "Heavy rain this afternoon"),
-        ("b", "Água engarrafada distribuída no pavilhão", NOW - 0.5 * HOUR, "Bottled water"),
-    ]
-    for sid, text, t, en in rows:
-        r = result(sid, text, t)
-        store.add_transcript(r)
-        r.translations["en"] = en
-        store.add_translations(r)
-    return store
-
-
-def make_asker(store: Store, llm: FakeLlm) -> Asker:
-    stations = [station("a"), station("b"), station("c", language="uk")]
-    return Asker(store, stations, lambda run, **_: (run(llm), True)[1], clock=lambda: NOW)
 
 
 def ask(asker: Asker, question: str, history=()) -> list[tuple[str, dict]]:
@@ -213,23 +165,6 @@ def test_why_an_answer_failed_stays_in_the_log(tmp_path: Path, caplog) -> None:
     store.close()
 
 
-def llm_node(store: Store) -> Running:
-    """An app behind its server (tests/support/app.py) over ``store``, its translator an LLM."""
-    node = Running(make_app(store.path.parent, "asking", store=store))
-    hub = node.app.hub
-    entry = dataclasses.replace(hub.plan.mt[0], backend="mlx-lm")  # an LLM translator
-    hub.plan = dataclasses.replace(hub.plan, mt=(entry, Path()))
-    return node
-
-
-def post_question(node: Running, headers: dict[str, str]) -> http.client.HTTPResponse:
-    """``POST /api/v1/ask``, the answer asked for as it is written, as the page asks."""
-    conn = http.client.HTTPConnection(*node.server.server_address, timeout=10)
-    sent = {"Content-Type": "application/json", "Accept": "text/event-stream", **headers}
-    conn.request("POST", "/api/v1/ask", json.dumps({"question": "water?"}), sent)
-    return conn.getresponse()
-
-
 def test_the_web_endpoint_streams_the_answer(tmp_path: Path) -> None:
     store = stocked_store(tmp_path)
     node = llm_node(store)
@@ -282,3 +217,28 @@ def test_a_row_from_a_wrong_clock_does_not_end_the_answer(tmp_path: Path) -> Non
     events = ask(make_asker(store, llm), "Há água?")
     assert events[-1][0] == "done"
     assert "last heard ?" in llm.prompts[0][1]["content"]
+
+
+def test_an_answer_through_the_api_cites_the_station_and_moment_of_each_line(
+    tmp_path: Path, monkeypatch
+) -> None:
+    """The README's "an answer ... cites the stations and moments it rests on", asked over
+    ``POST /api/v1/ask`` of a real Asker whose model is a stand-in."""
+    store = stocked_store(tmp_path)
+    node = llm_node(store)
+    plan = {
+        "stations": [],
+        "from": "2026-03-04 00:00",
+        "to": "2026-03-04 12:00",
+        "terms": ["água"],
+        "overview": False,
+    }
+    monkeypatch.setattr(node.app.hub, "asker", make_asker(store, FakeLlm(plan)))
+    try:
+        status, data = node.call("POST", "/api/v1/ask", {"question": "Is there water again?"})
+        assert status == 200, data
+        assert data["answer"] == "Water is back on [1]."
+        cited = [(s["n"], s["station"], s["name"], s["t_start"]) for s in data["sources"]]
+        assert cited == [(1, "a", "a", NOW - 2 * HOUR), (2, "b", "b", NOW - 0.5 * HOUR)]
+    finally:
+        node.close()

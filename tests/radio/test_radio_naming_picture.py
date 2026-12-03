@@ -27,7 +27,6 @@ from wavescribe.dsp.activity import ActivityDetector
 from wavescribe.dsp.wfm import iq_from_u8
 from wavescribe.radio import receiver, service
 from wavescribe.radio import scan as S
-from wavescribe.radio.catalog import Catalog
 
 RATE = S.NAMING_RATE
 FAKE_POWER = Path(__file__).parents[1] / "fake_rtl_power.py"
@@ -191,7 +190,6 @@ def held_naming(tmp_path: Path, monkeypatch: pytest.MonkeyPatch):
 
     monkeypatch.setattr(receiver, "IqLines", Held)  # look.py imports it when a look names
     r = Running(make_app(tmp_path))
-    r.app._radio = service.RadioService(r.app, Catalog(tmp_path / "radio"))
     r.app.settings.update(lambda d: d.setdefault("radio", {}).update(region="cept"))
     dongle = {"id": "x", "serial": "SN0042", "center_mhz": 445.85, "gain_db": 30}
     assert r.call("POST", "/api/v1/receivers", dongle)[0] == 200
@@ -236,4 +234,6 @@ def test_while_a_look_names_stations_its_waterfall_draws_the_iq_they_are_read_fr
     named = sorted((s.get("rds") or {}).get("ps") for s in job["signals"])
     assert named == ["RIVER", "VALLEY"]
     assert r.app.radio.looking("x") == (None, None)
+    # Past the surface on purpose: no route says whether the look still holds the IQ
+    # picture, and one kept after naming is memory that never comes back.
     assert r.app.radio._look_job.lines == {}  # no picture kept once naming is over

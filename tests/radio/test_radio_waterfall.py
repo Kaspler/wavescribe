@@ -14,22 +14,22 @@ from pathlib import Path
 import numpy as np
 import pytest
 
-from tests.radio.test_radio_claims import power  # noqa: F401
-from tests.radio.test_radio_keeper import A, B, radio_app, sky, stations, view  # noqa: F401
 from tests.support.app import Running
+from tests.support.radio import (  # noqa: F401
+    A,
+    B,
+    power,
+    radio_app,
+    sky,
+    stations,
+    view,
+)
 from tests.support.wait import wait_for
+from tests.support.waterfall import URL, waterfall
 from wavescribe.radio import live, service, views
 from wavescribe.sources import sdr
 
 pytestmark = pytest.mark.usefixtures("sky")  # the stand-in rtl_sdr, from test_radio_keeper
-
-URL = "/api/manage/radio/receivers/{}/waterfall"
-
-
-def waterfall(r: Running, rid: str, since: float | None = None) -> dict:
-    status, w = r.call("GET", URL.format(rid) + (f"?since={since}" if since is not None else ""))
-    assert status == 200, w
-    return w
 
 
 def lines(w: dict) -> np.ndarray:
@@ -236,7 +236,7 @@ def test_the_hand_tuner_takes_a_receiver_that_is_only_looked_at(tmp_path: Path) 
     r = radio_app(tmp_path, stations(), [])
     try:
         assert drawn(r, "a", n=1)["viewing"]
-        status, tuned = r.call("POST", "/api/manage/live/a", {"mhz": 145.5})
+        status, tuned = r.call("POST", "/api/v1/radio/hand/a", {"mhz": 145.5})
         assert status == 200 and tuned["center_mhz"] != 92.0, tuned
         assert r.app.views.viewed() == set()
         w = drawn(r, "a", n=1)  # the hand tuner's waterfall, where it took the dongle

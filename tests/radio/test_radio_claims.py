@@ -6,9 +6,6 @@ is not undone by it."""
 
 from __future__ import annotations
 
-import os
-import stat
-import sys
 import threading
 import time
 from collections.abc import Callable
@@ -16,7 +13,8 @@ from pathlib import Path
 
 import pytest
 
-from tests.radio.test_radio_keeper import radio_app, sky, stations, view  # noqa: F401
+from tests.support.radio import power as power  # a fixture
+from tests.support.radio import radio_app, sky, stations, view  # noqa: F401
 from tests.support.wait import wait_for
 from wavescribe import admin
 
@@ -26,7 +24,7 @@ pytestmark = pytest.mark.usefixtures("sky")  # the stand-in rtl_sdr, from test_r
 def test_the_hand_tuner_inside_the_window_shares_the_receiver(tmp_path: Path) -> None:
     r = radio_app(tmp_path, stations(), [])
     try:
-        status, tuned = r.call("POST", "/api/manage/live/a", {"mhz": 92.4})
+        status, tuned = r.call("POST", "/api/v1/radio/hand/a", {"mhz": 92.4})
         assert status == 200 and tuned["center_mhz"] == 92.0, tuned  # the dongle stays put
         r.app.start_station("valley")
         wait_for(lambda: r.app.running() == {"valley"})
@@ -42,7 +40,7 @@ def test_the_hand_tuner_inside_the_window_shares_the_receiver(tmp_path: Path) ->
         wait_for(lambda: r.app.running() == {"valley"})
         assert r.app.live.is_open("a")  # both again
 
-        assert r.call("DELETE", "/api/manage/live/a")[0] == 200
+        assert r.call("DELETE", "/api/v1/radio/hand/a")[0] == 200
         time.sleep(0.5)
         assert r.app.running() == {"valley"}
     finally:
@@ -53,7 +51,7 @@ def test_the_hand_tuner_elsewhere_holds_it_until_it_lets_go(tmp_path: Path) -> N
     r = radio_app(tmp_path, stations(), ["valley"])
     try:
         wait_for(lambda: r.app.running() == {"valley"})
-        status, tuned = r.call("POST", "/api/manage/live/a", {"mhz": 98.3, "pause": True})
+        status, tuned = r.call("POST", "/api/v1/radio/hand/a", {"mhz": 98.3, "pause": True})
         assert status == 200 and tuned["center_mhz"] != 92.0, tuned
         assert r.app.running() == set()
         assert view(r, "valley")["waiting"] == "held" and view(r, "valley")["kept"]
@@ -61,7 +59,7 @@ def test_the_hand_tuner_elsewhere_holds_it_until_it_lets_go(tmp_path: Path) -> N
             r.app.start_station("hill")
         r.app.keeper.reconcile()  # as any change would: it leaves the receiver alone
         assert r.app.running() == set()
-        assert r.call("DELETE", "/api/manage/live/a")[0] == 200
+        assert r.call("DELETE", "/api/v1/radio/hand/a")[0] == 200
         wait_for(lambda: r.app.running() == {"valley"})
     finally:
         r.close()
@@ -70,7 +68,7 @@ def test_the_hand_tuner_elsewhere_holds_it_until_it_lets_go(tmp_path: Path) -> N
 def test_letting_the_hand_tuner_go_starts_what_waited_for_the_receiver(tmp_path: Path) -> None:
     r = radio_app(tmp_path, stations(), ["river"])  # waits: A doesn't hear it
     try:
-        status, tuned = r.call("POST", "/api/manage/live/a", {"mhz": 145.5})
+        status, tuned = r.call("POST", "/api/v1/radio/hand/a", {"mhz": 145.5})
         assert status == 200 and tuned["center_mhz"] != 92.0, tuned
         # My setup puts A where River is meanwhile (it is the tuner's to move now).
         r.app.settings.update(
@@ -80,7 +78,7 @@ def test_letting_the_hand_tuner_go_starts_what_waited_for_the_receiver(tmp_path:
         )
         r.app._reload()
         assert r.app.running() == set() and view(r, "river")["waiting"] == "held"
-        assert r.call("DELETE", "/api/manage/live/a")[0] == 200  # nothing was paused for it
+        assert r.call("DELETE", "/api/v1/radio/hand/a")[0] == 200  # nothing was paused for it
         wait_for(lambda: r.app.running() == {"river"})
     finally:
         r.close()
@@ -148,19 +146,6 @@ def test_a_pause_during_a_move_lets_go_of_what_it_starts(tmp_path: Path) -> None
         wait_for(lambda: r.app.running() == {"river"})
     finally:
         r.close()
-
-
-@pytest.fixture
-def power(request: pytest.FixtureRequest, tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
-    """The stand-in rtl_power beside the stand-in rtl_sdr, hanging once open, as a long scan
-    does: the scan runs until it is cancelled."""
-    request.getfixturevalue("sky")
-    exe = tmp_path / "bin" / "rtl_power"
-    fake = Path(__file__).parents[1] / "fake_rtl_power.py"
-    exe.write_text(f'#!/bin/sh\nexec "{sys.executable}" "{fake}" "$@"\n')
-    exe.chmod(exe.stat().st_mode | stat.S_IEXEC)
-    monkeypatch.setenv("FAKE_POWER_HANG", "1")
-    assert os.access(exe, os.X_OK)
 
 
 def test_a_scan_started_during_a_move_pauses_what_the_move_starts(
@@ -239,8 +224,8 @@ def test_a_hand_tuner_that_fails_to_reopen_gives_the_receiver_back(tmp_path: Pat
             raise LiveError("the dongle wouldn't open")
 
         r.app.live._open = broken
-        status, err = r.call("POST", "/api/manage/live/a", {"mhz": 145.5, "pause": True})
-        assert status == 400 and "wouldn't open" in err["error"], err
+        status, err = r.call("POST", "/api/v1/radio/hand/a", {"mhz": 145.5, "pause": True})
+        assert status == 409 and "wouldn't open" in err["error"], err
         wait_for(lambda: r.app.running() == {"valley"})  # stopped for it, started again
         assert not r.app.live.is_open("a") and view(r, "valley")["waiting"] is None
     finally:
@@ -264,7 +249,7 @@ def test_nothing_starts_once_the_app_closes(tmp_path: Path) -> None:
     r = radio_app(tmp_path, stations(), ["valley"])
     try:
         wait_for(lambda: r.app.running() == {"valley"})
-        status, _ = r.call("POST", "/api/manage/live/a", {"mhz": 145.5, "pause": True})
+        status, _ = r.call("POST", "/api/v1/radio/hand/a", {"mhz": 145.5, "pause": True})
         assert status == 200 and r.app.running() == set()
         r.app.close()  # the tuner goes; what it paused doesn't come back
         time.sleep(1.0)

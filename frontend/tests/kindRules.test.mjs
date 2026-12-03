@@ -5,7 +5,24 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
-import { daysOf, heardEver, keptLine, kindWarning, offerOf } from "../src/lib/kinds.ts";
+import {
+  daysOf,
+  heardEver,
+  keptLine,
+  kindWarning,
+  offerOf,
+  tickWarning,
+} from "../src/lib/kinds.ts";
+import {
+  chosenDays,
+  daysValue,
+  KEPT_COLS,
+  keptFoot,
+  keptKinds,
+  keptRow,
+} from "../src/manage/kept.ts";
+import { onlineWords } from "../src/manage/confirmWords.ts";
+import { caughtNone } from "../src/reading/colNote.ts";
 
 const src = (f) => readFileSync(new URL(`../src/${f}`, import.meta.url), "utf8");
 const FACT = "No decoder for it: it shows that a signal is there.";
@@ -60,37 +77,49 @@ test("an act's offer, what is kept and the warning, each null where the server s
 });
 
 test("What's kept holds no list of kinds: the rows are the server's policies", () => {
-  const r = src("manage/Radio.tsx");
-  assert.match(
-    r,
-    /const classes = Object\.keys\(v\.policies \?\? \{\}\)\.filter\(\(c\) => c !== "broadcast"\);/,
-  );
-  assert.doesNotMatch(r, /\["amateur", "utility", "private", "digital"\]/);
+  assert.deepEqual(keptKinds({ broadcast: {}, private: {}, amateur: {}, digital: {} }), [
+    "private",
+    "amateur",
+    "digital",
+  ]);
+  assert.deepEqual(keptKinds({ broadcast: {}, marine: {} }), ["marine"]); // one it never heard of
+  assert.deepEqual(keptKinds(null), []);
 });
 
 test("each row says what it keeps, and a kind with nothing to hear has no sound switch", () => {
-  const r = src("manage/Radio.tsx");
-  assert.match(r, /const hearable = heardEver\(confs\?\.kind_rules, cls\);/);
-  assert.match(r, /\{line && <span className="rd-sub rd-kept-line">\{line\}<\/span>\}/);
-  assert.match(
-    r,
-    /\{hearable\s+\?\s+\(?\s*<Switch\s+label=\{`\$\{label\}: keep audio`\}(?:(?!\/>)[^])*\/>\s*\)?\s+:\s+\(?\s*<span className="m-muted">nothing to hear<\/span>\s*\)?\s*\}/,
+  assert.deepEqual(
+    KEPT_COLS.map((c) => c.label),
+    ["Kind of radio", "Kept for", "Audio kept", "Leaves this machine"],
   );
-  assert.match(
-    r,
-    /k === "never" \? "Not kept" : l/,
-    "Never isn't 'shown live only' for what is never heard",
-  );
-  assert.match(
-    r,
-    /cols=\{\[\s*\{ label: "Kind of radio" \},\s+\{ label: "Kept for" \},\s+\{ label: "Audio kept" \},\s+\{ label: "Leaves this machine" \},?\s*\]\}/,
-  );
+  const amateur = keptRow(RULES, "amateur", 7);
+  assert.equal(amateur.hearable, true);
+  assert.equal(amateur.line, "Words kept 7 days");
+  assert.deepEqual(amateur.options[0], ["never", "Never: shown live only"]);
+  // nothing of it is ever heard: no sound switch, and Never isn't "shown live only"
+  const digital = keptRow(RULES, "digital", "keep");
+  assert.equal(digital.hearable, false);
+  assert.equal(digital.line, "Frequency and time of each find kept");
+  assert.deepEqual(digital.options[0], ["never", "Not kept"]);
+  assert.deepEqual(digital.options.at(-1), ["keep", "Like broadcast stations"]);
 });
 
-test("the page state and the confirmations carry the rules", () => {
-  assert.match(src("lib/live.ts"), /S\.kindRules = state\.kind_rules \?\? null;/);
-  assert.match(src("lib/types.ts"), /kind_rules\?: KindRules;/);
-  assert.match(src("manage/confirmWords.ts"), /kind_rules\?: KindRules;/);
+test("the page state carries the rules", async () => {
+  const { S, loadState } = await import("../src/lib/live.ts");
+  const was = globalThis.fetch;
+  globalThis.fetch = async () =>
+    Response.json({
+      stations: [],
+      recent: [],
+      alerts: [],
+      kind_rules: RULES,
+      status: { stations: {} },
+    });
+  try {
+    await loadState();
+    assert.deepEqual(S.kindRules, RULES);
+  } finally {
+    globalThis.fetch = was;
+  }
   assert.match(
     readFileSync(new URL("../../docs/GETTING_STARTED.md", import.meta.url), "utf8"),
     /for\n  digital radio, the frequency and time of each find; each row says which under its choice, and\n  how long the frequency and time of that kind's finds are kept\)/,
@@ -98,7 +127,7 @@ test("the page state and the confirmations carry the rules", () => {
 });
 
 test("Caught says which kinds come there and which a confirmation opens, from the rules", async () => {
-  const { kindsFor } = await import("../src/lib/kinds.ts");
+  const { kindName, kindsFor } = await import("../src/lib/kinds.ts");
   const { T } = await import("../src/reading/strings.ts");
   const rules = {
     broadcast: { offers: { caught: { now: true, after: null, fact: null } } },
@@ -127,33 +156,37 @@ test("Caught says which kinds come there and which a confirmation opens, from th
     /private|digital/,
     "a kind with a fact isn't named",
   );
-  const col = src("reading/Column.tsx");
-  assert.match(
-    col,
-    /const k = kindsFor\(S\.kindRules, "caught"\);\n  if \(!k\) return T\.caughtNone;/,
+  // the column's own line, from the rules and the kinds' names; the fixed one without rules
+  const names = { private: { label: "Private radio", name: "private radio" } };
+  assert.equal(
+    caughtNone(rules, names),
+    T.caughtNoneFor(
+      ["broadcast", "amateur"].map((k) => kindName(names, k)),
+      [{ label: "Private radio", act: "keep_more" }],
+    ),
   );
-  assert.match(col, /<p className="col-empty">\{caughtNone\(\)\}<\/p>/);
+  assert.equal(caughtNone(null, names), T.caughtNone);
 });
 
 test("every tick carries its kind's warning until given, except where its place shows its own", () => {
-  const c = src("manage/Confirm.tsx");
-  assert.match(c, /const warn = warning && !on \? kindWarning\(S\.kindNames, ask\.kind\) : null;/);
-  assert.match(
-    c,
-    /\{warn && <p className="cf-warn">\{warn\}<\/p>\}\n\s+\{!on &&\s+\(?\s*<AskedAgain\s+what="confirmations"(?:(?!\/>)[^])*\/>\s*\)?\}\n\s+<NeedTick/,
-  );
+  const names = { private: { label: "Private radio", warning: "Check the law where you are." } };
+  assert.equal(tickWarning(names, "private", true, false), "Check the law where you are.");
+  assert.equal(tickWarning(names, "private", true, true), null, "given: no warning");
+  assert.equal(tickWarning(names, "private", false, false), null, "its place shows its own");
+  assert.equal(tickWarning(names, "amateur", true, false), null, "a kind with none");
+  // where models run shows the kind's own warning beside its switch (wiring: the prop each of
+  // its two ticks is given, which nothing else here can see)
   const w = src("manage/WhereModels.tsx");
-  assert.equal(
-    (w.match(/<ConfirmTick\s(?:(?!\/>)[^])*warning=\{false\}\s+\/>/g) || []).length,
-    2,
-    "where models run shows the kind's own warning beside its switch",
-  );
-  assert.doesNotMatch(w, /const ORDER = \[/);
-  assert.match(w, /\{Object\.keys\(classes\)\.map\(\(cls\) => \{/);
-  assert.match(
-    w,
-    /\{!row\.switchable && row\.online \?\s+\(?\s*<span className="jb-kind-v">Always goes<\/span>/,
-  );
+  assert.equal((w.match(/<ConfirmTick\s(?:(?!\/>)[^])*warning=\{false\}\s+\/>/g) || []).length, 2);
+  // what may go online, each row as the server gives it
+  assert.deepEqual(onlineWords({ switchable: false, online: true }), {
+    fixed: "Always goes",
+    label: "",
+  });
+  assert.equal(onlineWords({ switchable: false, online: false }).fixed, "Stays on this Mac");
+  assert.deepEqual(onlineWords({ switchable: true, online: true }), { fixed: null, label: "Goes" });
+  assert.equal(onlineWords({ switchable: true, waits: true }).label, "Waits for your confirmation");
+  assert.equal(onlineWords({ switchable: true }).label, "Stays here");
 });
 
 test("each What's kept row says how long where its finds were heard is kept, the foot only without it", async () => {
@@ -178,23 +211,26 @@ test("each What's kept row says how long where its finds were heard is kept, the
   );
   assert.equal(foundLine(rules, "digital"), null);
   assert.equal(foundLine(null, "amateur"), null);
-  const r = src("manage/Radio.tsx");
-  assert.match(
-    r,
-    /\{found && <span className="rd-sub rd-kept-line rd-found-line">\{found\}<\/span>\}/,
+  assert.equal(
+    keptRow(rules, "amateur", 7).found,
+    "The frequency and time of each find are kept 7 days, as its words are.",
+  );
+  assert.equal(keptRow(rules, "digital", "never").found, null);
+  // the foot says where private radio was found only where no row says it
+  assert.equal(
+    keptFoot(rules, ["amateur", "digital"]),
+    "Changes apply at once, also to what's already kept: a shorter time removes older text within a minute. " +
+      '"Leaves this machine" covers the text feed, webhooks, mesh messages and other Wavescribes following this one. ' +
+      "An alert carries what was said where that kind's text is kept.",
   );
   assert.match(
-    r,
-    /applies\.\s*\{foundLine\(confs\?\.kind_rules, "broadcast"\) &&\s+\(?\s*<span className="rd-sub rd-found-line">/,
+    keptFoot(null, ["amateur"]),
+    /within a minute\. Where private radio was found is kept as long as its text: with "Never", only until Wavescribe stops, and choosing "Never" again removes what was saved of it at once\. "Leaves/,
   );
-  assert.match(
-    r,
-    /\{!classes\.some\(\(c\) => foundLine\(confs\?\.kind_rules, c\)\) &&\s+'Where private radio was found is kept/,
-  );
-  assert.match(r, /within\s+a minute\.\{" "\}/, "the foot's sentences keep their space");
 });
 
 test("adding a station asks with its kind's warning beside the tick, as every listening tick does", () => {
+  // wiring: the warning the dialog hands its tick, which nothing else here can see
   const k = src("shell/KeepDialog.tsx");
   assert.match(
     k,
@@ -208,12 +244,17 @@ test('a kind\'s days are a number, "keep" or "never": What\'s kept writes them s
   assert.equal(daysOf("keep"), null);
   assert.equal(daysOf(3), 3);
   assert.equal(daysOf(null), null); // an older answer: as long as the store keeps text
-  const r = src("manage/Radio.tsx");
-  assert.match(r, /\[\s*\["never", "Never: shown live only"\]/);
-  assert.match(
-    r,
-    /e\.target\.value === "keep" \|\| e\.target\.value === "never"\s+\? e\.target\.value\s+: \+e\.target\.value/,
-  );
-  assert.doesNotMatch(r, /\["0", "Never/);
-  assert.match(src("manage/Confirm.tsx"), /w\.back_to_days === 0 \? "never"/);
+  // the choice: Never is "never", not 0; what it sends back is the server's own form
+  assert.equal(keptRow(RULES, "amateur", "never").value, "never");
+  assert.equal(keptRow(RULES, "amateur", "keep").value, "keep");
+  assert.ok(!keptRow(RULES, "amateur", 7).options.some(([v]) => v === "0"));
+  assert.deepEqual(keptRow(RULES, "amateur", 14).options.at(-1), ["14", "14 days"]); // its own
+  assert.equal(chosenDays("never"), "never");
+  assert.equal(chosenDays("keep"), "keep");
+  assert.equal(chosenDays("30"), 30);
+  // taking a confirmation back sets the kind's default days in the same form
+  assert.equal(daysValue(daysOf(0)), "never");
+  assert.equal(daysValue(daysOf("never")), "never");
+  assert.equal(daysValue(daysOf(null)), "keep");
+  assert.equal(daysValue(daysOf(7)), 7);
 });

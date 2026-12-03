@@ -2,9 +2,12 @@
 // server keeps at most one (POST /api/manage/ear starts it, replacing any other; DELETE stops it;
 // GET and the status event say what it plays); where no window holds the frequency it borrows a
 // receiver that reaches it, by the server's rules (loan.ts), and nothing heard is kept or
-// written. It can also hear whoever talks on a band's channels (POST /ear/scan): it goes to
-// whichever one someone talks on. Here: its answers read, what the screen knows of it, and what
-// the Selected panel says about one frequency. No page in it, so it can be tested without one.
+// written. It can also hear whoever talks on a band's channels (POST /api/v1/radio/ear/scan): it
+// goes to whichever one someone talks on. Here: its answers read, what the screen knows of it,
+// and what the Selected panel says about one frequency. No page in it, so it can be tested
+// without one.
+import type { ConfirmRadioKind, HearWhoeverTalks } from "../lib/api-types";
+import { ApiError, v1 } from "../lib/http";
 import { openNow } from "../lib/kinds";
 import {
   LOAN,
@@ -156,8 +159,9 @@ export interface EarRefusal {
   code: string | null;
   message: string;
   nearest: { id: string; center_mhz: number } | null;
-  /** acknowledge: the server's sentence the person confirms for that kind of radio. */
+  /** acknowledge: the server's sentence the person confirms for that kind of radio, and the kind. */
   says?: string | null;
+  kind?: string | null;
   /** Taking the one receiver that reaches it would stop something: what (loan.ts); it may come
    * with acknowledge, so the kind's question and what the receiver leaves are one panel. */
   wouldStop?: WouldStop | null;
@@ -181,7 +185,9 @@ export function earRefusalOf(
     code: e.code ?? null,
     message: e.message,
     nearest: id && c != null ? { id, center_mhz: c } : null,
-    ...(e.code === "acknowledge" ? { says: str(e.data.says) } : {}),
+    ...(e.code === "acknowledge"
+      ? { says: str(e.data.says), kind: str(e.data.kind ?? e.data.privacy) }
+      : {}),
     ...loanParts(e.code ?? null, e.data, e.message),
   };
 }
@@ -359,12 +365,13 @@ export interface EarAsk {
 }
 
 /** Hearing whoever talks on these channels: how they are heard (`mode`, a channel width), the
- * person's confirmation, and only on `receiver` where given. */
+ * person's confirmation (`acknowledge`: the kind of radio whose sentence they ticked, else null),
+ * and only on `receiver` where given. */
 export interface ScanAsk {
   freqs_mhz: number[];
   mode: string;
   channel_khz?: number | null;
-  acknowledge?: boolean;
+  acknowledge?: string | null;
   receiver?: string | null;
 }
 
@@ -398,9 +405,38 @@ function once<T>(ask: object, send: () => Promise<T>): Promise<T> {
   return p;
 }
 
-/** The ear's requests over `call`; a server without the route (404, no code) throws NoEar, and
- * stopping an ear there is nothing to do. */
-export function earClient(call: Call): EarClient {
+/** What Hear whoever talks asks: /api/v1's request, and the kind of radio whose sentence the
+ * person ticked (null for none). */
+export type ScanBody = HearWhoeverTalks["body"] & { acknowledge: string | null };
+
+/** Hear whoever talks, through /api/v1, which takes a whole band's channels in one request. The
+ * person's tick is never part of it there: refused for the very kind they ticked, that kind is
+ * confirmed by its own call (POST /api/v1/radio/confirmations/<kind>/listen), once, and the scan
+ * asked again. A refusal for any other kind is thrown, so its own sentence is shown: a tick
+ * confirms only the kind it was shown for. */
+export async function scanThroughV1({ acknowledge, ...ask }: ScanBody): Promise<unknown> {
+  let confirmed = false;
+  for (;;) {
+    try {
+      return await v1("POST", "/api/v1/radio/ear/scan", { body: ask });
+    } catch (e) {
+      const d = e instanceof ApiError && e.code === "acknowledge" ? e.data : null,
+        kind = d?.kind ?? d?.privacy;
+      if (confirmed || !acknowledge || kind !== acknowledge) throw e;
+      confirmed = true;
+      await v1("POST", "/api/v1/radio/confirmations/{kind}/{act}", {
+        params: { kind: kind as ConfirmRadioKind["params"]["kind"], act: "listen" },
+      });
+    }
+  }
+}
+
+/** The ear's requests over `call`, and Hear whoever talks over `scanned`; a server without the
+ * route (404, no code) throws NoEar, and stopping an ear there is nothing to do. */
+export function earClient(
+  call: Call,
+  scanned: (body: ScanBody) => Promise<unknown> = scanThroughV1,
+): EarClient {
   const or = async <T>(f: () => Promise<T>): Promise<T> => {
     try {
       return await f();
@@ -425,10 +461,10 @@ export function earClient(call: Call): EarClient {
     scan: (req) =>
       or(async () =>
         earOf(
-          await call("POST", "/ear/scan", {
+          await scanned({
             freqs_mhz: req.freqs_mhz,
             mode: req.mode,
-            acknowledge: !!req.acknowledge,
+            acknowledge: req.acknowledge ?? null,
             ...(req.channel_khz != null ? { channel_khz: req.channel_khz } : {}),
             ...(req.receiver ? { receiver: req.receiver } : {}),
           }),

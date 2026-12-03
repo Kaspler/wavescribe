@@ -1141,7 +1141,7 @@ class Doctor:
     def _setup_via_serve(client: Any, rid: str) -> dict[str, Any] | None:
         import time
 
-        path = f"/api/manage/radio/receivers/{rid}/check"
+        path = f"/api/v1/radio/receivers/{rid}/check"  # as the person on this machine
         client.post(path, {})
         deadline = time.monotonic() + SETUP_WAIT_S
         while time.monotonic() < deadline:

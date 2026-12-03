@@ -123,6 +123,7 @@ FM_HAND = 97.5  # where the hand tuner takes D, free once its scan is stopped
 # A steady signal planted in A's window, private radio: its level is the every-kind token's.
 PLANTED_HZ = RECEIVER_HZ + 400_000
 NOTHING_HZ = 170_986_200  # private radio where nothing is found, saved, noted or heard
+QUIET_S = 1.0  # the events stream, read past the pause until it has said nothing this long
 GIVEN = frozenset({"broadcast", "amateur"})  # the kinds the barred token is given
 
 # A line said on the tuned station (private radio, kept here) and its translation: no answer
@@ -446,13 +447,17 @@ class Walk:
             "/api/v1/events?events=utterance,alert,status,rds,scan&format=ndjson",
             headers={"Authorization": f"Bearer {self.who}"},
         )
+        stream = conn.sock
         resp = conn.getresponse()
         lines: list[Any] = []
+        paused = False
         try:
             assert resp.status == 200, resp.read()
             say(self.w)
             self.by("POST", "/pause")
-            deadline = time.monotonic() + 5  # read on past the status: what came before it
+            # Read on past the status that says paused, for what the pause brings after it (the
+            # lines of the stations it stops), until nothing more comes for QUIET_S.
+            deadline = time.monotonic() + 5
             while time.monotonic() < deadline:
                 try:
                     line = resp.readline().decode()
@@ -460,11 +465,14 @@ class Walk:
                     break
                 if line.strip():
                     lines.append(json.loads(line))
+                    if lines[-1].get("type") == "status" and lines[-1].get("paused"):
+                        paused = True
+                        stream.settimeout(QUIET_S)
         finally:
             resp.close()
             conn.close()
             self.by("POST", "/resume")
-        assert any(e.get("type") == "status" for e in lines), lines
+        assert paused, lines
         self.bodies["GET /events (over a pause)"] = ("GET /events", 200, lines)
 
     def agent(self, *, wait: bool = False) -> None:

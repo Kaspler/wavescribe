@@ -889,6 +889,13 @@ def last_listing_error() -> dict[str, str] | None:
     return None if failure is None else {"error": failure.error, "detail": failure.detail}
 
 
+def forget_failure() -> None:
+    """Forgets why the last listing failed, without a log line: the next failure is said as
+    new, and nothing is said of a recovery."""
+    global _failure
+    _failure = None
+
+
 DONGLES_FOR_S = 5.0  # the page asks on every load of several screens: one listing serves them
 _listed: tuple[object, float, list[dict[str, str]]] | None = None
 _listing = threading.RLock()  # one rtl_test at a time, and one listing for those asking together
@@ -908,6 +915,13 @@ def recent_dongles() -> list[dict[str, Any]]:
             _listed = (listing, now, listing())
         serials = [d["serial"] for d in _listed[2]]
         return [{**d, "shared": serials.count(d["serial"]) > 1} for d in _listed[2]]
+
+
+def forget_listing() -> None:
+    """Forgets the listing of the last few seconds: the next ``recent_dongles`` lists afresh."""
+    global _listed
+    with _listing:
+        _listed = None
 
 
 def reads_as_index(serial: str) -> bool:

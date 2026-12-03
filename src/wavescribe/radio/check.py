@@ -1,7 +1,7 @@
 # SPDX-License-Identifier: Apache-2.0
 """Check my setup: one receiver, from its USB cable to its antenna, step by step, stopping at
 the first step that finds a problem, except that a line on one of its stations goes on to the
-last step (``/api/manage/radio/receivers/<id>/check``, ``wavescribe doctor --receiver``).
+last step (``/api/v1/radio/receivers/<id>/check``, ``wavescribe doctor --receiver``).
 
 1. **usb**: does macOS see the dongle (its USB registry, nothing opened: radio/holders.py)?
 2. **open**: can Wavescribe open it? The first sweep below is the test: another program holding

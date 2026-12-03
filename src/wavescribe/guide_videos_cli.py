@@ -12,6 +12,8 @@ import sys
 from pathlib import Path
 from typing import Any
 
+from wavescribe import platform
+
 
 def _data(args: argparse.Namespace) -> Path:
     from wavescribe.home import DATA_DIR
@@ -66,16 +68,17 @@ def render(out: dict[str, Any]) -> str:
     videos = out.get("videos") or []
     if not videos:
         return "No screen videos are listed for this version of Wavescribe."
-    left = f", {out['left_mb']} MB of it to download" if out.get("left_mb") else ", all on this Mac"
+    here = f"on this {platform.MACHINE}"
+    left = f", {out['left_mb']} MB of it to download" if out.get("left_mb") else f", all {here}"
     lines = [
         f"The screen videos: {len(videos)}, {out['total_mb']} MB{left}. Recorded on version "
         f"{out['made_on']} by {out['source']}, under {out['licence']}."
     ]
     for v in videos:
         where = {
-            "shipped": "on this Mac (it comes with Wavescribe)",
-            "downloaded": "on this Mac (downloaded)",
-        }.get(v.get("where") or "", "not on this Mac")
+            "shipped": f"{here} (it comes with Wavescribe)",
+            "downloaded": f"{here} (downloaded)",
+        }.get(v.get("where") or "", f"not {here}")
         earlier = "" if v.get("current", True) else "; recorded on an earlier version"
         lines.append(f"  {v['screen']}: {v['duration_s']:g} s, {v['size_mb']} MB, {where}{earlier}")
     if out.get("left_mb"):
@@ -86,13 +89,14 @@ def render(out: dict[str, Any]) -> str:
 
 
 def add_parser(sub: Any) -> None:
+    here = f"on this {platform.MACHINE}"
     p = sub.add_parser("guides", help="the guides' short videos for each screen of the page")
     kinds = p.add_subparsers(dest="guides_part", metavar="PART", required=True)
     v = kinds.add_parser(
         "videos",
         help="list, download or remove the short videos for each screen",
         description="The short videos beside the notes on each screen of the page: which this "
-        "version lists and which are on this Mac (the default), downloading them (only this "
+        f"version lists and which are {here} (the default), downloading them (only this "
         "reaches the internet), and removing the downloaded copy.",
     )
     v.add_argument(
@@ -104,8 +108,8 @@ def add_parser(sub: Any) -> None:
         "--data", metavar="DIR", help="the data folder the downloaded copy is in (default `data`)"
     )
     acts = v.add_subparsers(dest="action", metavar="ACTION")
-    acts.add_parser("list", help="which videos this version lists, and which are on this Mac")
-    d = acts.add_parser("download", help="download the videos not on this Mac (resumes)")
+    acts.add_parser("list", help=f"which videos this version lists, and which are {here}")
+    d = acts.add_parser("download", help=f"download the videos not {here} (resumes)")
     d.set_defaults(network=True, terms_action="download")
     acts.add_parser("remove", help="remove the downloaded copy (never those that come with it)")
     v.set_defaults(func=cmd_guide_videos)

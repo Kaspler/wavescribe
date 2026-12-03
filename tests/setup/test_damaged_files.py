@@ -16,9 +16,9 @@ from pathlib import Path
 
 import pytest
 
-from tests.pipeline.test_pipeline import ENTRY
-from tests.setup.test_ready import ready_file, serve_env
 from tests.support.app import make_app
+from tests.support.pipeline import ENTRY
+from tests.support.serve import ready_file, serve_env
 from wavescribe import damaged, terms
 from wavescribe.config import ConfigError, parse_stations
 from wavescribe.radio import confirmations
@@ -114,13 +114,13 @@ def test_a_damaged_alerts_toml_is_left_and_the_examples_rules_stand_in(tmp_path:
     app = make_app(tmp_path)
     path = tmp_path / "node" / "alerts.toml"
     path.write_text("[rules\n")
-    raw, used = app._alert_raw()
-    assert used is not None and used.name == "alerts.example.toml" and raw
+    view = app.rules_view()  # as Settings -> Alerts reads them
+    assert Path(view["file"]).name == "alerts.example.toml" and view["rules"]
     assert path.read_text() == "[rules\n"
     wrong = damaged.problem()
     assert wrong is not None and wrong.startswith(f"Line 1 of {path} can't be read (")
     assert "example's alert rules are used instead" in wrong
-    app._alert_raw()  # read again, as a page change does: said once
+    app.rules_view()  # read again, as a page change does: said once
     assert len(damaged.view()) == 1
 
 

@@ -13,28 +13,20 @@ import signal
 import subprocess
 import sys
 import urllib.parse
-from collections.abc import Iterator
-from contextlib import contextmanager
 from pathlib import Path
 
 import pytest
 
 from tests.helpers import free_port
-from tests.pipeline.test_pause import STATIONS, EndlessSource
-from tests.setup.test_ready import ready_file, start_serve
+from tests.support.agent import PAUSE_KEYS, TOOL_STATION_KEYS, Lines, wavescribe
 from tests.support.app import Running, make_app
+from tests.support.commands import held, run
+from tests.support.pause import STATIONS, EndlessSource
+from tests.support.serve import ready_file, start_serve
 from tests.support.wait import wait_for
-from tests.web.test_agent import PAUSE_KEYS, TOOL_STATION_KEYS, Lines, wavescribe
 from wavescribe import home
 from wavescribe.agent import DEFAULT_URL, home_cli
 from wavescribe.agent.home_cli import example_lists, list_entries, own_url
-from wavescribe.cli import main
-
-
-def run(capsys, h: Path, *argv: str) -> tuple[int, str, str]:
-    code = main(["--home", str(h), *argv])
-    out = capsys.readouterr()
-    return code, out.out, out.err
 
 
 def lines(out: str) -> list[dict]:
@@ -184,25 +176,13 @@ def test_stop_asks_the_serve_of_this_home_to_stop_and_it_exits_with_code_0(
 # -- against an app in this process -------------------------------------------------------
 
 
-@contextmanager
-def held(h: Path, monkeypatch, **lock: object) -> Iterator[None]:
-    """``h`` held as a serve holds its home, its lock file saying ``lock`` (url, command)."""
-    h.mkdir(exist_ok=True)
-    monkeypatch.chdir(h)
-    taken = home.hold(str(lock.pop("command", "serve")))
-    taken.note(**lock)
-    try:
-        yield
-    finally:
-        taken.release()
-
-
 @pytest.fixture
 def node(tmp_path: Path, monkeypatch):
     """Stations a and b running in an app whose page is this home's serve."""
     EndlessSource.opened, EndlessSource.closed = [], []
-    app = make_app(tmp_path, stations=STATIONS, start=["a", "b"])
-    app.pipeline._source_factory = lambda st: EndlessSource(st.id)
+    app = make_app(
+        tmp_path, stations=STATIONS, start=["a", "b"], source=lambda st: EndlessSource(st.id)
+    )
     r = Running(app)
     wait_for(lambda: set(app.pipeline.status()["stations"]) == {"a", "b"})
     with held(tmp_path / "h", monkeypatch, url=f"{r.url}/"):
@@ -240,7 +220,7 @@ def test_rules_are_muted_and_the_recheck_switched_from_the_terminal(
     code, out, _ = run(capsys, h, "alerts", "mute", "water", "--for", "until-unmuted", "--json")
     assert code == 0 and lines(out)[0]["muted_until"] is None
     code, out, err = run(capsys, h, "alerts", "mute", "nope", "--for", "hour")
-    assert code == 1 and "no rule called 'nope'" in err
+    assert code == 1 and "There is no rule called 'nope'." in err
     code, out, _ = run(capsys, h, "alerts", "unmute", "water")
     assert out == "water is on again: its next match is announced as usual.\n"
     assert not node.app.alerter.is_muted("water")
@@ -339,7 +319,7 @@ def test_stations_translate_translates_what_was_left_untranslated(
 ) -> None:
     import time
 
-    from tests.pipeline.test_store import result
+    from tests.support.pipeline import result
 
     monkeypatch.setattr("wavescribe.agent.home_cli.POLL_S", 0.05)
     h = tmp_path / "h"

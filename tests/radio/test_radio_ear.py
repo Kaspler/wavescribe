@@ -8,28 +8,27 @@ nowhere else."""
 
 from __future__ import annotations
 
-import contextlib
 import http.client
 import json
-import queue
 import threading
 import time
 from pathlib import Path
 
 import pytest
 
-from tests.radio.test_radio_claims import power  # noqa: F401
-from tests.radio.test_radio_dropouts import plug  # noqa: F401
-from tests.radio.test_radio_keeper import (  # noqa: F401 (sky: a fixture)
+from tests.support.app import Running
+from tests.support.ear import URL, listen, now, play, riding, sound
+from tests.support.fakes.clock import FakeClock
+from tests.support.radio import (  # noqa: F401 (sky: a fixture)
     SKY,
     A,
     B,
+    power,
     radio_app,
     sky,
     stations,
 )
-from tests.support.app import Running
-from tests.support.fakes.clock import FakeClock
+from tests.support.receivers import plug  # noqa: F401
 from tests.support.wait import passing, ticking, wait_for
 from wavescribe.config import ConfigError, parse_stations
 from wavescribe.radio import ear as ears
@@ -39,43 +38,10 @@ from wavescribe.sources import sdr
 
 pytestmark = pytest.mark.usefixtures("sky")  # the stand-in rtl_sdr, from test_radio_keeper
 
-URL = "/api/manage/ear"
-
-
-def play(r: Running, **body: object) -> dict:
-    status, got = r.call("POST", URL, body)
-    assert status == 200, got
-    return got["ear"]
-
 
 def refused(r: Running, **body: object) -> dict:
     status, got = r.call("POST", URL, body)
     assert status == 400, got
-    return got
-
-
-def now(r: Running) -> dict | None:
-    status, got = r.call("GET", URL)
-    assert status == 200
-    return got["ear"]
-
-
-def riding(serial: str) -> list[ears.EarReceiver]:
-    dev = sdr.find_device(serial)
-    return [c for c in dev._snapshot() if isinstance(c, ears.EarReceiver)] if dev else []
-
-
-def listen(r: Running) -> queue.Queue:
-    return r.app.hub.tap(ears.EAR_ID).add_listener()
-
-
-def sound(q: queue.Queue, seconds: float = 1.0) -> list[bytes | None]:
-    """What came to the page's player for ``seconds``, waiting up to 10 s for the first."""
-    got = [q.get(timeout=10)]
-    until = time.monotonic() + seconds
-    while time.monotonic() < until:
-        with contextlib.suppress(queue.Empty):
-            got.append(q.get(timeout=0.1))
     return got
 
 

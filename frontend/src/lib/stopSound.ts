@@ -4,15 +4,18 @@
 // address heard before it is kept; then says briefly what stopped. Writing goes on.
 import { toast } from "../components/ui";
 import { isTrial } from "../components/playingBar";
-import { EAR_SOURCE, EAR_STOPPED, earClient } from "../radio/ear";
-import { api, v1 } from "./http";
+import { EAR_SOURCE, EAR_STOPPED } from "../radio/ear";
+import { v1 } from "./http";
 import { emit } from "./store";
 import { A, stopAudio } from "./audio";
 import { stoppedWords } from "./stopWords";
 
-const ear = earClient(api);
+/** The page's one ear, handed in from where the page is put together (App.tsx). */
+export interface StoppableEar {
+  stop(): Promise<void>;
+}
 
-export function stopEverySound(): string {
+export function stopEverySound(ear: StoppableEar): string {
   const playing = !!(A.playing || A.waiting);
   const label = A.playing ? A.label : A.waiting?.label || "";
   const theEar = A.playing === EAR_SOURCE || A.waiting?.id === EAR_SOURCE;
@@ -29,7 +32,7 @@ export function stopEverySound(): string {
 }
 
 /** What the Mac app's menus call in the page: window.wavescribe.stopSound(). */
-export function installShellHooks() {
+export function installShellHooks(ear: StoppableEar) {
   const w = window as unknown as { wavescribe?: Record<string, unknown> };
-  w.wavescribe = { ...(w.wavescribe || {}), stopSound: stopEverySound };
+  w.wavescribe = { ...(w.wavescribe || {}), stopSound: () => stopEverySound(ear) };
 }

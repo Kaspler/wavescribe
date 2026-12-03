@@ -69,6 +69,7 @@ PLACES = {
     "radio.holders": "parts",  # which program holds a dongle: the receivers' hardware
     # pipeline and radio
     "pipeline": "flow",
+    "workers": "flow",  # the pipeline's workers, beside pipeline.py
     "build": "flow",  # the store, alerter and pipeline listen and serve both run
     "remote": "flow",
     "ask": "flow",

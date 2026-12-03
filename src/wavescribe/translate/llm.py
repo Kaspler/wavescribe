@@ -48,7 +48,8 @@ class LlmTranslator:
         limit_cache()
         self.model_id = model_id
         self._max_tokens = max_tokens
-        self._model, self._tokenizer = load(str(model_path))
+        loaded = load(str(model_path))  # the model and its tokenizer (its config only if asked)
+        self._model, self._tokenizer = loaded[0], loaded[1]
         self.last_stats: dict[str, float] = {}
         # How the last completion ended: "length" when it was cut at max_tokens, "stop" when
         # the model ended it; None when the backend doesn't say.

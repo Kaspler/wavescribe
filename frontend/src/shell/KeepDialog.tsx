@@ -26,7 +26,7 @@ import {
 import { Icon } from "../components/Icon";
 import { needAt } from "../lib/needs";
 import type { ConfirmRadioKind } from "../lib/api-types";
-import { type Any, ApiError, get, v1 } from "../lib/http";
+import { type Any, ApiError, v1 } from "../lib/http";
 import { knownLangs, readerLang, refreshPage } from "../manage/api";
 import { Refusal } from "../manage/Refusal";
 import { refused } from "../manage/refusals";
@@ -35,7 +35,8 @@ import { FollowWord, HOME_LINE, HomeChoiceEdit, saveHome, useHome } from "../man
 import { SpokenField } from "../manage/SpokenField";
 import { spokenFields } from "../manage/spokenLang";
 import { MODE_HINT, primaryTargets } from "../manage/Stations";
-import { STATION_NAME_MAX, stationName } from "../manage/drafts";
+import { stationName } from "../manage/drafts";
+import { ADDRESS_LONG_ADD, STATION_NAME_MAX, addressLong } from "../lib/limits";
 import { type ModelsView, keepNeeds, keepNeedsLine, needsLicence, roomForAll } from "../lib/models";
 import {
   type Does,
@@ -121,9 +122,9 @@ function Opening({ req }: { req: KeepRequest }) {
   const [pre, setPre] = useState<Pre | null>(null);
   const [trouble, setTrouble] = useState<{ text: string; why?: string; anyway?: Pre } | null>(null);
   const s = req.source;
-  // The stations' defaults (the language a new one is in) are in the page's own view only.
+  // The stations' defaults: the language a new one is in.
   useEffect(() => {
-    get("/stations")
+    v1("GET", "/api/v1/stations")
       .then(setView)
       .catch(() => setView({ stations: [], defaults: {} }));
   }, []);
@@ -169,6 +170,7 @@ function Opening({ req }: { req: KeepRequest }) {
         line: url,
       };
       if (s.checked) setPre(known);
+      else if (addressLong(url)) setTrouble({ text: ADDRESS_LONG_ADD, anyway: known });
       else {
         v1("POST", "/api/v1/probe", { body: { url, detect: false } })
           .then((r: Any) => {

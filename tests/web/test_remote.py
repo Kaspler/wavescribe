@@ -11,11 +11,13 @@ import time
 import urllib.parse
 import urllib.request
 from collections.abc import Callable
-from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+from http.server import BaseHTTPRequestHandler
 
 import pytest
 
-from tests.pipeline.test_pipeline import station
+from tests.support.http_server import LocalHTTPServer
+from tests.support.pipeline import station
+from tests.support.remote import EVENT, NOW
 from tests.support.wait import wait_for
 from wavescribe import httpclient
 from wavescribe.events import iso, to_json, utterance_event
@@ -27,23 +29,6 @@ from wavescribe.remote import (
     sse_events,
     to_result,
 )
-
-NOW = 1_795_010_600.0
-EVENT = {
-    "type": "utterance",
-    "version": 1,
-    "id": 4182,
-    "node": {"name": "kitchen-mac", "url": "http://kitchen-mac.local:8766"},
-    "station": {"id": "tsf", "name": "TSF", "language": "pt-PT"},
-    "time": "2026-11-26T14:03:12Z",
-    "t_start": NOW - 8,
-    "duration": 6.2,
-    "language": "pt-PT",
-    "text": "A circulação na ponte está cortada.",
-    "translations": {"en": "Traffic on the bridge is closed."},
-    "flags": ["lang:es"],
-    "rules": ["roads"],
-}
 
 
 def test_an_event_from_another_machine_becomes_a_result_here() -> None:
@@ -277,7 +262,6 @@ class Feed:
         )
         follower = RemoteFollower(far, ingest, opener=self.open, sleep=self.sleep, **more)
         assert self.done.wait(5)
-        follower._thread.join(5)
         return follower
 
 
@@ -540,7 +524,7 @@ def test_closing_a_follower_ends_its_read_at_once_on_a_feed_that_sends_nothing()
         def log_message(self, *args: object) -> None:
             pass
 
-    server = ThreadingHTTPServer(("127.0.0.1", 0), Quiet)
+    server = LocalHTTPServer(("127.0.0.1", 0), Quiet)
     threading.Thread(target=server.serve_forever, daemon=True).start()
     real = httpclient.opener(urllib.request.ProxyHandler({})).open
     opened: list = []
@@ -571,7 +555,7 @@ def test_closing_a_follower_ends_its_read_at_once_on_a_feed_that_sends_nothing()
 
 @pytest.mark.parametrize("code", [302, 307])
 def test_a_follower_and_follow_never_take_their_token_where_a_redirect_points(code: int) -> None:
-    from tests.alerts.test_outputs import Endpoint
+    from tests.support.outputs import Endpoint
     from wavescribe.agent.client import Client, Refused
 
     elsewhere = Endpoint()
@@ -583,7 +567,6 @@ def test_a_follower_and_follow_never_take_their_token_where_a_redirect_points(co
         )
         follower = RemoteFollower(node, lambda r: None, sleep=lambda s: done.set() or True)
         assert done.wait(5)
-        follower._thread.join(5)
         assert far.got[0][2]["Authorization"] == "Bearer wst_s3cret"
         assert f"redirected to {elsewhere.url}/feed/v1/events" in (follower.error or "")
 

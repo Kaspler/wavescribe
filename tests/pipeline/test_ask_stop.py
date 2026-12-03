@@ -19,14 +19,14 @@ from typing import Any
 
 import pytest
 
-from tests.pipeline.test_ask import FakeLlm, llm_node, post_question, stocked_store
-from tests.pipeline.test_pipeline import ENTRY, FakeTranslator, fake_pipeline, station
-from tests.pipeline.test_pipeline import PLAN as PIPELINE_PLAN
-from tests.pipeline.test_translation_pause import held, logged, started
+from tests.support.app import node as node  # a fixture
+from tests.support.ask import FakeLlm, llm_node, post_question, stocked_store
 from tests.support.fakes.clock import FakeClock
+from tests.support.pipeline import ENTRY, FakeTranslator, fake_pipeline, station
+from tests.support.pipeline import PLAN as PIPELINE_PLAN
+from tests.support.translation import held, logged, started
 from tests.support.v1 import call, token
 from tests.support.wait import wait_for
-from tests.web.test_api_v1 import node as node  # a fixture
 from wavescribe import modelload
 from wavescribe.ask import GONE, PLAN_SYSTEM, STOPPED, TIME_UP, Asker
 from wavescribe.pipeline import STUCK_S

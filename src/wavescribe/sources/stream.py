@@ -97,31 +97,31 @@ TOOL_SAID = "ffmpeg said: "  # its own words, after a plain sentence
 # A station whose https certificate isn't accepted, in a newcomer's words: what is wrong with it
 # (the first clause, which the menu and the header show), then the two ways on, each one that
 # exists: the page has no switch for it. Each kind is what ffmpeg's words tell apart
-# (``certificate_problem``).
-CERTIFICATE_SAYS = {
+# (``certificate_problem``). ``{machine}``: what the machine is called (``certificate_says``).
+_CERTIFICATE_SAYS = {
     "untrusted": (
-        "this station's address has a certificate the Mac doesn't trust, so it isn't "
-        "played; the station signed it itself, or it comes from an authority the Mac "
+        "this station's address has a certificate the {machine} doesn't trust, so it isn't "
+        "played; the station signed it itself, or it comes from an authority the {machine} "
         "doesn't know"
     ),
     "expired": (
         "this station's address has a certificate that has expired or isn't valid yet, "
-        "so it isn't played; check the Mac's date and time first"
+        "so it isn't played; check the {machine}'s date and time first"
     ),
     "wrong_name": (
         "this station's address has a certificate made out for another address, so it isn't played"
     ),
     "invalid": (
-        "this station's address has a certificate the Mac doesn't accept, so it isn't "
+        "this station's address has a certificate the {machine} doesn't accept, so it isn't "
         "played; it may have expired, be signed by the station itself, or be made out "
         "for another address"
     ),
 }
-CERTIFICATE_CHOICES = (
+_CERTIFICATE_CHOICES = (
     "use the station's http:// address if it publishes one, or allow this station's "
     "certificate (accept_invalid_certificate = true, in the stations file or with an admin "
-    "token through the API), knowing that anyone between this Mac and the station could then "
-    "feed it other audio"
+    "token through the API), knowing that anyone between this {machine} and the station could "
+    "then feed it other audio"
 )
 # Allowed, and still refused: what ffmpeg can't be told for one input. An HLS stream's pieces
 # are each opened afresh, and checked whatever the playlist's connection was told; an https
@@ -132,12 +132,19 @@ CERTIFICATE_STILL_CHECKED = (
     "stream's pieces, or an https address that sends it on to plain http), so it isn't played; "
     "use the station's http:// address or another address it publishes"
 )
-# The risk of allowing one, for whatever asks before it is allowed (the page, docs).
-CERTIFICATE_RISK = (
-    "Wavescribe then plays this station whatever certificate its address shows: "
-    "anyone between this Mac and the station could feed it other audio, which "
-    "would be written down, and could raise alerts, as the station's"
-)
+
+
+def certificate_says(kind: str) -> str:
+    """What is wrong with a certificate of ``kind`` ("untrusted", "expired", "wrong_name",
+    "invalid"), with the machine called what it is (``platform.MACHINE``)."""
+    return _CERTIFICATE_SAYS[kind].format(machine=platform.MACHINE)
+
+
+def certificate_choices() -> str:
+    """The two ways on from a refused certificate, as ``certificate_says`` words them."""
+    return _CERTIFICATE_CHOICES.format(machine=platform.MACHINE)
+
+
 # ffmpeg's words for each kind. GnuTLS says only "Peer certificate failed verification"; OpenSSL
 # says why ("certificate verify failed: self-signed certificate"); macOS's Secure Transport (the
 # Mac app's ffmpeg) gives only its code: -9807 the chain isn't trusted (self-signed), -9808 bad,
@@ -492,7 +499,7 @@ def _lines(stderr: str | bytes | Iterable[str], url: str = "") -> list[str]:
 
 
 def _certificate_line(lines: list[str]) -> tuple[str, str] | None:
-    """The last line that says a certificate wasn't accepted, with its kind (``CERTIFICATE_SAYS``).
+    """The last line that says a certificate wasn't accepted, with its kind (``certificate_says``).
     Any line counts, not only the last: an HLS stream says it about a piece, then that the
     piece didn't load."""
     for line in reversed(lines):
@@ -539,7 +546,7 @@ def ffmpeg_error(
         kind, line = cert
         if allowed:
             return f"{CERTIFICATE_STILL_CHECKED}; {TOOL_SAID}{line}"
-        return f"{CERTIFICATE_SAYS[kind]}; {CERTIFICATE_CHOICES}; {TOOL_SAID}{line}"
+        return f"{certificate_says(kind)}; {certificate_choices()}; {TOOL_SAID}{line}"
     if "Invalid data found" in said:
         return f"{NOT_AUDIO}; {TOOL_SAID}{said}"
     return f"{said}; {CHECK}"

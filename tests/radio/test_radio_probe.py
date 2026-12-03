@@ -20,15 +20,15 @@ import numpy as np
 import pytest
 
 from tests.fake_world import World
+from tests.support.probe import VALLEY, chosen, gate_file, keeper, mark, run_probe, scorer
 from tests.support.wait import wait_for
-from wavescribe.config import SdrDevice, Station, StationsConfig
+from wavescribe.config import SdrDevice
 from wavescribe.dsp.wfm import AUDIO_RATE, WfmDemodulator, iq_from_u8
 from wavescribe.radio import confirmations, ladder, probe
 from wavescribe.radio.marking import MarkKeeper
 from wavescribe.radio.marks import Mark
 from wavescribe.radio.probe import Learnt, Prober, Target
 from wavescribe.radio.receiver import ReceiverSession
-from wavescribe.store import Store
 
 RATE = 2_400_000
 SKY = {
@@ -37,7 +37,6 @@ SKY = {
         {"kind": "wfm", "mhz": 92.9, "tone_hz": 1500, "level": 0.1},
     ]
 }
-VALLEY = 92_400_000
 
 
 class Dongle:
@@ -51,21 +50,49 @@ class Dongle:
         raise AssertionError(f"a probe asked its dongle for {name}")
 
 
+class Heard:
+    """What a dongle tuned to a place hears, block after block from its tune: the same at every
+    tune (its noise is seeded by the place, its time starts at 0), so each block is made once
+    and given to every sky tuned there. Making it is most of these tests' time."""
+
+    def __init__(self) -> None:
+        self._tuned: dict[int, Any] = {}
+        self._made: dict[int, list[bytes]] = {}
+
+    def at(self, center_hz: int, k: int) -> bytes:
+        """Block ``k`` after a tune to ``center_hz``."""
+        made = self._made.setdefault(center_hz, [])
+        while len(made) <= k:
+            tuned = self._tuned.setdefault(center_hz, World(SKY).tune(center_hz, RATE))
+            made.append(tuned.u8())
+        return made[k]
+
+
+@pytest.fixture(scope="module")
+def heard() -> Heard:
+    """The blocks made for this file's tests (a few hundred MB), let go when the file ends."""
+    return Heard()
+
+
 class Sky:
-    def __init__(self, session: ReceiverSession, dongle: Dongle, t: float = 1000.0) -> None:
-        self.session, self.dongle, self.t = session, dongle, t
-        self.tuned = World(SKY).tune(dongle.config.center_hz, RATE)
+    def __init__(
+        self, session: ReceiverSession, dongle: Dongle, heard: Heard, t: float = 1000.0
+    ) -> None:
+        self.session, self.dongle, self.heard, self.t = session, dongle, heard, t
+        self.k = 0  # blocks heard since it was tuned
         self.first = True
 
     def move(self, center_hz: int) -> None:
         self.dongle.config = replace(self.dongle.config, center_hz=center_hz)
-        self.tuned = World(SKY).tune(center_hz, RATE)
+        self.k = 0
         self.first = True
 
     def run(self, seconds: float) -> None:
         for _ in range(round(seconds / 0.256)):
             self.t += 0.256
-            self.session._feed(iq_from_u8(self.tuned.u8()), self.t, self.first)
+            block = self.heard.at(self.dongle.config.center_hz, self.k)
+            self.k += 1
+            self.session._feed(iq_from_u8(block), self.t, self.first)
             self.first = False
 
 
@@ -84,17 +111,21 @@ class Probes:
         return self.target if self.free else None
 
 
-def session_at(mhz: float, target: Target | None) -> tuple[ReceiverSession, Sky, Probes]:
+def session_at(
+    heard: Heard, mhz: float, target: Target | None
+) -> tuple[ReceiverSession, Sky, Probes]:
     dongle = Dongle(round(mhz * 1e6))
     session = ReceiverSession(dongle, region="cept")  # type: ignore[arg-type]
-    return session, Sky(session, dongle), Probes(session, target)
+    return session, Sky(session, dongle, heard), Probes(session, target)
 
 
 # -- on the dongle's thread ---------------------------------------------------------------------
 
 
-def test_a_probe_reads_the_name_and_hears_a_few_seconds_then_waits_before_the_next() -> None:
-    _, sky, probes = session_at(92.0, Target(VALLEY, "wfm"))
+def test_a_probe_reads_the_name_and_hears_a_few_seconds_then_waits_before_the_next(
+    heard: Heard,
+) -> None:
+    _, sky, probes = session_at(heard, 92.0, Target(VALLEY, "wfm"))
     sky.run(24.0)
     [(target, p, at)] = probes.ended[:1]
     assert target.freq_hz == VALLEY and p is not None
@@ -109,13 +140,14 @@ def test_a_probe_reads_the_name_and_hears_a_few_seconds_then_waits_before_the_ne
 
 
 def test_a_probe_never_takes_a_receiver_and_stops_as_soon_as_it_isnt_free(
+    heard: Heard,
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     # Probes GAP_S apart: 4 s here, so that twice that shows none starting in 8 s of sky.
     monkeypatch.setattr(probe, "GAP_S", 4.0)
     # The dongle fails anything but its config and load (``Dongle``): nothing is opened,
     # attached, moved or held for a probe. And it stops: when the receiver is no longer free...
-    session, sky, probes = session_at(92.0, Target(VALLEY, "wfm"))
+    session, sky, probes = session_at(heard, 92.0, Target(VALLEY, "wfm"))
     sky.run(9.0)
     assert session._probe is not None
     probes.free = False
@@ -124,13 +156,13 @@ def test_a_probe_never_takes_a_receiver_and_stops_as_soon_as_it_isnt_free(
     sky.run(2 * probe.GAP_S)
     assert len(probes.ended) == 1  # none starts on a receiver that isn't free
     # ...when its work falls behind...
-    session, sky, probes = session_at(92.0, Target(VALLEY, "wfm"))
+    session, sky, probes = session_at(heard, 92.0, Target(VALLEY, "wfm"))
     sky.run(9.0)
     sky.dongle.load = probe.LOAD_MAX
     sky.run(0.6)
     assert session._probe is None and probes.ended[-1][1] is None
     # ...and when the window moves.
-    session, sky, probes = session_at(92.0, Target(VALLEY, "wfm"))
+    session, sky, probes = session_at(heard, 92.0, Target(VALLEY, "wfm"))
     sky.run(9.0)
     sky.move(92_100_000)
     sky.run(0.3)
@@ -138,13 +170,14 @@ def test_a_probe_never_takes_a_receiver_and_stops_as_soon_as_it_isnt_free(
 
 
 def test_the_log_says_each_probe_and_why_none_starts_when_one_could(
+    heard: Heard,
     caplog: pytest.LogCaptureFixture,
 ) -> None:
     def said(name: str) -> list[dict[str, Any]]:
         return [r.fields for r in caplog.records if r.getMessage() == name]  # type: ignore[attr-defined]
 
     with caplog.at_level(logging.INFO, logger="wavescribe.radio"):
-        _, sky, probes = session_at(92.0, Target(VALLEY, "wfm"))
+        _, sky, probes = session_at(heard, 92.0, Target(VALLEY, "wfm"))
         probes.free = False  # nothing to listen to: said once, not at every look
         sky.run(40.0)
         assert said("probe_waits") == [{"receiver": "a", "reason": "nothing_due"}]
@@ -168,6 +201,7 @@ def test_the_log_says_each_probe_and_why_none_starts_when_one_could(
 
 @pytest.mark.parametrize("where", ["feed", "make", "told"])
 def test_a_failing_probe_never_costs_the_receiver_its_session(
+    heard: Heard,
     where: str,
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
@@ -181,7 +215,7 @@ def test_a_failing_probe_never_costs_the_receiver_its_session(
         monkeypatch.setattr(probe.Probe, "feed", boom)
     elif where == "make":
         monkeypatch.setattr(probe.Probe, "__init__", boom)
-    session, sky, probes = session_at(92.0, Target(VALLEY, "wfm"))
+    session, sky, probes = session_at(heard, 92.0, Target(VALLEY, "wfm"))
     if where == "told":
         session.on_probe = boom  # type: ignore[assignment]
     sky.run(14.0)
@@ -201,11 +235,12 @@ EDGE = 93_110_000
 
 
 def test_a_probe_its_demodulator_refuses_counts_as_a_try_and_the_receiver_backs_off(
+    heard: Heard,
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     # Tries GAP_S apart: 4 s here, so that TRIES of them and the looks after fit in 30 s of sky.
     monkeypatch.setattr(probe, "GAP_S", 4.0)
-    session, sky, probes = session_at(92.0, Target(EDGE, "wfm"))
+    session, sky, probes = session_at(heard, 92.0, Target(EDGE, "wfm"))
     prober = Prober(lambda: None)
     refused: list[float] = []
 
@@ -272,8 +307,8 @@ def test_broadcast_fm_at_the_window_edge_is_never_offered_to_its_demodulator(
     assert offered(wide(90_890_000)) is None
 
 
-def test_a_narrow_probe_gathers_only_open_audio_and_ends_after_its_wall_time() -> None:
-    _, sky, probes = session_at(92.0, Target(92_650_000, "nfm", 12_500))
+def test_a_narrow_probe_gathers_only_open_audio_and_ends_after_its_wall_time(heard: Heard) -> None:
+    _, sky, probes = session_at(heard, 92.0, Target(92_650_000, "nfm", 12_500))
     sky.run(9.0 + probe.WALL_S)
     [(_, p, _)] = probes.ended[:1]
     assert p is not None and p.heard == 0  # nothing on the channel: no audio, and it ended
@@ -281,38 +316,6 @@ def test_a_narrow_probe_gathers_only_open_audio_and_ends_after_its_wall_time() -
 
 
 # -- what it learns, and what it never keeps ---------------------------------------------------
-
-
-def gate_file(tmp_path: Path) -> Path:
-    path = tmp_path / "gate.tflite"
-    path.write_bytes(b"stands for the gate's model")
-    return path
-
-
-def scorer(speech: float, music: float) -> Any:
-    def scores(audio: np.ndarray) -> tuple[np.ndarray, np.ndarray]:
-        n = max(1, round(len(audio) / AUDIO_RATE))
-        return np.full(n, speech), np.full(n, music)
-
-    return lambda _path: scores
-
-
-def run_probe(
-    prober: Prober, target: Target, seconds: float = probe.PROBE_S, name: str | None = None
-) -> Learnt:
-    p = SimpleNamespace(
-        audio=np.ones(round(seconds * AUDIO_RATE), np.float32),
-        heard=round(seconds * AUDIO_RATE),
-        spent=0.5,
-        rds=SimpleNamespace(info=SimpleNamespace(name=name, pty=None)) if name else None,
-    )
-    prober.started("a", target)
-    prober.done("a", target, p, time.time(), 6_000)  # type: ignore[arg-type]
-    wait_for(prober._q.empty)
-    time.sleep(0.05)
-    got = prober.learnt(target.freq_hz, 6_000)
-    assert got is not None
-    return got
 
 
 def test_no_probe_gives_words_on_any_kind_of_radio_nor_a_language_by_itself(
@@ -376,48 +379,6 @@ def test_a_place_is_listened_to_a_few_times_then_again_only_later(tmp_path: Path
 
 
 # -- choosing: what may be listened to, by whom ------------------------------------------------
-
-
-def keeper(
-    tmp_path: Path,
-    monkeypatch: pytest.MonkeyPatch,
-    free: tuple[str, ...] = ("a",),
-    stations: tuple[Station, ...] = (),
-) -> MarkKeeper:
-    store = Store(tmp_path / "store.db")
-    radio = SimpleNamespace(free_for_look=lambda prefer=True: [SimpleNamespace(id=i) for i in free])
-    gate = gate_file(tmp_path)
-    app = SimpleNamespace(
-        store=store,
-        _radio=radio,
-        config=StationsConfig(stations=tuple(stations), path=tmp_path / "stations.toml"),
-        pipeline=SimpleNamespace(gate_path=lambda: gate),
-    )
-    k = MarkKeeper(app, "cept")  # type: ignore[arg-type]
-    k.probes = Prober(lambda: gate, scorer(speech=0.9, music=0.0))
-    k._refresh()
-    return k
-
-
-def mark(freq: int, privacy: str, kind: str = "narrow", **kw: Any) -> Mark:
-    return Mark(
-        id=1,
-        freq_hz=freq,
-        kind=kind,
-        width_hz=200_000 if kind == "wide" else 12_500,
-        privacy=privacy,
-        band=None,
-        first_seen=0.0,
-        last_seen=0.0,
-        first_snr_db=20.0,
-        held_by={"a"},
-        **kw,
-    )
-
-
-def chosen(k: MarkKeeper, m: Mark, receiver: str = "a") -> Target | None:
-    k.marks.between = lambda lo, hi, **_: [m]  # type: ignore[method-assign]
-    return k._choose(receiver, time.time(), 0.0, 1e10, m.freq_hz)
 
 
 def test_never_on_digital_radio_nor_before_the_listen_confirmation(

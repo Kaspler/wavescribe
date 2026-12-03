@@ -5,87 +5,31 @@ and digital radio never enters it, kept or not; another machine reads it as Expo
 
 from __future__ import annotations
 
-import itertools
 import json
 import threading
 import time
-from dataclasses import replace
 from pathlib import Path
 
-import numpy as np
 import pytest
 
-from tests.pipeline.test_pipeline import PLAN
-from tests.pipeline.test_store import result
-from tests.radio.test_radio_watch import watch_station
-from tests.web.test_web import request
+from tests.support.catches import PMR, TWO_M, caught, said
+from tests.support.pipeline import PLAN, result
+from tests.support.watch import watch_station
+from tests.support.web import request
 from wavescribe.config import StationsConfig
-from wavescribe.pipeline import Result
 from wavescribe.radio.bandplan import apply_policies
-from wavescribe.radio.watch import Catch
-from wavescribe.segment import Utterance
 from wavescribe.store import Store
-from wavescribe.web.server import CAUGHT, Handler, WebHub, WebServer
+from wavescribe.web.server import CAUGHT, WebHub, WebServer
 
-# Made-up channels in bands the plan has (CEPT, in ITU region 1).
-TWO_M = 145_337_500  # amateur 2 m
 SEVENTY = 438_525_000  # amateur 70 cm
 MARINE = 156_625_000  # marine VHF, a ships' channel
-PMR = 446_031_250  # PMR446 walkie-talkies, channel 3
 DAB = 223_936_000  # digital broadcast
-SEQ = itertools.count(1)  # each utterance its own, as a source numbers them
 
 
 @pytest.fixture(autouse=True)
 def default_policies():
     yield
     apply_policies()  # each test starts from the defaults
-
-
-def said(
-    sid: str, freq: int, t: float, text: str, *, privacy: str, lang: str, **translations: str
-) -> Result:
-    """Words a watch (or anything that catches) wrote down on ``freq`` at ``t``."""
-    r = result(sid, text, t, lang, **translations)
-    r.station = replace(r.station, privacy=privacy)
-    r.utterance = Utterance(sid, next(SEQ), r.utterance.samples, t, t + 1, t + 1.5, freq_hz=freq)
-    return r
-
-
-def caught(
-    store: Store,
-    sid: str,
-    freq: int,
-    t: float,
-    text: str,
-    *,
-    privacy: str,
-    lang: str = "de",
-    band: str = "2m",
-    **translations: str,
-) -> int | None:
-    """A transmission caught and kept as its class allows, with its words; the words' id."""
-    r = said(sid, freq, t + 0.5, text, privacy=privacy, lang=lang, **translations)
-    segment = store.add_transcript(r)
-    store.add_translations(r)
-    store.add_catch(
-        Catch(
-            freq,
-            "nfm",
-            t,
-            t + 3.0,
-            t - 0.3,
-            np.zeros(16_000, np.float32),
-            snr_db=18.0,
-            peak_db=-35.0,
-            station_id=sid,
-            privacy=privacy,
-            band=band,
-            label="",
-            voice=True,
-        )
-    )
-    return segment
 
 
 def serve(store: Store, *stations):
@@ -96,8 +40,8 @@ def serve(store: Store, *stations):
     return server, hub
 
 
-def get(server: WebServer, path: str):
-    status, body = request(server, "GET", path)
+def get(server: WebServer, path: str, *, elsewhere: bool = False):
+    status, body = request(server, "GET", path, elsewhere=elsewhere)
     assert status == 200, body
     return json.loads(body)
 
@@ -215,9 +159,7 @@ def test_caught_on_the_air_holds_open_radio_caught_without_being_kept(tmp_path: 
         store.close()
 
 
-def test_another_machine_reads_caught_lines_only_as_exports_allows(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
-) -> None:
+def test_another_machine_reads_caught_lines_only_as_exports_allows(tmp_path: Path) -> None:
     """A page on the LAN, or the feed with a token, reads nothing of a class whose export is
     off. Under Exports' rules, what no configured station heard stays on this machine too."""
     ham = watch_station(id="ham", watch=[145.2, 145.8], acknowledge=False)
@@ -226,16 +168,16 @@ def test_another_machine_reads_caught_lines_only_as_exports_allows(
     caught(store, "watch", TWO_M, now - 600, "Antenne steht", privacy="amateur")
     caught(store, "ham", TWO_M, now - 500, "kept band, kept here", privacy="amateur", lang="en")
     server, hub = serve(store, ham)
-    monkeypatch.setattr(Handler, "_is_local", lambda _self: False)
     try:
-        state = get(server, "/api/state")
+        state = get(server, "/api/state", elsewhere=True)
         assert state["stations"] == [] and state["recent"] == [] and state["caught"] == []
-        assert get(server, f"/api/history?station={CAUGHT}") == []
-        assert get(server, "/api/history?station=ham") == []
+        assert get(server, f"/api/history?station={CAUGHT}", elsewhere=True) == []
+        assert get(server, "/api/history?station=ham", elsewhere=True) == []
         apply_policies(None, {"amateur": {"export": True}})
-        state = get(server, "/api/state")
+        state = get(server, "/api/state", elsewhere=True)
         assert [u["text"] for u in state["recent"]] == ["kept band, kept here"]
-        assert state["caught"] == [] and get(server, f"/api/history?station={CAUGHT}") == []
+        assert state["caught"] == []
+        assert get(server, f"/api/history?station={CAUGHT}", elsewhere=True) == []
     finally:
         hub.close()
         server.shutdown()

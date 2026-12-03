@@ -9,8 +9,24 @@ import numpy as np
 import pytest
 
 from tests.helpers import requires_ffmpeg, requires_say, say_to_pcm
-from tests.pipeline.test_segmenter import EnergyVad, silence, tone
+from tests.support.audio import EnergyVad, silence, tone
 from tests.support.fakes.clock import FakeClock
+from tests.support.pipeline import (
+    ENTRY,
+    PLAN,
+    FakeTranscriber,
+    FakeTranslator,
+    HeldSource,
+    ListSource,
+    SlowToClose,
+    busy,
+    fake_pipeline,
+    line,
+    run_in_background,
+    run_pipeline,
+    run_with,
+    station,
+)
 from tests.support.wait import wait_for
 from wavescribe.asr import Transcript
 from wavescribe.audio import SAMPLE_RATE, AudioChunk
@@ -25,67 +41,6 @@ from wavescribe.pipeline import (
 )
 from wavescribe.registry import ModelEntry, ModelError, ModelRegistry
 from wavescribe.segment import Utterance
-from wavescribe.sources import SourceHealth
-
-
-def station(
-    sid: str, priority: int = 5, translate_to: tuple[str, ...] = ("en",), language: str = "pt-PT"
-) -> Station:
-    return Station(sid, sid, language, translate_to, (), priority=priority)
-
-
-class ListSource:
-    def __init__(self, station_id: str, audio: np.ndarray) -> None:
-        self.station_id = station_id
-        self._audio = audio
-        self.health = SourceHealth()
-
-    def __iter__(self) -> Iterator[AudioChunk]:
-        step = SAMPLE_RATE // 2
-        for i in range(0, len(self._audio), step):
-            yield AudioChunk(
-                self._audio[i : i + step], t_end=1000.0 + i / SAMPLE_RATE, discontinuity=i == 0
-            )
-
-    def close(self) -> None:
-        pass
-
-
-class FakeTranscriber:
-    model_id = "fake-asr"
-
-    def transcribe(self, samples: np.ndarray, language: str) -> Transcript:
-        return Transcript(f"{len(samples) / SAMPLE_RATE:.0f}s", language, self.model_id)
-
-
-class FakeTranslator:
-    model_id = "fake-mt"
-    calls = 0
-
-    def translate(self, text: str, source: str, target: str) -> str:
-        FakeTranslator.calls += 1
-        return f"{target}:{text}"
-
-
-ENTRY = ModelEntry("m", "x", "fake", "url:x", "u", "MIT", "u", "default", False, ("*",), "")
-PLAN = Plan(
-    vad=(ENTRY, Path()), asr={"a": (ENTRY, Path()), "b": (ENTRY, Path())}, mt=(ENTRY, Path())
-)
-
-
-def run_pipeline(stations: list[Station], audio: np.ndarray, plan: Plan = PLAN) -> list[Result]:
-    results: list[Result] = []
-    pipeline = Pipeline(
-        stations,
-        plan,
-        results.append,
-        source_factory=lambda st: ListSource(st.id, audio),
-        vad_factory=lambda _path: EnergyVad(),
-        transcriber_factory=lambda _e, _p: FakeTranscriber(),
-        translator_factory=lambda _e, _p: FakeTranslator(),
-    )
-    pipeline.run(duration=30)
-    return results
 
 
 def test_transcribes_and_translates_every_utterance() -> None:
@@ -492,25 +447,6 @@ class BrokenGate:
         raise RuntimeError("interpreter failed")
 
 
-def fake_pipeline(stations: list[Station], plan: Plan, on_result, source_factory, **fakes):
-    factories = {
-        "vad_factory": lambda _path: EnergyVad(),
-        "transcriber_factory": lambda _e, _p: FakeTranscriber(),
-        "translator_factory": lambda _e, _p: FakeTranslator(),
-        **fakes,
-    }
-    return Pipeline(stations, plan, on_result, source_factory=source_factory, **factories)
-
-
-def run_with(audio: np.ndarray, stations: list[Station], plan: Plan = PLAN, **fakes: object):
-    results: list[Result] = []
-    pipeline = fake_pipeline(
-        stations, plan, results.append, lambda st: ListSource(st.id, audio), **fakes
-    )
-    pipeline.run(duration=30)
-    return results, pipeline.status()
-
-
 def test_the_health_line_says_the_peak_memory_and_none_where_the_system_doesnt(
     monkeypatch: pytest.MonkeyPatch, caplog: pytest.LogCaptureFixture
 ) -> None:
@@ -627,20 +563,6 @@ def test_a_target_madlad_does_not_know_is_reported_when_planning(tmp_path: Path,
     assert "station a: madlad can't translate into xx" in caplog.text
 
 
-def run_in_background(pipeline: Pipeline) -> list[BaseException]:
-    """Run until stopped; returns the list that gets what ended the run, if anything does."""
-    crashed: list[BaseException] = []
-
-    def run() -> None:
-        try:
-            pipeline.run(until_idle=False)
-        except Exception as e:  # noqa: BLE001 - a crash is what the test looks for
-            crashed.append(e)
-
-    threading.Thread(target=run, daemon=True).start()
-    return crashed
-
-
 class FailingSource(ListSource):
     """A stream whose decoder raises as soon as it is opened, every time."""
 
@@ -651,21 +573,6 @@ class FailingSource(ListSource):
     def __iter__(self) -> Iterator[AudioChunk]:
         self.opened += 1
         raise RuntimeError("invalid data found when processing input")
-
-
-class HeldSource(ListSource):
-    """Plays its audio, then stays connected and silent until it is closed."""
-
-    def __init__(self, station_id: str, audio: np.ndarray) -> None:
-        super().__init__(station_id, audio)
-        self._closed = threading.Event()
-
-    def __iter__(self) -> Iterator[AudioChunk]:
-        yield from super().__iter__()
-        self._closed.wait()
-
-    def close(self) -> None:
-        self._closed.set()
 
 
 def test_a_station_that_keeps_failing_is_retried_while_the_others_go_on(monkeypatch) -> None:
@@ -817,21 +724,6 @@ def test_a_station_waiting_to_restart_stops_at_once(monkeypatch) -> None:
     assert time.monotonic() - t0 < 2 and sources["b"].opened == 1
 
 
-class SlowToClose(HeldSource):
-    """Like a stream whose ffmpeg takes a moment to exit once it is told to: ``let_go`` is set
-    once it has."""
-
-    def __init__(self, station_id: str, linger_s: float) -> None:
-        super().__init__(station_id, silence(1))
-        self.linger_s = linger_s
-        self.let_go = threading.Event()
-
-    def __iter__(self) -> Iterator[AudioChunk]:
-        yield from super().__iter__()
-        time.sleep(self.linger_s)
-        self.let_go.set()
-
-
 def test_a_station_started_again_while_it_stops_runs_once_the_stop_is_done() -> None:
     opened: list[SlowToClose] = []
 
@@ -929,46 +821,6 @@ def test_a_drained_stop_ends_even_when_the_asr_worker_crashed(monkeypatch) -> No
 
 
 # -- overload: what falls behind, what is dropped, and what is checked first --------------------
-
-
-class GatedTranslator(FakeTranslator):
-    """Translates once ``go`` is set, so the translation worker stays busy until then."""
-
-    def __init__(self, go: threading.Event, done: list) -> None:
-        self.go, self.done = go, done
-
-    def translate(self, text: str, source: str, target: str) -> str:
-        self.go.wait(10)
-        self.done.append(text)
-        return f"{target}:{text}"
-
-
-def line(st: Station, text: str, waited_s: float = 0.0) -> Result:
-    """A transcript as ``Pipeline.ingest`` takes it, its text ready ``waited_s`` ago."""
-    now = time.time()
-    u = Utterance(st.id, 1, np.zeros(1, np.float32), now - 2, now - 1, now - 1 - waited_s)
-    r = Result(st, u, Transcript(text, st.language, "remote-asr"))
-    r.asr_done_at = now - waited_s
-    return r
-
-
-def busy(monkeypatch, size: int, results: list, *stations: Station, clock: FakeClock | None = None):
-    """A running pipeline with room for ``size`` jobs and a translator that waits for ``go``."""
-    monkeypatch.setattr("wavescribe.pipeline.MT_QUEUE_MAX", size)
-    go, done = threading.Event(), []
-    pipeline = fake_pipeline(
-        list(stations),
-        PLAN,
-        results.append,
-        lambda st: HeldSource(st.id, silence(0.5)),
-        translator_factory=lambda _e, _p: GatedTranslator(go, done),
-        clock=clock,
-    )
-    run_in_background(pipeline)
-    assert wait_for(
-        lambda: pipeline.ready and set(pipeline.status()["stations"]) >= {s.id for s in stations}
-    )
-    return pipeline, go, done
 
 
 def test_rule_checks_and_alert_translations_get_in_ahead_of_a_full_backlog(monkeypatch) -> None:

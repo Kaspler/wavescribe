@@ -148,14 +148,12 @@ def _stations(app: App, m, q, b) -> Any:
     }
 
 
-@route("GET", "/home-language")
 def _home_language(app: App, m, q, b) -> Any:
     """The home's languages: ``state`` (``unset``, ``none``: the original words only, or
     ``set``), ``translate_to`` and ``source`` (``page``, ``file`` or null)."""
     return app.home_language_view()
 
 
-@route("POST", "/home-language")
 def _set_home_language(app: App, m, q, b) -> Any:
     """``{"translate_to": ["fr"]}`` chooses them, ``[]`` the original words only; 400
     ``bad_language`` (field ``translate_to``) for what isn't a list of BCP-47 tags."""
@@ -163,125 +161,6 @@ def _set_home_language(app: App, m, q, b) -> Any:
 
 
 # -- the first run (setup.py) ----------------------------------------------------------------
-
-
-@route("GET", "/setup")
-def _setup(app: App, m, q, b) -> Any:
-    """The journey: ``steps`` (``id``, ``shown``, ``state``), ``next``, ``goals`` (each with
-    ``chosen``), ``country``, ``spoken``, ``first_screen``, ``finished`` and ``in_use``."""
-    return setup.journey(app)
-
-
-@route("POST", "/setup/steps/(?P<id>[a-z_]+)")
-def _setup_step(app: App, m, q, b) -> Any:
-    """``{"state": "done" | "skipped" | null}``; 400 ``unknown_step`` or ``bad_state``."""
-    return setup.set_step(app, m["id"], _body(b).get("state"))
-
-
-@route("POST", "/setup/skip")
-def _setup_skip(app: App, m, q, b) -> Any:
-    """Skip every step not done: nothing else changes."""
-    return setup.skip_all(app)
-
-
-@route("POST", "/setup/restart")
-def _setup_restart(app: App, m, q, b) -> Any:
-    """Every step to do again; the choices stay."""
-    return setup.restart(app)
-
-
-@route("POST", "/setup/goals")
-def _setup_goals(app: App, m, q, b) -> Any:
-    """``{"goals": ["fm_radio", …]}``, [] for none; 400 ``bad_goals`` or ``unknown_goal``."""
-    return setup.set_goals(app, _body(b).get("goals"))
-
-
-@route("GET", "/setup/terms")
-def _setup_terms(app: App, m, q, b) -> Any:
-    """The terms of use: ``heading``, ``summary`` (the three lines above the text), ``question``,
-    ``markdown``, ``sections``, ``version``, ``sha256``, and ``accepted``, ``changed``,
-    ``accepted_at``, ``via``, ``accepted_previous``, ``required``, ``gates``."""
-    return terms.view(app.settings)
-
-
-@route("POST", "/setup/terms/accept")
-def _setup_accept_terms(app: App, m, q, b) -> Any:
-    """``{"version", "sha256"}`` of the text shown: the person's explicit acceptance, logged.
-    409 ``terms_changed`` when it isn't the text here now (with its version and sha256)."""
-    b = _body(b)
-    via = b.get("via") if b.get("via") in ("page", "cli") else "api"
-    return app.accept_terms(b.get("version"), b.get("sha256"), via=via)
-
-
-@route("GET", "/setup/where")
-def _setup_where(app: App, m, q, b) -> Any:
-    """The country chosen, a suggestion from this Mac's settings, the countries by name
-    (``lang``: the language of the names), the region and its bands, and the notes (none)."""
-    return setup.where_view(app, q.get("lang"))
-
-
-@route("POST", "/setup/where")
-def _setup_set_where(app: App, m, q, b) -> Any:
-    """``{"country": "NZ"}`` (null clears it) also chooses the band plan's region; 400
-    ``bad_country``."""
-    return setup.set_country(app, _body(b).get("country"))
-
-
-@route("GET", "/setup/languages")
-def _setup_languages(app: App, m, q, b) -> Any:
-    return setup.languages_view(app)
-
-
-@route("POST", "/setup/languages")
-def _setup_set_languages(app: App, m, q, b) -> Any:
-    """``{"on_air": ["es-MX"]}``, ``"detect"`` (I don't know yet) or null: the languages on the
-    air; the languages to read in are ``/home-language``'s. 400 ``bad_language``."""
-    return setup.set_on_air(app, _body(b).get("on_air"))
-
-
-@route("POST", "/setup/jobs/(?P<job>[a-z_]+)")
-def _setup_job(app: App, m, q, b) -> Any:
-    """``{"declined": true}`` declines a job knowingly (translation, rules_in_words, summaries),
-    false takes it back; 400 ``not_declinable`` or ``bad_body``."""
-    return setup.set_declined(app, m["job"], _body(b).get("declined"))
-
-
-@route("GET", "/setup/kinds")
-def _setup_kinds(app: App, m, q, b) -> Any:
-    """Each kind of radio, its bands here, its rule and whether it is confirmed now. Nothing
-    here confirms one: that is ``/radio/look_around`` with ``acknowledge``, the person's act."""
-    return setup.kinds_view(app)
-
-
-@route("GET", "/setup/receivers")
-def _setup_receivers(app: App, m, q, b) -> Any:
-    """The receiver step: each receiver's colour order, plugged in and free, antenna and place,
-    role and whether it is the default; the dongles found but not set up."""
-    return setup.receivers_view(app)
-
-
-@route("GET", "/setup/ready")
-def _setup_ready(app: App, m, q, b) -> Any:
-    """Per goal chosen, whether it is ready on this Mac with no internet, and the downloads in
-    order."""
-    return setup.ready_view(app)
-
-
-@route("GET", "/setup/downloads")
-def _setup_downloads(app: App, m, q, b) -> Any:
-    return app.setup_downloads.status()
-
-
-@route("POST", "/setup/downloads")
-def _setup_start_downloads(app: App, m, q, b) -> Any:
-    """``{}`` downloads the ready order's missing models one batch after another; ``{"ids":
-    […]}`` only those. 400 ``downloads_running``, ``nothing_to_download`` or ``bad_ids``."""
-    return setup.start_downloads(app, _body(b).get("ids"))
-
-
-@route("DELETE", "/setup/downloads")
-def _setup_stop_downloads(app: App, m, q, b) -> Any:
-    return app.setup_downloads.stop()
 
 
 def _guide_videos(app: App, m, q, b) -> Any:
@@ -332,7 +211,6 @@ def _update_station(app: App, m, q, b, *, kinds: Collection[str] | None = None) 
     return app.update_station(m["id"], body, kinds=kinds)
 
 
-@route("DELETE", "/stations/(?P<id>[a-z0-9_-]+)")
 def _delete_station(app: App, m, q, b) -> Any:
     app.delete_station(m["id"])
     return {"ok": True}
@@ -360,22 +238,14 @@ def _probe(app: App, m, q, b) -> Any:
     return admin.probe(app, str(b.get("url", "")).strip(), bool(b.get("detect", False)))
 
 
-@route("POST", "/remote/probe")
 def _remote_probe(app: App, m, q, b) -> Any:
     b = _body(b)
     return admin.remote_stations(str(b.get("url", "")), b.get("token") or None)
 
 
-@route("POST", "/playlist")
 def _playlist(app: App, m, q, b) -> Any:
     b = _body(b)
     return {"entries": admin.import_playlist(b.get("text"), b.get("url"))}
-
-
-def _catalog_stations(app: App, m, q, b) -> Any:
-    return admin.station_catalog(
-        q.get("q", ""), q.get("language") or None, q.get("country") or None, q.get("online") == "1"
-    )
 
 
 def _catalog_refresh(app: App, m, q, b) -> Any:
@@ -409,44 +279,18 @@ def _trial_stop(app: App, m, q, b) -> Any:
 # -- stored text translated afterwards, on request (translate/later.py) ----------------------
 
 
-@route("GET", "/translate-later")
-def _later(app: App, m, q, b) -> Any:
-    """The requests not finished, and those finished in the last ten minutes, oldest first."""
-    return {"requests": app.later.view()}
-
-
-@route("POST", "/stations/(?P<id>[a-z0-9_-]+)/translate-later")
-def _translate_later(app: App, m, q, b) -> Any:
-    """Translate the station's stored lines that have no translation, heard between ``since``
-    and ``until`` (seconds since 1970; the last 24 hours by default), the newest first, at most
-    ``limit`` (500), behind live work. 400 with ``code`` ``nothing_untranslated``,
-    ``no_languages``, ``no_translator``, ``too_many``, ``bad_range`` or ``bad_limit``; 409
-    ``terms`` until the terms of use are accepted."""
-    terms.check("assistant")  # translating afterwards is processing, as a question is
-    return {"request": app.translate_later(m["id"], _body(b))}
-
-
-@route("DELETE", "/translate-later/(?P<id>[0-9a-f]{8})")
-def _cancel_later(app: App, m, q, b) -> Any:
-    """Stop a request: the line under way finishes, no other starts."""
-    return {"request": app.cancel_later(m["id"])}
-
-
 # -- models -----------------------------------------------------------------------------------
 
 
-@route("GET", "/models")
 def _models(app: App, m, q, b) -> Any:
     return admin.models_view(app)
 
 
-@route("GET", "/recheck")
 def _recheck(app: App, m, q, b) -> Any:
     """Whisper's second opinion on lines heard in another language (``App.recheck_view``)."""
     return app.recheck_view()
 
 
-@route("POST", "/recheck")
 def _set_recheck(app: App, m, q, b) -> Any:
     """``{"on": false}`` switches the re-check off, ``{"on": true}`` back on."""
     on = _body(b).get("on")
@@ -455,7 +299,6 @@ def _set_recheck(app: App, m, q, b) -> Any:
     return app.set_recheck(on)
 
 
-@route("GET", "/models/plan")
 def _models_plan(app: App, m, q, b) -> Any:
     """What to download for what the person wants on this Mac, job by job (``want``,
     ``languages``, ``into``; ``admin.models_plan``). Reads only: nothing is downloaded."""
@@ -476,7 +319,6 @@ def _chain(app: App, m, q, b) -> Any:
     return {"ok": True}
 
 
-@route("POST", "/models/(?P<id>[A-Za-z0-9_.-]+)/fetch")
 def _fetch(app: App, m, q, b) -> Any:
     """Start downloading a model the person chose: once it is under way, each job it does that
     was switched off in the first run is wanted again (``setup.model_chosen``)."""
@@ -491,14 +333,12 @@ def _stop_fetch(app: App, m, q, b) -> Any:
     return app.downloads.stop(m["id"])
 
 
-@route("GET", "/models/(?P<id>[A-Za-z0-9_.-]+)/remove")
 def _removal(app: App, m, q, b, *, kinds: Collection[str] | None = None) -> Any:
     """What removing a model would free, and why it can't be removed now (``refusal``).
     ``kinds``: the kinds of radio the caller may be given (None, the page: every kind)."""
     return app.removal_view(m["id"], kinds=kinds)
 
 
-@route("POST", "/models/(?P<id>[A-Za-z0-9_.-]+)/remove")
 def _remove(app: App, m, q, b, *, kinds: Collection[str] | None = None) -> Any:
     """Remove a downloaded model: ``freed`` bytes. Refused with code ``in_use`` (and the
     ``stations`` that use it, ``translator``), ``downloading`` or ``not_installed``.
@@ -506,19 +346,16 @@ def _remove(app: App, m, q, b, *, kinds: Collection[str] | None = None) -> Any:
     return app.remove_model(m["id"], kinds=kinds)
 
 
-@route("POST", "/models/(?P<id>[A-Za-z0-9_.-]+)/accept")
 def _accept(app: App, m, q, b) -> Any:
     b = _body(b)
     admin.accept_model(app, m["id"], str(b.get("license", "")), bool(b.get("non_commercial")))
     return {"ok": True}
 
 
-@route("GET", "/catalog/models")
 def _catalog_models(app: App, m, q, b) -> Any:
     return {"results": admin.search_models(q.get("q", ""), q.get("capability", "asr"))}
 
 
-@route("POST", "/catalog/models")
 def _catalog_add(app: App, m, q, b) -> Any:
     b = _body(b)
     return admin.add_catalog_model(app, b["model"], str(b["capability"]))
@@ -527,7 +364,6 @@ def _catalog_add(app: App, m, q, b) -> Any:
 # -- alerts -----------------------------------------------------------------------------------
 
 
-@route("GET", "/rules")
 def _rules(app: App, m, q, b) -> Any:
     return app.rules_view()
 
@@ -547,7 +383,6 @@ def _enable_rule(app: App, m, q, b) -> Any:
     return app.rules_view()
 
 
-@route("POST", "/rules/(?P<id>[a-z0-9_-]+)/mute")
 def _mute_rule(app: App, m, q, b) -> Any:
     """``{"for": "hour" | "tomorrow" | "until_unmuted"}`` mutes the rule; ``{"for": null}``
     switches it back on (alerts/mute.py)."""
@@ -615,12 +450,6 @@ def _reset_digest_schedule(app: App, m, q, b) -> Any:
 # -- outputs and feed tokens ------------------------------------------------------------------
 
 
-@route("GET", "/outputs")
-def _outputs(app: App, m, q, b) -> Any:
-    return {**app.outputs_view(), "tokens": app.tokens_view()}
-
-
-@route("POST", "/outputs")
 def _save_output(app: App, m, q, b) -> Any:
     return app.save_output(_body(b))
 
@@ -635,31 +464,8 @@ def _test_output(app: App, m, q, b) -> Any:
     return app.test_output(m["id"])
 
 
-@route("GET", "/deliveries")
 def _deliveries(app: App, m, q, b) -> Any:
     return {"deliveries": app.outputs.recent(q.get("output") or None)}
-
-
-@route("POST", "/tokens")
-def _create_token(app: App, m, q, b) -> Any:
-    """``all_kept`` and ``remote`` are the person's choices for a token (``App.create_token``):
-    only this machine reaches this route."""
-    b = _body(b)
-    for key in ("all_kept", "remote"):
-        if not isinstance(b.get(key, False), bool):
-            raise ChangeError(f"{key} must be true or false")
-    return app.create_token(
-        str(b.get("label", "")),
-        [str(s) for s in b.get("scopes", [])],
-        all_kept=b.get("all_kept", False),
-        remote=b.get("remote", False),
-    )
-
-
-@route("DELETE", "/tokens/(?P<id>[a-f0-9]+)")
-def _delete_token(app: App, m, q, b) -> Any:
-    app.delete_token(m["id"])
-    return {"ok": True}
 
 
 # -- receivers --------------------------------------------------------------------------------
@@ -780,7 +586,6 @@ def _waterfall(app: App, m, q, b) -> Any:
     return app.views.waterfall(m["id"], t)
 
 
-@route("GET", "/radio/receivers/(?P<id>[a-z0-9_-]+)/check")
 def _check(app: App, m, q, b, *, kinds: Collection[str] | None = None) -> Any:
     """The receiver's last check of its setup, and what a check would do now (radio/check.py).
     ``kinds``: the kinds of radio the caller may be given
@@ -788,12 +593,10 @@ def _check(app: App, m, q, b, *, kinds: Collection[str] | None = None) -> Any:
     return app.radio.check_view(m["id"], kinds=kinds)
 
 
-@route("POST", "/radio/receivers/(?P<id>[a-z0-9_-]+)/check")
 def _start_check(app: App, m, q, b, *, kinds: Collection[str] | None = None) -> Any:
     """Check the receiver's setup: its stations stop for a few seconds and start again.
     ``kinds``: the kinds of radio the caller may be given
-    (None, the page: every kind)."""
-    _opens_a_receiver()
+    (None, the page: every kind). The API's route asks for the terms of use first."""
     return app.radio.start_check(m["id"], kinds=kinds)
 
 
@@ -884,23 +687,6 @@ def _ignoring(
 def _radio_policy(app: App, m, q, b) -> Any:
     app.radio.set_policy(m["cls"], _body(b))
     return app.radio.view()
-
-
-def _radio_policy_reset(app: App, m, q, b) -> Any:
-    app.radio.reset_policies()
-    return app.radio.view()
-
-
-def _radio_region(app: App, m, q, b) -> Any:
-    app.radio.set_region(_body(b).get("region") or None)
-    return app.radio.view()
-
-
-@route("POST", "/radio/look_around")
-def _radio_look_around(app: App, m, q, b) -> Any:
-    """Where to look around: ``{groups, acknowledge?}``, one class confirmed at a time; 409
-    ``unconfirmed`` for a choice holding a class not confirmed (radio/service.py)."""
-    return app.radio.set_look_around(_body(b))
 
 
 def _add_antenna(app: App, m, q, b) -> Any:
@@ -999,7 +785,6 @@ def _radio_plan_keep(app: App, m, q, b) -> Any:
     return plan.keep(app, _body(b))
 
 
-@route("GET", "/radio/scans")
 def _radio_still(app: App, m, q, b) -> Any:
     """A still picture of ``lo`` to ``hi`` MHz from the saved scans (radio/stills.py)."""
     try:
@@ -1052,14 +837,6 @@ def _ear_stop(app: App, m, q, b) -> Any:
     return {"ear": None}
 
 
-@route("POST", "/ear/scan")
-def _ear_scan(app: App, m, q, b) -> Any:
-    """Hear whoever talks: ``{freqs_mhz, mode, channel_khz?, threshold_db?, hold_s?,
-    acknowledge?, receiver?}`` plays whichever of those channels someone talks on, on a receiver
-    whose window holds them, replacing what plays."""
-    return {"ear": app.ear.scan(_body(b))}
-
-
 @route("DELETE", "/ear/scan")
 def _ear_scan_stop(app: App, m, q, b) -> Any:
     """Hear whoever talks ends; the ear goes on hearing the channel it is on."""
@@ -1075,48 +852,12 @@ def _ear_scan_lockout(app: App, m, q, b) -> Any:
 # -- listening by hand (radio/live.py) ---------------------------------------------------------
 
 
-@route("GET", "/live")
-def _live_all(app: App, m, q, b) -> Any:
-    return {"receivers": [app.live.state(d.id) for d in app.config.devices]}
-
-
-@route("GET", "/live/(?P<id>[a-z0-9_-]+)")
-def _live_state(app: App, m, q, b) -> Any:
-    """Polled a few times a second while a receiver tuned by hand is shown: keeps the
-    receiver open and the waterfall computed (``lo``/``hi`` in MHz zoom it)."""
-    return app.live.state(m["id"], lo_mhz=q.get("lo"), hi_mhz=q.get("hi"), watch=True)
-
-
-@route("POST", "/live/(?P<id>[a-z0-9_-]+)")
-def _live_tune(app: App, m, q, b) -> Any:
-    _opens_a_receiver()
-    return app.live.tune(m["id"], _body(b))
-
-
 @route("DELETE", "/live/(?P<id>[a-z0-9_-]+)")
 def _live_close(app: App, m, q, b) -> Any:
     app.live.close(m["id"])
     return app.live.state(m["id"])
 
 
-@route("POST", "/live/(?P<id>[a-z0-9_-]+)/scan")
-def _live_scan(app: App, m, q, b) -> Any:
-    _opens_a_receiver()
-    return app.live.start_scan(m["id"], _body(b))
-
-
-@route("DELETE", "/live/(?P<id>[a-z0-9_-]+)/scan")
-def _live_scan_stop(app: App, m, q, b) -> Any:
-    return app.live.stop_scan(m["id"])
-
-
-@route("POST", "/live/(?P<id>[a-z0-9_-]+)/lockout")
-def _live_lockout(app: App, m, q, b) -> Any:
-    b = _body(b)
-    return app.live.lock_out(m["id"], b["mhz"], bool(b.get("on", True)))
-
-
-@route("POST", "/radio/heard/(?P<freq>[0-9]+)")
 def _radio_name(app: App, m, q, b, *, kinds: Collection[str] | None = None) -> Any:
     """Name what the scans found at a frequency. ``kinds``: the kinds of radio the caller may
     be given (None, the page: every kind): another kind's frequency is refused (not_given)."""
@@ -1246,10 +987,9 @@ def _found_check(app: App, m, q, b) -> Any:
     return found.check(app, chosen, receivers)
 
 
-@route("DELETE", "/radio/heard(?:/(?P<freq>[0-9]+))?")
 def _radio_forget(app: App, m, q, b, *, kinds: Collection[str] | None = None) -> Any:
     """Forget what the scans found at a frequency, or all they found. ``kinds``: the kinds of
-    radio the caller may be given (None, the page: every kind): another kind's frequency is
+    radio the caller may be given (None: every kind): another kind's frequency is
     refused (not_given), and forgetting all forgets only what is of those kinds."""
     from wavescribe.radio import found
 
@@ -1317,7 +1057,6 @@ def _jobs_call(fn: Callable[[], Any]) -> Any:
         raise RadioError(str(e), e.code, **e.extra) from None
 
 
-@route("GET", "/jobs")
 def _jobs(app: App, m, q, b) -> Any:
     """Where each job runs and how it fares, the model programs known, and which kinds of radio
     may go online. A key is only said to be set, where, and its last four characters."""
@@ -1326,7 +1065,6 @@ def _jobs(app: App, m, q, b) -> Any:
     return manage.view(app)
 
 
-@route("POST", "/jobs/(?P<job>[a-z_]+)")
 def _set_job(app: App, m, q, b) -> Any:
     """``{source, address?, model?, program?, mine?, plain_http?, fallback?}``; refused with
     code ``bad_source`` or ``unknown_job`` (outside/source.py)."""
@@ -1335,7 +1073,6 @@ def _set_job(app: App, m, q, b) -> Any:
     return _jobs_call(lambda: manage.set_job(app, m["job"], _body(b)))
 
 
-@route("POST", "/jobs/(?P<job>[a-z_]+)/key")
 def _set_job_key(app: App, m, q, b) -> Any:
     """``{key}``, kept in the Keychain (or an owner-only file) for the job's host; the answer
     never holds it, and no route reads it back. Code ``bad_key`` or ``no_source``."""
@@ -1344,14 +1081,12 @@ def _set_job_key(app: App, m, q, b) -> Any:
     return _jobs_call(lambda: manage.set_key(app, m["job"], _body(b)))
 
 
-@route("DELETE", "/jobs/(?P<job>[a-z_]+)/key")
 def _forget_job_key(app: App, m, q, b) -> Any:
     from wavescribe.outside import manage
 
     return _jobs_call(lambda: manage.forget_key(app, m["job"]))
 
 
-@route("POST", "/jobs/(?P<job>[a-z_]+)/test")
 def _test_job(app: App, m, q, b) -> Any:
     """One small request holding no radio text: whether the source answers and knows the
     model."""
@@ -1360,16 +1095,15 @@ def _test_job(app: App, m, q, b) -> Any:
     return _jobs_call(lambda: manage.test(app, m["job"]))
 
 
-@route("POST", "/online/(?P<cls>[a-z]+)")
 def _set_online(app: App, m, q, b) -> Any:
     """``{on}``: whether what this kind of radio says may go to a model online, with a
-    ``warning`` when turned on. Codes ``unconfirmed``, ``fixed``, ``unknown_class``."""
+    ``warning`` when turned on. Codes ``unconfirmed``, ``fixed``; the API's route takes only
+    the kinds there are."""
     from wavescribe.outside import manage
 
     return _jobs_call(lambda: manage.set_online(app, m["cls"], _body(b).get("on")))
 
 
-@route("POST", "/programs/look")
 def _look_for_programs(app: App, m, q, b) -> Any:
     """The model programs answering on this Mac now: asked of 127.0.0.1 and ::1 only, on the
     ports programs.toml lists, and only when the person asks."""

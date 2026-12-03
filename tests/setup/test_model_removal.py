@@ -16,8 +16,8 @@ from pathlib import Path
 import numpy as np
 import pytest
 
-from tests.pipeline.test_segmenter import silence, tone
 from tests.support.app import Running, make_app
+from tests.support.audio import silence, tone
 from tests.support.fakes.pipeline import NowSource
 from tests.support.wait import wait_for
 from wavescribe import downloads, home
@@ -74,8 +74,7 @@ class OnAir(NowSource):
 
 @pytest.fixture
 def node(tmp_path: Path):
-    app = make_app(tmp_path, start=["a"], models=four_models)
-    app.pipeline._source_factory = lambda st: OnAir(st.id)
+    app = make_app(tmp_path, start=["a"], models=four_models, source=lambda st: OnAir(st.id))
     r = Running(app)
     wait_for(lambda: "a" in app.running())
     wait_for(lambda: app.pipeline.status()["models"]["mt"] is not None)  # it has translated
@@ -89,20 +88,20 @@ def test_a_model_a_running_station_uses_is_refused_and_named(node: Running, tmp_
     assert node.call("POST", "/api/manage/stations/b/start", {"listen_only": True})[0] == 200
     wait_for(lambda: "b" in node.app.running())
 
-    status, view = node.call("GET", "/api/manage/models/speech/remove")
+    status, view = node.call("GET", "/api/v1/models/speech/remove")
     assert status == 200 and view["on_disk"] and view["size"] == 3_000_000
     assert view["places"] == [str(models / "speech")]  # as `models remove` lists it
     assert view["code"] == "in_use" and view["refusal"] == (
         "speech can't be removed while it is in use: Rádio A uses it right now, so stop that "
         "station first"
     )
-    status, refused = node.call("POST", "/api/manage/models/speech/remove")
-    assert status == 400 and refused["code"] == "in_use" and refused["stations"] == ["Rádio A"]
+    status, refused = node.call("POST", "/api/v1/models/speech/remove")
+    assert status == 409 and refused["code"] == "in_use" and refused["stations"] == ["Rádio A"]
     assert (models / "speech" / "speech.bin").exists()
     # The speech detector too: every station written down uses it.
-    assert node.call("POST", "/api/manage/models/vad/remove")[1]["stations"] == ["Rádio A"]
+    assert node.call("POST", "/api/v1/models/vad/remove")[1]["stations"] == ["Rádio A"]
     # The translator, which also stays loaded for questions and rules.
-    refused = node.call("POST", "/api/manage/models/translator/remove")[1]
+    refused = node.call("POST", "/api/v1/models/translator/remove")[1]
     assert refused["error"] == (
         "translator can't be removed while it is in use: Rádio A uses it right now, so stop "
         "that station first; the translator has it loaded, so put another model first under "
@@ -111,19 +110,19 @@ def test_a_model_a_running_station_uses_is_refused_and_named(node: Running, tmp_
     assert refused["translator"] is True
 
     # A model no running station uses goes, and only its own files.
-    status, done = node.call("POST", "/api/manage/models/speech-2/remove")
+    status, done = node.call("POST", "/api/v1/models/speech-2/remove")
     assert status == 200 and done == {"model": "speech-2", "freed": 2_000_000}
     assert sorted(p.name for p in models.iterdir()) == ["speech", "translator", "vad"]
-    status, again = node.call("POST", "/api/manage/models/speech-2/remove")
-    assert status == 400 and again["code"] == "not_installed"
+    status, again = node.call("POST", "/api/v1/models/speech-2/remove")
+    assert status == 409 and again["code"] == "not_installed"
     assert again["error"] == "speech-2 isn't installed: nothing of it is on this disk"
 
 
 def test_once_its_station_stops_a_model_goes_and_nothing_plans_to_use_it(node: Running):
     assert node.call("POST", "/api/manage/stations/a/stop")[0] == 200
     wait_for(lambda: "a" not in node.app.running())
-    assert node.call("POST", "/api/manage/models/speech-2/remove")[0] == 200
-    status, done = node.call("POST", "/api/manage/models/speech/remove")
+    assert node.call("POST", "/api/v1/models/speech-2/remove")[0] == 200
+    status, done = node.call("POST", "/api/v1/models/speech/remove")
     assert status == 200 and done["freed"] == 3_000_000
 
     app = node.app
@@ -131,14 +130,14 @@ def test_once_its_station_stops_a_model_goes_and_nothing_plans_to_use_it(node: R
     stations = {s["id"]: s for s in node.call("GET", "/api/manage/stations")[1]["stations"]}
     assert stations["a"]["listen_only"]
     assert "until its speech model is downloaded" in stations["a"]["reason"]
-    models = {m["id"]: m for m in node.call("GET", "/api/manage/models")[1]["models"]}
+    models = {m["id"]: m for m in node.call("GET", "/api/v1/models")[1]["models"]}
     assert not models["speech"]["installed"] and not models["speech"]["loaded"]
     assert models["speech"]["removable"]
 
     # The speech detector: stations wait for it now; and the translator is still loaded.
-    assert node.call("POST", "/api/manage/models/vad/remove")[0] == 200
+    assert node.call("POST", "/api/v1/models/vad/remove")[0] == 200
     assert app.plan.vad is None
-    refused = node.call("POST", "/api/manage/models/translator/remove")[1]
+    refused = node.call("POST", "/api/v1/models/translator/remove")[1]
     assert refused["code"] == "in_use" and refused["stations"] == []
 
 
@@ -147,21 +146,23 @@ def test_a_model_being_downloaded_is_refused_until_the_download_stops(
 ) -> None:
     endless = [sys.executable, "-c", "import time; time.sleep(60)"]
     monkeypatch.setattr(downloads, "fetch_command", lambda _model: endless)
-    assert node.call("POST", "/api/manage/models/speech-2/fetch")[0] == 200
-    status, refused = node.call("POST", "/api/manage/models/speech-2/remove")
-    assert status == 400 and refused["code"] == "downloading"
+    assert node.call("POST", "/api/v1/models/speech-2/fetch")[0] == 200
+    status, refused = node.call("POST", "/api/v1/models/speech-2/remove")
+    assert status == 409 and refused["code"] == "downloading"
     assert refused["error"] == (
         "speech-2 is being downloaded: stop the download first, then remove it"
     )
     assert node.call("POST", "/api/v1/models/speech-2/stop")[1]["state"] == "stopped"
-    assert node.call("POST", "/api/manage/models/speech-2/remove")[0] == 200
+    assert node.call("POST", "/api/v1/models/speech-2/remove")[0] == 200
 
 
 def test_only_this_machine_removes_a_model(node: Running, tmp_path: Path) -> None:
-    remove = "/api/manage/models/speech-2/remove"
-    assert node.call("POST", remove, headers={"X-Wavescribe": ""})[0] == 403
-    assert node.call("POST", remove, headers={"X-Forwarded-For": "203.0.113.5"})[0] == 403
-    assert node.call("GET", remove, headers={"X-Forwarded-For": "203.0.113.5"})[0] == 403
+    """Without a token, only the page or a command on this machine is anyone here: another
+    website's form (no page header) and a proxy are nobody's, and need a token."""
+    remove = "/api/v1/models/speech-2/remove"
+    assert node.call("POST", remove, headers={"X-Wavescribe": ""})[0] == 401
+    assert node.call("POST", remove, headers={"X-Forwarded-For": "203.0.113.5"})[0] == 401
+    assert node.call("GET", remove, headers={"X-Forwarded-For": "203.0.113.5"})[0] == 401
     assert (tmp_path / "node" / "models" / "speech-2" / "speech-2.bin").exists()
 
 

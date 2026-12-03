@@ -4,43 +4,6 @@ import AppKit
 import Foundation
 import ShellLogic
 
-/// The server's answer to `GET /api/hello`, and the ready file it writes once it listens.
-struct Hello: Decodable, Sendable {
-    let app: String
-    let url: String
-    let pid: Int32?
-    let home: String?
-    let version: String?
-    let paused: Bool?
-    let stations: Int?  // how many stations the home has; nil from servers before it was added
-    let listening: Int?
-    let ready: Bool?
-    let state: String?
-    let problem: String?
-    let downloads: Downloads?
-}
-
-/// The model downloads the page started (`downloads` in hello): how many run, how far along
-/// they are together, and the ones that stopped with why.
-struct Downloads: Decodable, Sendable {
-    struct Failure: Decodable, Sendable {
-        let model: String
-        let error: String?
-    }
-    let running: Int?
-    let percent: Double?
-    let failed: [Failure]?
-}
-
-/// An alert from the server's event stream (`/feed/v1/events`, docs/FEED.md).
-struct Alert: Sendable {
-    let id: Int
-    let change: String
-    let station: String
-    let text: String
-    let link: URL?
-}
-
 /// Starts the Wavescribe server as a child process and keeps it running.
 ///
 /// The server is `python3 -m wavescribe serve` from the bundle, with `--port auto` (from the last
@@ -66,7 +29,7 @@ final class Server {
     var ownsProcess: Bool { process?.isRunning == true }
     private var asked = ServerExit.Asked.nothing
     private var whenStopped: [() -> Void] = []
-    private var failures = 0
+    private var delays = RestartDelay()
     private var launchedAt = Date()
     private var watchers: [Task<Void, Never>] = []
     private var eventsWatcher: Task<Void, Never>?
@@ -319,14 +282,13 @@ final class Server {
                     + "changed. Install the newer version to carry on with it.")
             }
         case .restart:
-            if ranFor > 300 { failures = 0 }
+            delays.ended(after: ranFor)
             restartLater()
         }
     }
 
     private func restartLater() {
-        failures += 1
-        let delay = min(60.0, pow(2.0, Double(failures)))
+        let delay = delays.next()
         phase = .restarting(at: Date().addingTimeInterval(delay))
         ShellLog.shared.write("restarting the server in \(Int(delay)) s")
         onChange()
@@ -430,7 +392,7 @@ final class Server {
                         event["type"] as? String == "notify", let id = event["id"] as? String
                     {
                         Task { await notify(id, event, base) }
-                    } else if let alert = parseAlert(json) {
+                    } else if let alert = Alert(event: json, base: url) {
                         ShellLog.shared.write("alert \(alert.id) (\(alert.change))")
                         lastAlert = alert
                         unseenAlert = true
@@ -460,25 +422,6 @@ final class Server {
                 + (why.map { "not shown, \($0)" } ?? "shown") + "; the server said \(code ?? 0)")
     }
 
-    /// An alert announced (`new`, `escalated`, `reminder` or `ended`); `update` events only
-    /// carry fresh numbers for one already seen.
-    private func parseAlert(_ data: Data) -> Alert? {
-        guard let event = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
-            event["type"] as? String == "alert", event["change"] as? String != "update",
-            let text = event["text"] as? String
-        else { return nil }
-        let station = (event["station"] as? [String: Any])?["name"] as? String ?? ""
-        // page_url carries the address other machines use (localhost, or the Mac's name on the
-        // network); the window keeps to its own, so only the alert's route is taken from it.
-        let link = (event["page_url"] as? String).flatMap(URL.init(string:)).map { page in
-            guard let base = url, let route = page.fragment else { return page }
-            return Places.address(of: route, on: base) ?? page
-        }
-        return Alert(
-            id: event["id"] as? Int ?? 0, change: event["change"] as? String ?? "",
-            station: station, text: text, link: link)
-    }
-
     private func stopWatching() {
         watchers.forEach { $0.cancel() }
         watchers.removeAll()
@@ -489,15 +432,10 @@ final class Server {
     }
 
     /// Whether stations are being listened to (not paused), as the server last said.
-    var listening: Bool {
-        phase.answers && hello?.paused != true
-            && (hello?.listening ?? 0) > 0
-    }
+    var listening: Bool { phase.listening(hello) }
 
     /// The model downloads running in the server; none from a server that doesn't say.
-    var downloading: Int {
-        phase.answers ? hello?.downloads?.running ?? 0 : 0
-    }
+    var downloading: Int { phase.downloading(hello) }
 
     /// Keeps the Mac from idle sleep while stations are being listened to or models download
     /// (as `caffeinate -i`). Closing the lid still puts it to sleep.
@@ -520,14 +458,17 @@ final class Server {
 
     // MARK: Pause and resume
 
+    /// `POST /api/v1/pause` or `/api/v1/resume` with the page's header, as the page asks.
     func setPaused(_ paused: Bool) {
         guard let url else { return }
+        let asked = paused ? "pause" : "resume"
         ShellLog.shared.write(paused ? "pausing listening" : "resuming listening")
-        var request = URLRequest(url: url.appending(path: paused ? "api/pause" : "api/resume"))
+        var request = URLRequest(url: url.appending(path: "api/v1/" + asked))
         request.httpMethod = "POST"
         request.setValue("1", forHTTPHeaderField: "X-Wavescribe")
         Task {
-            _ = try? await session.data(for: request)
+            let code = ((try? await session.data(for: request))?.1 as? HTTPURLResponse)?.statusCode
+            if code != 200 { ShellLog.shared.write("the server answered \(code ?? 0) to \(asked)") }
             if let hello = await fetchHello(url) {
                 self.hello = hello
                 updateKeepAwake()

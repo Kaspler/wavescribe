@@ -89,21 +89,59 @@ need no window (`Sources/ShellLogic`).
 
 ## Code map
 
-`src/wavescribe/` has one module per interface implementation, wired together by `pipeline.py`:
+`src/wavescribe/` has one module per interface implementation, wired together by `pipeline.py`
+and the workers it builds in `workers/` (`queue.py`: the work queue the speech and translation
+threads take their jobs from, and the order the LLM's work is taken in):
 
 - **Sources:** `sources/stream.py` (internet streams through ffmpeg), `sources/sdr.py` (an
   `rtl_sdr` pipe) with our numpy/scipy demodulators: `dsp/wfm.py` (broadcast FM),
   `dsp/channel.py` (NFM and AM with squelch), `dsp/rds.py` (RDS); `sources/watch.py` (a
   watch: every channel of a dongle's window at once, each transmission a catch of its own, with
   `dsp/activity.py` noticing them)
-- **Radio:** `radio/` (band plans in `bands.toml` and `bandplan.py` with the privacy classes,
-  `scan.py` sweeps with `rtl_power`, `catalog.py` what was heard here, `service.py` the page's
-  scans and heard stations, `live.py` the receiver tuned by hand under Listen, `stills.py` the
-  dial's pictures cut from past scans, `watch.py` the watch as a station and what it keeps,
-  `holders.py` which other program holds a dongle,
-  from macOS's USB registry, `words.py` how messages name receivers, `cli.py` `wavescribe
-  radio` and `watch_cli.py` its `watch`, `catches` and `note`); see
-  [docs/RADIO.md](docs/RADIO.md)
+- **Radio:** `radio/`, one line per module; the words in italics are the code's own names for
+  its parts. [docs/RADIO.md](docs/RADIO.md) says what a person sees of them.
+  - Kinds of radio and what is allowed: `bands.toml` and `bandplan.py` (the band plans: what a
+    frequency is, how it is demodulated and which kind of radio it is), `kinds.py` (one name
+    for each kind, everywhere), `confirmations.py` (what the person confirmed for each kind,
+    and each confirmation's sentence), `offers.py` (what may be done with each kind now, as the
+    page and the API offer it), `policies.py` (what is kept of each kind and what may leave this
+    machine)
+  - Finding what is on the air: `scan.py` (a sweep with `rtl_power`, the signals picked out of
+    it, FM stations named from their RDS), `catalog.py` (everything heard here, by frequency),
+    `stills.py` (pictures of the dial cut from past scans), `scope.py` (the groups of bands a
+    person chose to look around in), `look.py` (a *look around*: one pass over them with every
+    free receiver), `walk.py` (a *walk*: after a look's quick sweep, its receivers step window
+    by window over what it swept, with their detectors on), `found.py` (Found: one row per place
+    something was found), `history.py` (Events: what happened on the radio, by band, over
+    time), `plan.py` (Stations you can add: which finds the receivers can write, and how)
+  - What a signal is: `receiver.py` (a receiver's *session*: its window, waterfall and detector
+    while it is on), `marks.py` (*marks*: what the detectors saw at a place, kept across looks),
+    `marking.py` (the running app's marks, fed by every session and kept in the store),
+    `ladder.py` (the *ladder*: what a signal is, rung by rung, each saying only what its
+    evidence allows), `probe.py` (a *probe*: a free receiver listening a few seconds to a find
+    so the ladder can say how it sounds and what it is called), `weak.py` (the `weak` flag on
+    lines heard through hiss), `rds_changes.py` (what FM stations' RDS said, as it changed)
+  - Which receiver does what: `cover.py` (where receivers must sit so a set of channels is
+    heard), `writer.py` (which receiver writes each added channel, and what moving one changes),
+    `keeper.py` (the *keeper*: added radio stations written by whichever receiver holds them as
+    receivers move, the others waiting with their reason), `roles.py` (what a receiver is for:
+    looking around, writing stations, or both), `job.py` (work that holds receivers in the
+    background: a scan, a look around, a check), `holders.py` (which other program holds a
+    dongle, from macOS's USB registry)
+  - Hearing by hand: `ear.py` (the *ear*: whatever plays by hand, one at a time, on a receiver
+    whose window holds it, or one borrowed for as long as it plays, a *loan*), `live.py` (the
+    *hand tuner*: a receiver tuned by hand, heard and never written down, `/api/v1/radio/hand`),
+    `hearing.py` (what the ear hears, in words: clear, weak or noise), `views.py` (a receiver's
+    waterfall, and a free receiver opened while someone looks at it)
+  - Receivers and antennas: `antennas.toml` and `antennas.py` (the kinds of antenna, the ones the
+    person has and which receiver each feeds), `reach.py` (how likely each band is with that
+    antenna where it stands), `check.py` (Check my setup: one receiver, from its USB cable to
+    its antenna), `watch.py` (a *watch*: a station that listens to every channel in one
+    receiver's window and keeps whatever is said), `words.py` (how messages name receivers,
+    never by a whole serial), `achievements.toml` and `achievements.py` (a few small firsts)
+  - Ways in: `service.py` (the Radio screen's parts in `serve`: scans, the heard list, and a
+    frequency made a station), `cli.py` (`wavescribe radio`) and `watch_cli.py` (its `watch`,
+    `catches` and `note`)
 - **Gate and segmenter:** `segment/vad.py` (Silero VAD), `gate/yamnet.py` (drops music)
 - **Speech recognition:** `asr/parakeet.py`, `asr/mlx_audio.py`, `asr/checks.py` (the
   hallucination filter), `asr/recheck.py` (Whisper's second opinion on a line heard in another
@@ -130,9 +168,12 @@ need no window (`Sources/ShellLogic`).
   route as a command, made from the table), `token_cli.py` (`wavescribe token`) with
   `control.py` (the key a command on this machine reaches the page's controls with); see
   [docs/AGENT_TOOLS.md](docs/AGENT_TOOLS.md)
-- **The web page:** `frontend/` holds the page's sources (`src/reading/` the reading view,
-  `src/manage/` Listen, Find and Settings, `src/components/` and `src/styles/` the shared
-  components and the design tokens in `src/styles/tokens.css`), built into `web/dist/`. `web/`
+- **The web page:** `frontend/` holds the page's sources (`src/reading/` Read, `src/radio/`
+  Radio and My setup, `src/shell/` the frame around the screens, Internet, Earlier and Add as a
+  station, `src/manage/` Settings,
+  `src/journey/` the first run, `src/help/` Help, `src/terms/` the terms, `src/lib/` and
+  `src/components/` what they share, `src/styles/` the design tokens in
+  `src/styles/tokens.css`), built into `web/dist/`. `web/`
   holds the server (`server.py`, `feed.py` for `/feed/v1`, `api.py` for the page's controls,
   `v1/` the API for programs: one route table, its schemas and its OpenAPI description);
   `app.py` runs a session and applies page changes, which `settings.py` keeps in
@@ -174,7 +215,9 @@ Some older code differs: follow these anyway, and leave what you touch closer to
 ### Layers and state
 
 - Imports sit at the top. One inside a function is only for an optional heavy dependency (a
-  model library) or a module some platforms lack, never to get around a cycle.
+  model library) or a module some platforms lack, never to get around a cycle. Older code has
+  many imports inside functions, the commands and `app.py` most; they move to the top as their
+  module is worked on, and new code adds none.
 - What differs between operating systems goes in `src/wavescribe/platform/`, and nothing else
   asks which system it runs on (`sys.platform`, `os.name`, Python's `platform`). The modules
   only some systems have, or have in part (`resource`, `fcntl`, `select`…), are imported there
@@ -222,7 +265,9 @@ Each test is one of three kinds:
 
 Not wanted: asserting a private field, patching a private name, reading source text, or checking
 only an exact English sentence. Assert on codes and fields; a few snapshot tests keep the
-wording looked at.
+wording looked at. Older tests still do the first three, and about half the page's test files
+read its source text; a new test does none of them, and one that is changed loses them where it
+can.
 
 - A test's name says what holds, in about 70 characters:
   `test_a_stronger_neighbour_station_is_rejected`; on the page,
@@ -320,8 +365,10 @@ Commented-out code is deleted.
   tools), `pipeline/` (sources, speech, translation, the store), `setup/` (models, downloads, the
   home, the terms), `alerts/` (rules, digests, outputs), `core/` (the app, settings, files) and
   `tooling/` (the commands, the docs checks, the scripts). `tests/support/` holds the harness, the
-  v1 client and the fakes; the stand-in programs (`fake_rtl_sdr.py`, `fake_rtl_power.py`, with
-  `fake_world.py`) and the page and story fixtures sit at the top of `tests/`.
+  v1 client, the fakes and whatever more than one test file uses, each in a module named for what
+  it holds: a test file never imports another (`tests/tooling/test_tests_stand_alone.py`). The
+  stand-in programs (`fake_rtl_sdr.py`, `fake_rtl_power.py`, with `fake_world.py`) and the page
+  and story fixtures sit at the top of `tests/`.
 - `frontend/`: the page's sources. The build goes to `src/wavescribe/web/dist/`, which is
   committed.
 - `macos/`: the Mac app's shell and its build scripts ([macos/README.md](macos/README.md)).

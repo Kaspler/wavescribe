@@ -3,79 +3,15 @@
 
 import http.client
 import json
-import threading
 import time
 from pathlib import Path
 
-from tests.pipeline.test_pipeline import PLAN, station
-from tests.pipeline.test_store import result
+from tests.support.feed import FeedStream, feed_server, finish, open_stream, transcribed
+from tests.support.pipeline import result
 from tests.support.wait import wait_for
-from wavescribe.config import StationsConfig
 from wavescribe.events import MAX_AHEAD, Seen, resume_id, resume_point
-from wavescribe.store import Store
 from wavescribe.web.feed import Cursor, Mark
-from wavescribe.web.server import WebHub, WebServer
-
-
-class FeedStream:
-    """A client of /feed/v1/events, reading utterance events with their ids."""
-
-    def __init__(
-        self,
-        server: WebServer,
-        headers: dict[str, str] | None = None,
-        path: str = "/feed/v1/events?events=utterance",
-    ) -> None:
-        self.conn = http.client.HTTPConnection(*server.server_address, timeout=10)
-        self.conn.request("GET", path, headers=headers or {})
-        self.resp = self.conn.getresponse()
-        self.status = self.resp.status
-
-    def next(self) -> tuple[str | None, dict]:
-        event_id, name = None, None
-        while True:
-            line = self.resp.readline().decode()
-            assert line, "the stream ended"
-            line = line.rstrip("\n")
-            if line.startswith("id: "):
-                event_id = line[4:]
-            elif line.startswith("event: "):
-                name = line[7:]
-            elif line.startswith("data: ") and name == "utterance":
-                return event_id, json.loads(line[6:])
-
-    def ended(self) -> bool:
-        """Whether the server ended the stream (reads past keepalives)."""
-        while line := self.resp.readline():
-            if not line.startswith((b":", b"\n", b"retry:")):
-                return False
-        return True
-
-    def close(self) -> None:
-        self.conn.close()
-
-
-def feed_server(tmp_path: Path):
-    store = Store(tmp_path / "w.db")
-    config = StationsConfig((station("a"), station("b", translate_to=())), Path("t.toml"))
-    hub = WebHub(config, PLAN, {}, store=store)
-    server = WebServer(("127.0.0.1", 0), hub)
-    threading.Thread(target=server.serve_forever, daemon=True).start()
-    return server, hub, store
-
-
-def transcribed(hub: WebHub, sid: str, text: str):
-    """Heard and transcribed as the app does it: stored, and in flight until ``finish``."""
-    r = result(sid, text, time.time() - 30)
-    hub.store_transcript(r)
-    hub.on_transcript(r)
-    return r
-
-
-def finish(hub: WebHub, store: Store, r, **translations: str) -> None:
-    r.translations.update(translations)
-    store.add_translations(r)
-    hub.on_result(r)
+from wavescribe.web.server import WebServer
 
 
 def test_lines_that_finish_out_of_order_all_go_out_live_once(tmp_path: Path) -> None:
@@ -184,14 +120,6 @@ def test_a_client_stopped_in_the_middle_of_a_replay_resumes_where_it_was(tmp_pat
         store.close()
 
 
-def open_stream(server: WebServer, path: str, headers: dict[str, str] | None = None):
-    """The status of a streaming GET, and its connection (close it)."""
-    conn = http.client.HTTPConnection(*server.server_address, timeout=10)
-    conn.request("GET", path, headers=headers or {})
-    resp = conn.getresponse()
-    return resp, conn
-
-
 PAGE_READS = [
     "/api/state",
     "/api/history?station=a",
@@ -209,9 +137,8 @@ PAGE_READS = [
 ]
 
 
-def test_through_a_proxy_the_pages_reads_need_a_token(tmp_path: Path, monkeypatch) -> None:
+def test_through_a_proxy_the_pages_reads_need_a_token(tmp_path: Path) -> None:
     from tests.support.app import Running, make_app
-    from wavescribe.web.server import Handler
 
     node = Running(make_app(tmp_path))
     try:
@@ -249,9 +176,9 @@ def test_through_a_proxy_the_pages_reads_need_a_token(tmp_path: Path, monkeypatc
 
         # The LAN reads as before, tokens or not; a proxy's header makes it a proxy's request.
         node.server.behind_proxy = node.server.public_read = False
-        monkeypatch.setattr(Handler, "_is_local", lambda self: False)
-        assert node.call("GET", "/api/state")[0] == 200
-        assert node.call("GET", "/api/state", headers={"X-Forwarded-For": "203.0.113.5"})[0] == 401
+        assert node.call("GET", "/api/state", elsewhere=True)[0] == 200
+        proxied = {"X-Forwarded-For": "203.0.113.5"}
+        assert node.call("GET", "/api/state", headers=proxied, elsewhere=True)[0] == 401
     finally:
         node.close()
 
@@ -279,10 +206,10 @@ def test_an_authorization_header_without_a_bearer_token_carries_none(tmp_path: P
         node.close()
 
 
-def test_asking_from_another_machine_is_off_unless_turned_on(tmp_path: Path, monkeypatch) -> None:
+def test_asking_from_another_machine_is_off_unless_turned_on(tmp_path: Path) -> None:
     from tests.support.app import Running, make_app
     from tests.support.v1 import token
-    from wavescribe.web.server import REMOTE_ASK_OFF, Handler
+    from wavescribe.web.server import REMOTE_ASK_OFF
 
     node = Running(make_app(tmp_path))
     question = {"question": "What was said about water?"}
@@ -292,18 +219,18 @@ def test_asking_from_another_machine_is_off_unless_turned_on(tmp_path: Path, mon
         node.app.hub.ask_unavailable = lambda: None  # as if an LLM were loaded
         state = node.call("GET", "/api/state")[1]
         assert state["ask"] is None and state["ask_code"] is None
-        monkeypatch.setattr(Handler, "_is_local", lambda self: False)
+        # from another machine on the network
         status, answer = node.call("POST", "/api/v1/ask", question, elsewhere=True)
         assert (status, answer["code"]) == (403, "remote_ask_off")  # not even with the header
-        state = node.call("GET", "/api/state")[1]
+        state = node.call("GET", "/api/state", elsewhere=True)[1]
         assert state["ask"] == REMOTE_ASK_OFF and state["ask_code"] == "remote_off"  # and why
-        assert node.call("GET", "/feed/v1/node")[1]["ask"] is False
+        assert node.call("GET", "/feed/v1/node", elsewhere=True)[1]["ask"] is False
         read = {"Authorization": f"Bearer {token(node, 'read')}"}  # nor with a read token
         status, answer = node.call("POST", "/api/v1/ask", question, read, elsewhere=True)
         assert (status, answer["code"]) == (403, "remote_ask_off")
         assert "--allow-remote-ask" in answer["error"]
         node.server.remote_ask = True  # serve --allow-remote-ask
-        assert node.call("GET", "/api/state")[1]["ask"] is None
+        assert node.call("GET", "/api/state", elsewhere=True)[1]["ask"] is None
         node.app.hub.asks.acquire()  # every slot busy: past the gate, refused for that
         node.app.hub.asks.acquire()
         node.app.hub.asks.acquire()
@@ -348,7 +275,7 @@ def test_revoking_a_token_ends_its_streams_and_voids_its_tickets(
 
         started = time.monotonic()
         node.server.behind_proxy = False  # the page's controls: only this machine
-        assert node.call("DELETE", f"/api/manage/tokens/{made['id']}")[0] == 200
+        assert node.call("DELETE", f"/api/v1/tokens/{made['id']}")[0] == 200
         node.server.behind_proxy = True
         assert all(s.ended() for s in streams)
         assert listening.read() == b""
@@ -401,7 +328,7 @@ def test_a_resume_point_lists_at_most_so_many_ids_and_a_client_skips_repeats() -
 
 
 def test_the_feeds_alerts_carry_the_utterances_just_before(tmp_path: Path, monkeypatch) -> None:
-    from tests.core.test_app import alert_on
+    from tests.support.kept import alert_on
 
     server, hub, store = feed_server(tmp_path)
     stream = FeedStream(server, path="/feed/v1/events?events=alert")
@@ -440,7 +367,7 @@ def test_the_feeds_alerts_carry_the_utterances_just_before(tmp_path: Path, monke
 
 
 def test_since_and_until_of_0_are_times_not_left_out(tmp_path: Path, monkeypatch) -> None:
-    from tests.core.test_app import alert_on
+    from tests.support.kept import alert_on
     from wavescribe.web import server as web_server
 
     server, hub, store = feed_server(tmp_path)

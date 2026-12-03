@@ -13,13 +13,15 @@ from pathlib import Path
 
 import pytest
 
-from tests.radio.test_radio_holders import IOREG, OWN_PID, fake_run
 from tests.support.app import Running, make_app
 from tests.support.fakes import FAKES_DIR
+from tests.support.holders import OWN_PID, fake_run
 from wavescribe.radio import holders, service
-from wavescribe.radio.catalog import Catalog
+from wavescribe.radio.holders import IOREG
 from wavescribe.radio.holders import held_elsewhere as read_registry  # before any stand-in
 from wavescribe.sources import sdr
+
+pytest_plugins = ["pytester"]  # a run of tests of its own, for what one test leaves the next
 
 DYLD = "dyld[4242]: Library not loaded: @rpath/librtlsdr.0.dylib"
 LIBUSB = (
@@ -27,10 +29,44 @@ LIBUSB = (
 )
 
 
+# Two tests run in order in a session of their own, with this suite's conftest: what the
+# first lists of the dongles is not what the second, a few seconds later, is told.
+ONE_THEN_ANOTHER = f"""
+import os, stat, sys
+from wavescribe.sources import sdr
+
+def plugged(tmp_path, monkeypatch, serials):
+    bin_dir = tmp_path / "bin"
+    bin_dir.mkdir()
+    exe = bin_dir / "rtl_test"
+    exe.write_text('#!/bin/sh\\nexec "{sys.executable}" "{FAKES_DIR / "rtl_test.py"}" "$@"\\n')
+    exe.chmod(exe.stat().st_mode | stat.S_IEXEC)
+    monkeypatch.setenv("PATH", os.pathsep.join([str(bin_dir), "/usr/bin", "/bin"]))
+    monkeypatch.setenv("FAKE_RTL_SERIALS", serials)
+    return [d["serial"] for d in sdr.recent_dongles()]
+
+def test_one_lists_two(tmp_path, monkeypatch):
+    assert plugged(tmp_path, monkeypatch, "SN1,SN2") == ["SN1", "SN2"]
+
+def test_a_later_one_sees_only_its_own(tmp_path, monkeypatch):
+    assert plugged(tmp_path, monkeypatch, "SN9") == ["SN9"]
+"""
+
+
+def test_a_test_lists_the_dongles_afresh_not_as_an_earlier_test_did(
+    pytester: pytest.Pytester,
+) -> None:
+    pytester.makeconftest('pytest_plugins = ["tests.conftest"]  # this suite\'s own fixtures')
+    pytester.makepyfile(ONE_THEN_ANOTHER)
+    pytester.runpytest_inprocess("-p", "no:xdist", "-p", "no:cacheprovider").assert_outcomes(
+        passed=2
+    )
+
+
 @pytest.fixture
 def tools(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Path:
     """The stand-in rtl_test first on the PATH, this Mac's own nowhere on it, and nothing
-    listed or failed before."""
+    failed before (conftest forgets the listing and its failure for each test)."""
     bin_dir = tmp_path / "bin"
     bin_dir.mkdir()
     exe = bin_dir / "rtl_test"
@@ -40,8 +76,6 @@ def tools(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Path:
     monkeypatch.setenv("FAKE_RTL_SERIALS", "")
     monkeypatch.delenv("FAKE_RTL_TEST_FAIL", raising=False)
     monkeypatch.delenv("WAVESCRIBE_APP", raising=False)
-    monkeypatch.setattr(sdr, "_failure", None)
-    monkeypatch.setattr(sdr, "_listed", None)
     return bin_dir
 
 
@@ -49,13 +83,12 @@ def tools(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Path:
 def radio(tmp_path: Path, tools: Path, monkeypatch: pytest.MonkeyPatch):
     monkeypatch.setattr(service.holders, "held_elsewhere", dict)  # never this Mac's dongles
     r = Running(make_app(tmp_path))
-    r.app._radio = service.RadioService(r.app, Catalog(tmp_path / "radio"))
     yield r
     r.close()
 
 
 def fresh_view(radio: Running) -> dict:
-    sdr._listed = None  # listed again, not the listing of the last few seconds
+    sdr.forget_listing()  # listed again, not the listing of the last few seconds
     status, view = radio.call("GET", "/api/manage/radio")
     assert status == 200, view
     return view

@@ -11,6 +11,7 @@ import http.client
 import json
 import logging
 import os
+import sqlite3
 import time
 from pathlib import Path
 
@@ -18,8 +19,8 @@ import numpy as np
 import pytest
 
 from tests.helpers import free_port, requires_ffmpeg
-from tests.pipeline.test_stream_source import DEAD_HOST
 from tests.support.app import Running, make_app
+from tests.support.stream import DEAD_HOST
 from tests.support.wait import wait_for
 from wavescribe import trials
 from wavescribe.audio import SAMPLE_RATE
@@ -207,7 +208,7 @@ def test_a_third_replaces_the_oldest_nobody_listens_to(node: Running) -> None:
             on_first.resp.read()  # its listener hears the end
         finally:
             on_third.close()
-        assert len(node.app.trials._live()) == trials.MAX_TRIALS
+        assert len(live(node)) == trials.MAX_TRIALS
     finally:
         on_first.close()
 
@@ -277,7 +278,7 @@ def test_an_address_that_ends_says_so(node: Running, tmp_path: Path) -> None:
 
 
 def test_nothing_of_it_is_kept_and_it_is_no_station(node: Running) -> None:
-    db = node.app.store._db
+    db = sqlite3.connect(node.app.store.path)
 
     def rows() -> dict[str, int]:
         names = [n for (n,) in db.execute("SELECT name FROM sqlite_master WHERE type = 'table'")]
@@ -300,19 +301,17 @@ def test_nothing_of_it_is_kept_and_it_is_no_station(node: Running) -> None:
         assert status == 200 and tid not in json.dumps(got) and ADDRESS not in json.dumps(got)
 
 
-def test_other_devices_never_get_it(node: Running, monkeypatch: pytest.MonkeyPatch) -> None:
-    from wavescribe.web.server import Handler
-
+def test_other_devices_never_get_it(node: Running) -> None:
     tid = hear(node)["trial"]["id"]
     status = node.app.hub.status()
     assert [t["id"] for t in status["trials"]] == [tid]
     assert "trials" not in node.app.hub.for_lan("status", status)
-    monkeypatch.setattr(Handler, "_is_local", lambda self: False)  # as if from the LAN
-    assert node.call("GET", f"/audio/{tid}.pcm")[0] == 404  # as the ear's: no such station
-    assert node.call("GET", "/audio/ear.pcm")[0] == 404
+    # from another machine on the network
+    assert node.call("GET", f"/audio/{tid}.pcm", elsewhere=True)[0] == 404  # as the ear's
+    assert node.call("GET", "/audio/ear.pcm", elsewhere=True)[0] == 404
     assert node.call("POST", URL, {"url": ADDRESS}, elsewhere=True)[0] == 401  # no token
     assert node.call("GET", URL, elsewhere=True)[0] == 401
-    assert "trials" not in node.call("GET", "/api/state")[1]["status"]
+    assert "trials" not in node.call("GET", "/api/state", elsewhere=True)[1]["status"]
 
 
 def test_keeping_the_address_it_plays_is_not_in_its_way(node: Running) -> None:

@@ -342,7 +342,7 @@ def test_the_page_fixture_with_alerts_shows_them_and_sends_them_nowhere() -> Non
         return json.load(urllib.request.urlopen(req, timeout=30))
 
     with running(free_port(), pace=False, alerts=True) as f:
-        rules = call(f, "GET", "api/manage/rules")
+        rules = call(f, "GET", "api/v1/rules")
         assert rules["enabled"] and rules["rules"]  # Settings → Alerts has the example's
         answer = call(f, "POST", "api/notify/test")
         ran = f.directory / "actions.log"  # what the fixture's stand-ins for macOS's programs ran

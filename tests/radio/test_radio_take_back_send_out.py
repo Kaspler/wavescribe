@@ -10,8 +10,8 @@ from pathlib import Path
 
 import pytest
 
-from tests.core.test_app import alert_on, kept
 from tests.support.app import Running, make_app
+from tests.support.kept import alert_on, kept
 from tests.support.v1 import call, token
 
 

@@ -18,7 +18,9 @@ from pathlib import Path
 import pytest
 
 from tests.fake_world import World
-from tests.radio.test_radio_keeper import (  # noqa: F401 (sky: a fixture)
+from tests.support.app import Running
+from tests.support.fakes.clock import FakeClock
+from tests.support.radio import (  # noqa: F401 (sky: a fixture)
     SKY,
     A,
     B,
@@ -26,9 +28,7 @@ from tests.radio.test_radio_keeper import (  # noqa: F401 (sky: a fixture)
     sky,
     stations,
 )
-from tests.radio.test_radio_receiver import LANDED, RATE, Dongle
-from tests.support.app import Running
-from tests.support.fakes.clock import FakeClock
+from tests.support.session import LANDED, RATE, Dongle
 from tests.support.wait import ticking, wait_for
 from tests.support.withheld import WALKED_HZ, world
 from wavescribe.dsp.wfm import iq_from_u8
@@ -36,7 +36,8 @@ from wavescribe.radio import bandplan, marking, receiver
 from wavescribe.radio import marks as mk
 from wavescribe.radio.marks import Marks
 from wavescribe.radio.receiver import ReceiverSession
-from wavescribe.store import SCHEMA_VERSION, Store
+from wavescribe.storage.schema import SCHEMA_VERSION
+from wavescribe.store import Store
 
 pytestmark = pytest.mark.usefixtures("sky")  # the stand-in rtl_sdr, from test_radio_keeper
 
@@ -271,7 +272,7 @@ def test_an_older_store_gains_the_marks_table(tmp_path: Path) -> None:
     db.close()
     store = Store(path)
     assert store.marks() == [] and SCHEMA_VERSION == 18
-    assert store._db.execute("PRAGMA user_version").fetchone()[0] == 18
+    assert sqlite3.connect(store.path).execute("PRAGMA user_version").fetchone()[0] == 18
     store.close()
 
 

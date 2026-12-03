@@ -1,5 +1,5 @@
 # SPDX-License-Identifier: Apache-2.0
-"""Hear whoever talks (``/api/manage/ear/scan``, radio/ear.py): the ear takes the hand tuner's
+"""Hear whoever talks (``/api/v1/radio/ear/scan``, radio/ear.py): the ear takes the hand tuner's
 scan over a list of channels in one receiver's window as it is, and plays whichever one
 someone talks on, on a made-up sky with two walkie-talkies taking turns. Channels outside the
 window are left out and counted; none inside is refused, naming the window; each class is
@@ -14,16 +14,23 @@ from pathlib import Path
 
 import pytest
 
-from tests.radio.test_radio_claims import power  # noqa: F401
-from tests.radio.test_radio_dropouts import plug, unplug, usb  # noqa: F401
-from tests.radio.test_radio_ear import listen, now, play, riding, sound
-from tests.radio.test_radio_keeper import SKY, A, radio_app, sky, stations  # noqa: F401
 from tests.support.app import Running
+from tests.support.ear import listen, now, play, riding, sound
+from tests.support.radio import (  # noqa: F401
+    SKY,
+    A,
+    power,
+    radio_app,
+    sky,
+    stations,
+)
+from tests.support.receivers import plug, unplug, usb  # noqa: F401
 from tests.support.wait import wait_for
 from wavescribe.radio import ear as ears
 from wavescribe.sources import sdr
 
-URL = "/api/manage/ear/scan"
+URL = "/api/v1/radio/ear/scan"  # as the page asks it
+EAR = "/api/manage/ear/scan"  # ending it and skipping a channel, on the page's route
 C = {"id": "c", "serial": "SIM00003", "center_mhz": 446.0, "gain_db": 20}  # walkie-talkies
 ONE, TWO = 446.05625, 446.14375  # two channels in C's window, off its centre
 # They take turns, from each start of the stand-in: TWO talks 1.0 to 2.0 s into every 4.1 s,
@@ -55,13 +62,27 @@ pytestmark = pytest.mark.usefixtures("talkers")
 
 
 def scan(r: Running, **body: object) -> dict:
+    """``acknowledge``: the person's tick, given as the page gives it, by the kind's own call
+    for the kind the refusal names (one at a time, for a list of more than one kind)."""
+    tick = body.pop("acknowledge", False)
     status, got = r.call("POST", URL, body)
+    while tick and status == 409 and got.get("code") == "acknowledge":
+        kind = got["privacy"]
+        assert r.call("POST", f"/api/v1/radio/confirmations/{kind}/listen", {})[0] == 200
+        status, got = r.call("POST", URL, body)
     assert status == 200, got
     return got["ear"]
 
 
-def refused(r: Running, status: int = 400, **body: object) -> dict:
+def refused(r: Running, status: int = 409, **body: object) -> dict:
+    """Refused as /api/v1 refuses: what the ear turns down is 409 with its code; a body its
+    description turns down, 400."""
+    tick = body.pop("acknowledge", False)
     got = r.call("POST", URL, body)
+    while tick and got[0] == 409 and got[1].get("code") == "acknowledge":
+        kind = got[1]["privacy"]
+        assert r.call("POST", f"/api/v1/radio/confirmations/{kind}/listen", {})[0] == 200
+        got = r.call("POST", URL, body)
     assert got[0] == status, got
     return got[1]
 
@@ -119,7 +140,7 @@ def test_it_goes_where_someone_talks_lets_go_after_the_hold_and_skips_what_it_is
         # Skipped while the ear is on it: it goes to the other channel, and never back.
         was = now(r)["mhz"]
         other = TWO if was == ONE else ONE
-        status, got = r.call("POST", f"{URL}/lockout", {"mhz": was})
+        status, got = r.call("POST", f"{EAR}/lockout", {"mhz": was})
         assert status == 200 and got["ear"]["scan"]["locked_out_mhz"] == [was]
         assert got["ear"]["mhz"] == other and got["ear"]["scan"]["holding_mhz"] != was
         seen, until = set(), time.monotonic() + 5  # more than one turn of each
@@ -127,7 +148,7 @@ def test_it_goes_where_someone_talks_lets_go_after_the_hold_and_skips_what_it_is
             seen.add(now(r)["scan"]["holding_mhz"])
             time.sleep(0.1)
         assert was not in seen and other in seen
-        status, got = r.call("POST", f"{URL}/lockout", {"mhz": was, "on": False})
+        status, got = r.call("POST", f"{EAR}/lockout", {"mhz": was, "on": False})
         assert status == 200 and got["ear"]["scan"]["locked_out_mhz"] == []
 
         # A new one replaces it: held for 30 s, it stays on the first that talks.
@@ -141,13 +162,13 @@ def test_it_goes_where_someone_talks_lets_go_after_the_hold_and_skips_what_it_is
         assert len(riding("SIM00003")) == 1
 
         # Stop: the ear goes on where it is, with nothing scanned.
-        status, got = r.call("DELETE", URL)
+        status, got = r.call("DELETE", EAR)
         assert status == 200 and got["ear"]["scan"] is None and got["ear"]["skipped"] is None
         assert got["ear"]["mhz"] == first and got["ear"]["stopped"] is None
         [rx] = riding("SIM00003")
         assert rx.scan is None and rx.tuning.freq_hz == round(first * 1e6)
         assert all(sound(q, 0.2))
-        status, err = r.call("POST", f"{URL}/lockout", {"mhz": ONE})
+        status, err = r.call("POST", f"{EAR}/lockout", {"mhz": ONE})
         assert (status, err["code"]) == (400, "not_scanning")
     finally:
         r.close()
@@ -180,15 +201,15 @@ def test_channels_outside_the_window_are_skipped_and_none_inside_is_refused(
         # Nothing was opened, moved or played.
         assert not in_use("SIM00003") and now(r) is None
         assert [d.center_hz for d in r.app.config.devices] == [92_000_000, 446_000_000]
-        for bad, code in (
-            ({"freqs_mhz": []}, "bad_frequency"),
-            ({"freqs_mhz": 446.1}, "bad_frequency"),
-            ({"freqs_mhz": ["soon"]}, "bad_frequency"),
-            ({"freqs_mhz": [ONE], "mode": "usb"}, "bad_mode"),
-            ({"freqs_mhz": [ONE], "channel_khz": 99}, "bad_channel"),
-            ({"freqs_mhz": [ONE], "device": "zz"}, "no_receiver"),
+        for bad, status, code in (
+            ({"freqs_mhz": []}, 400, "bad_request"),  # what the API's description turns down
+            ({"freqs_mhz": 446.1}, 400, "bad_request"),
+            ({"freqs_mhz": ["soon"]}, 400, "bad_request"),
+            ({"freqs_mhz": [ONE], "mode": "usb"}, 409, "bad_mode"),  # and what the ear does
+            ({"freqs_mhz": [ONE], "channel_khz": 99}, 409, "bad_channel"),
+            ({"freqs_mhz": [ONE], "device": "zz"}, 409, "no_receiver"),
         ):
-            assert refused(r, **bad)["code"] == code, bad
+            assert refused(r, status, **bad)["code"] == code, bad
     finally:
         r.close()
 
@@ -303,7 +324,7 @@ def test_a_move_that_keeps_its_channel_keeps_the_channels_the_new_window_holds(
     r = walkies(tmp_path)
     try:
         scan(r, freqs_mhz=[ONE, TWO], acknowledge=True)
-        got = r.call("POST", f"{URL}/lockout", {"mhz": TWO})[1]["ear"]
+        got = r.call("POST", f"{EAR}/lockout", {"mhz": TWO})[1]["ear"]
         assert got["mhz"] == ONE  # it waits on ONE, which the move keeps
         listen(r)
         status, _ = r.call("POST", "/api/manage/receivers/c/move", {"center_mhz": 445.0})
@@ -326,11 +347,45 @@ def test_a_look_around_never_takes_its_receiver(tmp_path: Path) -> None:
         assert r.app.radio.free_for_look() == []
         status, err = r.call("POST", "/api/manage/radio/look", {"rds": False})
         assert (status, err["code"]) == (400, "no_receiver")
-        r.call("DELETE", URL)  # the scan stops, the ear plays on: still not free
+        r.call("DELETE", EAR)  # the scan stops, the ear plays on: still not free
         assert r.app.radio.free_for_look() == []
         assert r.app.radio.busy() == {"a": writes, "c": ("ear", "is playing what you listen to")}
         r.call("DELETE", "/api/manage/ear")
         wait_for(lambda: [d.id for d in r.app.radio.free_for_look()] == ["c"])
+    finally:
+        r.close()
+
+
+def test_the_page_asks_for_the_whole_airband_and_it_starts(tmp_path: Path) -> None:
+    """Hear whoever talks on the airband, as the page asks once Move there put a receiver there
+    and none held a channel before: every channel of the band (radio/scan.ts bandChannels), 2,281
+    of them, more than a request's usual 16 KB. The page's own route refused it as too large;
+    /api/v1 takes the page's request whole, and the scan starts."""
+    from wavescribe.radio.bandplan import bands
+
+    band = next(b for b in bands() if b.id == "airband")
+    step, start, stop = band.step_hz / 1e6, band.start_hz / 1e6, band.stop_hz / 1e6
+    chs = []
+    while (f := round(start + len(chs) * step, 5)) <= stop + 1e-9:
+        chs.append(f)
+    assert len(chs) == 2281
+    body = {
+        "freqs_mhz": chs,
+        "mode": "am",
+        "channel_khz": band.step_hz / 1e3,
+        "receiver": "c",
+    }
+    assert len(json.dumps(body)) > 16_384
+    air = {**C, "center_mhz": 127.0}  # C, moved there
+    r = radio_app(tmp_path, stations(devices=(A, air)), ["valley"])
+    try:
+        wait_for(lambda: r.app.running() == {"valley"})
+        status, _ = r.call("POST", "/api/v1/radio/confirmations/utility/listen", {})
+        assert status == 200  # the person's tick, confirmed by its own call
+        status, got = r.call("POST", "/api/v1/radio/ear/scan", body)
+        assert status == 200, got
+        assert got["ear"]["receiver"] == "c" and got["ear"]["scan"]["freqs_mhz"]
+        assert all(125.8 < f < 128.2 for f in got["ear"]["scan"]["freqs_mhz"])  # its window's
     finally:
         r.close()
 

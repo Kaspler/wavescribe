@@ -66,7 +66,7 @@ def _licence_note(registry: ModelRegistry, e: ModelEntry) -> str:
 def cmd_models_plan(args: argparse.Namespace) -> int:
     """The models for what you want on this Mac, job by job: the one recommended, a stronger one
     where this Mac has room for it, and the others, each with why and what it costs; as the
-    first start's plan (``GET /api/manage/models/plan``). Reads only: nothing is downloaded."""
+    first start's plan (``GET /api/v1/models/plan``). Reads only: nothing is downloaded."""
     from wavescribe.admin import AdminError, models_plan
     from wavescribe.asr.recheck import wanted
     from wavescribe.registry import ModelRegistry
@@ -238,9 +238,9 @@ def wanted_again(entries: Iterable[ModelEntry]) -> list[str]:
             declined.want_again(Settings(), jobs, "model_fetch")
             return []
         client = home_cli.server()
-        off = home_cli.ask(client, "GET", "/api/manage/setup")["declined"]
+        off = home_cli.ask(client, "GET", "/api/v1/setup")["declined"]
         for job in (j for j in jobs if j in off):
-            home_cli.ask(client, "POST", f"/api/manage/setup/jobs/{job}", {"declined": False})
+            home_cli.ask(client, "POST", f"/api/v1/setup/jobs/{job}", {"declined": False})
     except (ConfigError, home_cli.NotReached, Refused) as e:
         why = str(getattr(e, "message", None) or e).rstrip(".")
         return [
@@ -326,8 +326,9 @@ def _removals_here(args: argparse.Namespace) -> tuple[list[_Removing], Callable[
 def _removals_on_page(
     holder: dict[str, Any], args: argparse.Namespace
 ) -> tuple[list[_Removing], Callable[[str], int]]:
-    """What ``models remove`` asks the ``serve`` that runs in this home to remove: it knows
-    what its stations use right now, refuses those, and plans its stations afresh after."""
+    """What ``models remove`` asks the ``serve`` that runs in this home to remove, through
+    /api/v1 as the person on this machine (no token, its control key): it knows what its
+    stations use right now, refuses those, and plans its stations afresh after."""
     import json
     import urllib.parse
 
@@ -346,7 +347,7 @@ def _removals_on_page(
 
     def ask(method: str, path: str) -> Any:
         try:
-            with client.open(method, "/api/manage" + path, control=True) as resp:
+            with client.open(method, "/api/v1" + path, control=True) as resp:
                 return json.loads(resp.read())
         except Unreachable:
             why = f"Wavescribe runs in this home at {url} but doesn't answer: try again in a "
@@ -564,9 +565,7 @@ def cmd_listen(args: argparse.Namespace) -> int:  # noqa: C901 - the command's o
     pipeline = build.open_pipeline(
         stations,
         plan,
-        store=store,
-        alerter=alerter,
-        on_result=printer,
+        build.Bus(store, alerter, finished=(printer,)),
         source_factory=factory,
         clock=clock,
         policies=policies,
@@ -644,8 +643,14 @@ def cmd_serve(args: argparse.Namespace) -> int:  # noqa: C901 - the command's op
     from wavescribe.radio.policies import Policies
     from wavescribe.registry import ModelRegistry
     from wavescribe.settings import Settings
-    from wavescribe.web.ports import AutoPort, PortInUseError, choose
-    from wavescribe.web.server import access_line, check_port, reachable_urls, serve
+    from wavescribe.web.ports import WILDCARD, AutoPort, PortInUseError, choose
+    from wavescribe.web.server import (
+        access_line,
+        check_port,
+        look_up_lan,
+        reachable_urls,
+        serve,
+    )
 
     if args.parent_pid is not None:
         ended = f"process {args.parent_pid} (--parent-pid) ended"
@@ -679,6 +684,8 @@ def cmd_serve(args: argparse.Namespace) -> int:  # noqa: C901 - the command's op
         port = args.port if auto is None else choose(host, auto)
     except PortInUseError as e:
         return _port_taken(args.port, host) if auto is None else _no_port(e)
+    if host in WILDCARD:
+        look_up_lan()  # while the stations load: the start says the addresses, never waits
     # What is kept of each kind of radio and what leaves: one for the store and the app, which
     # puts the settings in effect in it (App.policies).
     policies = Policies()
@@ -737,8 +744,17 @@ def cmd_serve(args: argparse.Namespace) -> int:  # noqa: C901 - the command's op
                 raise FolderUnusable(ready_path.parent, e) from e
             raise RuntimeError(f"can't write the ready file {ready_path}: {e.strerror or e}") from e
         print(f"Wavescribe is running at {url}  (Ctrl-C to stop)", file=sys.stderr)
-        for lan in reachable_urls(host, app.port):  # bound to one address: that one alone
+        shown = reachable_urls(host, app.port)
+        for lan in shown:  # bound to one address: that one alone
             print(f"  on the LAN (read-only): {lan}", file=sys.stderr)
+
+        def said_later() -> None:  # the addresses a slow lookup brings, once it does
+            for lan in reachable_urls(host, app.port, wait=None):
+                if lan not in shown:
+                    print(f"  on the LAN (read-only): {lan}", file=sys.stderr)
+
+        if host in WILDCARD:
+            threading.Thread(target=said_later, daemon=True, name="lan-lines").start()
         print(
             access_line(
                 host,
@@ -1887,5 +1903,5 @@ def _exit_code(e: BaseException) -> int:
     Wavescribe wrote, which starting again won't change (the Mac app then says so rather than
     starting it again), else 1. Only the store raises it, so it is loaded when that is what
     this is."""
-    store = sys.modules.get("wavescribe.store")
+    store = sys.modules.get("wavescribe.storage.database")
     return NEWER_DATA if store is not None and isinstance(e, store.NewerData) else 1

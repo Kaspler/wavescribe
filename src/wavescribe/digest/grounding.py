@@ -14,7 +14,7 @@ from dataclasses import dataclass
 
 from wavescribe.digest.selection import Line
 from wavescribe.events import local_time
-from wavescribe.rules.text import _WORD, NO_SPACES, fold
+from wavescribe.rules.text import NO_SPACES, WORD, fold
 
 POINT_CHARS = 300  # what is kept of a point: a reply in prose is cut at a sentence's end
 # The lines a point keeps of those it cites: what the prompt asks for, and a check a reader
@@ -274,7 +274,7 @@ def _in_sentences(text: str) -> Iterator[tuple[str, bool]]:
     or after a full stop, a question or exclamation mark or a colon, with any quotes and
     brackets around."""
     end = None
-    for m in _WORD.finditer(text):
+    for m in WORD.finditer(text):
         gap = "" if end is None else text[end : m.start()].strip(_AROUND)
         yield m.group(), end is None or (bool(gap) and gap[-1] in _STARTS)
         end = m.end()
@@ -319,7 +319,7 @@ def _said_in(line: Line, station: str) -> tuple[frozenset[str], frozenset[float]
     (folded and cut, of any length) and of its station's name and the time it was shown with,
     and their numbers, each with every value it may have and each run of digits alone."""
     texts = (line.text, *line.also, station, local_time(line.t, "%a %H:%M"))
-    said = frozenset(_stem(w) for t in texts for w in _WORD.findall(fold(t)))
+    said = frozenset(_stem(w) for t in texts for w in WORD.findall(fold(t)))
     numbers = {v for t in texts for n in _NUMBER.findall(t) for vs in _values(n) for v in vs}
     numbers.update(float(d) for t in texts for d in _DIGITS.findall(t))
     return said, frozenset(numbers)
@@ -369,7 +369,7 @@ def words(text: str) -> frozenset[str]:
     que), and numbers of two digits or more. In scripts written without spaces between words,
     every two characters."""
     out: set[str] = set()
-    for w in _WORD.findall(fold(text)):
+    for w in WORD.findall(fold(text)):
         if NO_SPACES.search(w):
             out.update(w[i : i + 2] for i in range(len(w) - 1))
         elif any(c.isdigit() for c in w):

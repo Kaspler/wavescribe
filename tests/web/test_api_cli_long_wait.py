@@ -8,11 +8,12 @@ from __future__ import annotations
 import json
 import threading
 import time
-from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+from http.server import BaseHTTPRequestHandler
 from pathlib import Path
 
 import pytest
 
+from tests.support.http_server import LocalHTTPServer
 from wavescribe import api_cli
 from wavescribe.cli import main
 
@@ -42,7 +43,7 @@ def test_a_digest_is_waited_for_past_the_usual_wait_and_nothing_else_is(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
 ) -> None:
     monkeypatch.setattr(api_cli, "TIMEOUT_S", LATE_S / 4)
-    server = ThreadingHTTPServer(("127.0.0.1", 0), Late)
+    server = LocalHTTPServer(("127.0.0.1", 0), Late)
     threading.Thread(target=server.serve_forever, daemon=True).start()
     secret = tmp_path / "t.token"
     secret.write_text("wst_x")

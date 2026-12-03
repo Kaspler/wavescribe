@@ -12,25 +12,35 @@ from pathlib import Path
 
 import pytest
 
-from tests.pipeline.test_store import result
 from tests.support.app import Running, make_app
+from tests.support.database import Space, Writing, writers, writing
+from tests.support.pipeline import result
 from tests.support.v1 import TOKEN_EVERY_S, call, token
 from tests.support.wait import wait_for
-from wavescribe.store import CANT_KEEP, AudioArchive, Store
+from wavescribe import platform
+from wavescribe.store import AudioArchive, Store, cant_keep_said
 from wavescribe.web import server
 
 BIG = "palavra " * 4000  # more than the pages a full database has left
 
 
-def fill(store: Store) -> None:
+def opened(path: Path, space: Space) -> tuple[Store, Writing]:
+    """A store at ``path`` on a disk with ``space`` free, and its writing connection as SQLite
+    opened it."""
+    with writers() as made:
+        store = Store(path, free_space=space)
+    return store, writing(made, path)
+
+
+def fill(writes: Writing, space: Space) -> None:
     """The database may grow no further, as on a full disk; and the disk says it has no room."""
-    pages = store._db.execute("PRAGMA page_count").fetchone()[0]
-    store._db.execute(f"PRAGMA max_page_count = {pages}")
-    store._free = lambda: 0  # type: ignore[method-assign]
+    pages = writes.db.execute("PRAGMA page_count").fetchone()[0]
+    writes.db.execute(f"PRAGMA max_page_count = {pages}")
+    space.free = 0
 
 
-def make_room(store: Store) -> None:
-    store._db.execute("PRAGMA max_page_count = 1073741823")
+def make_room(writes: Writing) -> None:
+    writes.db.execute("PRAGMA max_page_count = 1073741823")
 
 
 def said(caplog: pytest.LogCaptureFixture, name: str) -> list[logging.LogRecord]:
@@ -40,11 +50,12 @@ def said(caplog: pytest.LogCaptureFixture, name: str) -> list[logging.LogRecord]
 def test_a_full_disk_keeps_nothing_new_says_so_once_and_keeps_again_when_there_is_room(
     tmp_path: Path, caplog: pytest.LogCaptureFixture
 ) -> None:
-    store = Store(tmp_path / "w.db")
+    space = Space()
+    store, writes = opened(tmp_path / "w.db", space)
     try:
         assert store.add_transcript(result("a", "antes", time.time())) is not None
         assert store.cant_keep() is None
-        fill(store)
+        fill(writes, space)
         with caplog.at_level(logging.INFO, logger="wavescribe.store"):
             for _ in range(3):
                 line = result("a", BIG, time.time())
@@ -52,12 +63,12 @@ def test_a_full_disk_keeps_nothing_new_says_so_once_and_keeps_again_when_there_i
             store.add_translations(line)  # (nothing to add to: left out quietly too)
             full = store.cant_keep()
             assert full is not None and full["what"] == "words", full
-            assert full["said"] == CANT_KEEP["words"] and full["since"] <= time.time()
+            assert full["said"] == cant_keep_said("words") and full["since"] <= time.time()
             # Said once, in its sentence; never a traceback, never at each write.
             [line_said] = said(caplog, "cant_keep")
-            assert line_said.fields["said"] == CANT_KEEP["words"]  # type: ignore[attr-defined]
+            assert line_said.fields["said"] == cant_keep_said("words")  # type: ignore[attr-defined]
             assert not any(r.exc_info for r in caplog.records)
-            make_room(store)
+            make_room(writes)
             assert store.add_transcript(result("a", "depois", time.time())) is not None
         assert store.cant_keep() is None
         assert len(said(caplog, "keeping_again")) == 1
@@ -67,12 +78,13 @@ def test_a_full_disk_keeps_nothing_new_says_so_once_and_keeps_again_when_there_i
 
 
 def test_space_freed_by_hand_is_noticed_before_anything_is_written(tmp_path: Path) -> None:
-    store = Store(tmp_path / "w.db")
+    space = Space()
+    store, writes = opened(tmp_path / "w.db", space)
     try:
-        fill(store)
+        fill(writes, space)
         assert store.add_transcript(result("a", BIG, time.time())) is None
         assert store.cant_keep() is not None
-        store._free = lambda: 10 * 1024**3  # type: ignore[method-assign]
+        space.free = 10 * 1024**3
         assert store.cant_keep() is None
     finally:
         store.close()
@@ -98,13 +110,13 @@ def test_sound_that_cant_be_kept_is_said_the_words_are_kept_and_no_half_file_is_
     ffmpeg.write_text(FFMPEG.format(python=sys.executable, full=str(flag)))
     ffmpeg.chmod(0o755)
     audio = tmp_path / "audio"
-    store = Store(tmp_path / "w.db", archive=AudioArchive(audio, ffmpeg=str(ffmpeg)))
+    archive = AudioArchive(audio, ffmpeg=str(ffmpeg))
+    store = Store(tmp_path / "w.db", archive=archive, free_space=Space(free=0))
     try:
-        store._free = lambda: 0  # type: ignore[method-assign]
         flag.touch()
         assert store.add_transcript(result("a", "sem som", time.time())) is not None
         wait_for(lambda: (store.cant_keep() or {}).get("what") == "sound")
-        assert store.cant_keep()["said"] == CANT_KEEP["sound"]  # type: ignore[index]
+        assert store.cant_keep()["said"] == cant_keep_said("sound")  # type: ignore[index]
         assert [r["text"] for r in store.search("som")] == ["sem som"]  # the words still are
         assert not list(audio.rglob("*.ogg"))  # never half a file
         flag.unlink()
@@ -120,9 +132,14 @@ def test_sound_that_cant_be_kept_is_said_the_words_are_kept_and_no_half_file_is_
 def test_the_header_health_and_the_api_say_it_and_stop_once_there_is_room(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
+    """On a machine that isn't a Mac, the sentence calls it what it is."""
+    monkeypatch.setattr(platform, "MACHINE", "computer")
     monkeypatch.setattr(server, "PROBLEM_AFTER_S", 0.1)
     monkeypatch.setattr(server, "PROBLEM_CLEAR_S", 0.1)
-    r = Running(make_app(tmp_path))
+    space = Space()
+    with writers() as made:
+        store = Store(tmp_path / "w.db", free_space=space)
+    r = Running(make_app(tmp_path, store=store))
     try:
         reader = token(r, "read")
 
@@ -137,13 +154,16 @@ def test_the_header_health_and_the_api_say_it_and_stop_once_there_is_room(
                 health["store"]["cant_keep"],
             )
 
-        store = r.app.store
-        fill(store)
+        fill(writes := writing(made, store.path), space)
         assert store.add_transcript(result("a", BIG, time.time())) is None
-        full = ("problem", CANT_KEEP["words"])
+        full = (
+            "problem",
+            "Nothing new is kept: the disk is full. Free some space on this computer, or keep "
+            "less sound in Settings → Storage and privacy; keeping starts again by itself.",
+        )
         wait_for(lambda: how()[:3] == (full, full, full), every=TOKEN_EVERY_S)
         assert how()[3]["what"] == "words"
-        make_room(store)
+        make_room(writes)
         assert store.add_transcript(result("a", "de novo", time.time())) is not None
         wait_for(lambda: (h := how())[0][0] != "problem" and h[3] is None, every=TOKEN_EVERY_S)
         assert how()[2][0] != "problem"

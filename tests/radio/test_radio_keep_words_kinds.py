@@ -9,8 +9,8 @@ from pathlib import Path
 
 import pytest
 
-from tests.radio.test_radio_keeper import radio_app, sky, stations  # noqa: F401 (sky: a fixture)
 from tests.support.app import Running
+from tests.support.radio import radio_app, sky, stations  # noqa: F401 (sky: a fixture)
 from tests.support.v1 import call, token
 from tests.support.wait import wait_for
 

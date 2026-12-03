@@ -218,15 +218,19 @@ const refused = (status, code, message, data = {}) =>
     message,
     data: { error: message, code, ...data },
   });
+const V1_SCAN = "/api/v1/radio/ear/scan";
+
 async function acted(script, f, playing = false) {
   let m = { ...EAR0, missing: false };
   const asked = [];
-  const client = earClient(async (method, path, body) => {
+  const call = async (method, path, body) => {
     asked.push([method, path, body]);
     const r = script[`${method} ${path}`];
     if (r instanceof Error) throw r;
     return r;
-  });
+  };
+  // Hear whoever talks as its own request, by its /api/v1 path
+  const client = earClient(call, (body) => call("POST", V1_SCAN, body));
   const p = stand(playing);
   await f(
     earActions(client, p, (e) => {
@@ -243,18 +247,18 @@ test("asked of the server: the channels, how they are heard, the receiver; the s
     freqs_mhz: [446.00625, 446.03125],
     mode: "nfm",
     channel_khz: 12.5,
-    acknowledge: true,
+    acknowledge: "private",
     receiver: "b",
   };
-  const r = await acted({ "POST /ear/scan": { ear: SCAN } }, (a) => a.scan(req));
+  const r = await acted({ [`POST ${V1_SCAN}`]: { ear: SCAN } }, (a) => a.scan(req));
   assert.deepEqual(r.asked, [
     [
       "POST",
-      "/ear/scan",
+      V1_SCAN,
       {
         freqs_mhz: [446.00625, 446.03125],
         mode: "nfm",
-        acknowledge: true,
+        acknowledge: "private",
         channel_khz: 12.5,
         receiver: "b",
       },
@@ -264,16 +268,16 @@ test("asked of the server: the channels, how they are heard, the receiver; the s
   assert.equal(r.m.ear.scan.holding_mhz, 446.03125);
   assert.equal(r.m.scanning, null);
   // already playing here: no new start, the same sound goes on
-  const again = await acted({ "POST /ear/scan": { ear: SCAN } }, (a) => a.scan(req), true);
+  const again = await acted({ [`POST ${V1_SCAN}`]: { ear: SCAN } }, (a) => a.scan(req), true);
   assert.deepEqual(again.played, []);
   // no width or receiver given: none sent
-  const bare = await acted({ "POST /ear/scan": { ear: SCAN } }, (a) =>
+  const bare = await acted({ [`POST ${V1_SCAN}`]: { ear: SCAN } }, (a) =>
     a.scan({ ...req, channel_khz: null, receiver: null }),
   );
   assert.deepEqual(bare.asked[0][2], {
     freqs_mhz: [446.00625, 446.03125],
     mode: "nfm",
-    acknowledge: true,
+    acknowledge: "private",
   });
 });
 
@@ -283,13 +287,13 @@ test("a refusal is the band's: the tick asked for, or where a receiver could go;
     label: "Amateurs 2 m",
     freqs_mhz: [145.5],
     mode: "nfm",
-    acknowledge: false,
+    acknowledge: null,
     receiver: null,
   };
   const r = await acted(
     {
-      "POST /ear/scan": refused(
-        400,
+      [`POST ${V1_SCAN}`]: refused(
+        409,
         "band",
         "None of those channels is in what receiver C hears now (119.100 to 121.500 MHz).",
         { nearest: { id: "c", center_mhz: 145.0 } },
@@ -304,10 +308,44 @@ test("a refusal is the band's: the tick asked for, or where a receiver could go;
   // something else asked: forgotten
   assert.equal(earStep(r.m, { t: "ask", mhz: 145.5 }).scanRefusal, null);
   const ack = await acted(
-    { "POST /ear/scan": refused(400, "acknowledge", "Confirm first.", { privacy: "private" }) },
+    {
+      [`POST ${V1_SCAN}`]: refused(409, "acknowledge", "Confirm first.", {
+        privacy: "private",
+        says: "I may.",
+      }),
+    },
     (a) => a.scan({ ...req, band: "pmr446" }),
   );
   assert.equal(ack.m.scanRefusal.code, "acknowledge");
+  assert.equal(ack.m.scanRefusal.kind, "private"); // the kind its sentence is about
+  // the band's tick: the rule's sentence for the band's kind, else the refusal's for its kind
+  // refused for another kind while the band's own still asks: that kind's sentence, else the
+  // page would ask again for the band's kind and be refused the same way every press
+  assert.deepEqual(C.bandTick("Mine.", "amateur", ack.m.scanRefusal), {
+    says: "I may.",
+    kind: "private",
+  });
+  // refused for the band's own kind, or nothing refused: the rule's sentence for it
+  const own = { ...ack.m.scanRefusal, says: "Theirs.", kind: "amateur" };
+  assert.deepEqual(C.bandTick("Mine.", "amateur", own), { says: "Mine.", kind: "amateur" });
+  assert.deepEqual(C.bandTick("Mine.", "amateur", null), { says: "Mine.", kind: "amateur" });
+  // the person's tick stands only for the kind it was given for: shown another kind's sentence,
+  // it is unticked; Watch goes by it only where the sentence is about the band's own kind
+  const amateur = { says: "Mine.", kind: "amateur" },
+    priv = { says: "I may.", kind: "private" };
+  assert.deepEqual(C.tickedFor("amateur", amateur, "amateur"), { ok: true, acked: true });
+  assert.deepEqual(C.tickedFor("amateur", priv, "amateur"), { ok: false, acked: undefined });
+  assert.deepEqual(C.tickedFor("private", priv, "amateur"), { ok: true, acked: undefined });
+  assert.deepEqual(C.tickedFor(null, amateur, "amateur"), { ok: false, acked: false });
+  assert.deepEqual(C.tickedFor(null, { says: null, kind: null }, "amateur"), {
+    ok: false,
+    acked: undefined,
+  });
+  assert.deepEqual(C.bandTick(null, "amateur", ack.m.scanRefusal), {
+    says: "I may.",
+    kind: "private",
+  });
+  assert.deepEqual(C.bandTick(null, "amateur", r.m.scanRefusal), { says: null, kind: null });
 });
 
 test("Stay ends the going round on the channel it is on; Skip and Don't skip ask for one channel", async () => {
@@ -540,20 +578,21 @@ test("where the kind of radio asks first, Watch waits for the same tick as Hear 
     p,
     /\{tick &&\s+\(?\s*<ListenTick\s+id=\{TICK_ID\}\s+says=\{tick\}\s+warning=\{warning\}\s+checked=\{ok\}\s+onChange=\{setOk\}\s+told=\{told\}\s+\/>\s*\)?\s*\}/,
   );
-  assert.match(p, /const warning = p\.policies\[b\.privacy\]\?\.warning \?\? null;/);
+  assert.match(p, /const warning = p\.policies\[tickKind \?\? b\.privacy\]\?\.warning \?\? null;/);
   // the server's sentence, while listening to the band's kind isn't confirmed, or as it asks
   assert.match(
     p,
-    /const tick =\s+hearRule\(b\.privacy, p\.policies\)\.tick \?\?\s+\(refused\?\.code === "acknowledge" \?\s+\(?\s*refused\.says \?\? null\s*\)?\s+: null\);/,
+    /const \{ says: tick, kind: tickKind \} = bandTick\(\s*hearRule\(b\.privacy, p\.policies\)\.tick,\s*b\.privacy,\s*refused,?\s*\);/,
   );
-  assert.match(p, /needsAck=\{!!tick\}\s+acked=\{tick \? ok : undefined\}/);
+  // the watch goes by the tick only where it is about the band's own kind
+  assert.match(p, /needsAck=\{!!tick\}\s+acked=\{p\.acked\}/);
   assert.match(
     p,
-    /\{scans && <WhoeverTalks \{\.\.\.p\} tick=\{tick\} ok=\{ok\} told=\{told\} \/>\}/,
+    /\{scans && \(?\s*<WhoeverTalks \{\.\.\.p\} tick=\{tick\} tickKind=\{tickKind\} ok=\{ok\} acked=\{acked\} told=\{told\} \/>\s*\)?\}/,
   );
   assert.match(
     p,
-    /\{watches && <WatchIt \{\.\.\.p\} rx=\{rx!\} tick=\{tick\} ok=\{ok\} told=\{told\} \/>\}/,
+    /\{watches && \(?\s*<WatchIt\s+\{\.\.\.p\}\s+rx=\{rx!\}\s+tick=\{tick\}\s+tickKind=\{tickKind\}\s+ok=\{ok\}\s+acked=\{acked\}\s+told=\{told\}\s*\/>\s*\)?\}/,
   );
   assert.match(
     p,
@@ -561,7 +600,7 @@ test("where the kind of radio asks first, Watch waits for the same tick as Hear 
   );
   assert.doesNotMatch(p, /setOk\(true\)/);
   // the panel goes by it and doesn't ask again; another kind the server names is asked there
-  assert.match(p, /acked=\{tick \? ok : undefined\}/);
+  assert.match(p, /acked=\{p\.acked\}/);
   assert.match(
     w,
     /const outside = acked !== undefined && ackFor === band\.privacy,\s+ticked = outside \? acked : ack;/,
@@ -760,4 +799,76 @@ test("nothing on the Radio page leads to the old pages", () => {
     "components/playingBar.ts",
   ])
     assert.doesNotMatch(src(f), /#\/listen|#\/add\b|#\/add\//, f);
+});
+
+test("the page's ears ask /api/v1 for the whole airband in one request; the person's tick confirms the kind the refusal names, once, by its own call", async () => {
+  const { ear } = await import("../src/radio/data.ts");
+  const chs = C.bandChannels(AIR);
+  assert.equal(chs.length, 2281);
+  const req = {
+    band: "airband",
+    label: "Airband",
+    freqs_mhz: chs,
+    mode: "am",
+    channel_khz: null,
+    acknowledge: "utility",
+    receiver: "c",
+  };
+  const ask = { freqs_mhz: chs, mode: "am", receiver: "c" };
+  assert.ok(JSON.stringify(ask).length > 16_384); // more than a request's usual 16 KB
+  const asked = [],
+    was = globalThis.fetch;
+  const answer = (status, body) => Response.json(body, { status });
+  const serve = (script) => {
+    asked.length = 0;
+    globalThis.fetch = async (url, init) => {
+      asked.push([init.method, String(url), init.body ? JSON.parse(init.body) : undefined]);
+      return script.shift() ?? answer(500, {});
+    };
+  };
+  const unconfirmed = () =>
+    answer(409, {
+      code: "acknowledge",
+      error: "Confirm first.",
+      privacy: "utility",
+      says: "I may.",
+    });
+  try {
+    serve([
+      unconfirmed(),
+      answer(200, { kind: "utility" }),
+      answer(200, { ear: { ...SCAN, receiver: "c" } }),
+    ]);
+    assert.equal((await ear.scan(req)).receiver, "c");
+    assert.deepEqual(asked, [
+      ["POST", "/api/v1/radio/ear/scan", ask],
+      ["POST", "/api/v1/radio/confirmations/utility/listen", undefined],
+      ["POST", "/api/v1/radio/ear/scan", ask],
+    ]);
+    // without the tick, nothing is confirmed: the refusal is the band's, its sentence to tick
+    serve([unconfirmed()]);
+    await assert.rejects(ear.scan({ ...req, acknowledge: null }), (e) => e.code === "acknowledge");
+    assert.equal(asked.length, 1);
+    // confirmed, and still refused for that kind: no second confirmation, the refusal shows
+    serve([unconfirmed(), answer(200, {}), unconfirmed()]);
+    await assert.rejects(ear.scan(req), (e) => e.code === "acknowledge" && e.status === 409);
+    assert.equal(asked.length, 3);
+    // refused for another kind than the one ticked: thrown with that kind's own sentence, and
+    // nothing confirmed (a tick confirms only the kind it was shown for)
+    serve([
+      answer(409, {
+        code: "acknowledge",
+        error: "Confirm first.",
+        privacy: "private",
+        says: "Mine.",
+      }),
+    ]);
+    await assert.rejects(
+      ear.scan(req),
+      (e) => e.code === "acknowledge" && e.data.privacy === "private",
+    );
+    assert.deepEqual(asked, [["POST", "/api/v1/radio/ear/scan", ask]]);
+  } finally {
+    globalThis.fetch = was;
+  }
 });

@@ -1,12 +1,13 @@
 // What an editor sends back: only what the person changed, and of a rule only what the server
 // takes. Plain functions, so they can be tested without a page.
 
+import { STATION_NAME_MAX } from "../lib/limits";
+
 type Fields = Record<string, unknown>;
 
-/** The longest name a station takes (POST /api/v1/stations and /stations/{id}): a name filled in
- * from elsewhere (a directory, a station heard, what a station sends about itself) is cut to it,
- * and the name box takes no more. */
-export const STATION_NAME_MAX = 80;
+/** A station's name as a form is given it: a name filled in from elsewhere (a directory, a
+ * station heard, what a station sends about itself) is cut to what /api/v1 takes, and the name
+ * box takes no more (lib/limits.ts). */
 export const stationName = (name: string): string =>
   Array.from(name).slice(0, STATION_NAME_MAX).join("");
 

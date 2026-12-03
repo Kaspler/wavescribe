@@ -11,7 +11,8 @@ from __future__ import annotations
 
 from typing import Any
 
-from wavescribe.web.v1.table import PAGE, Call, arr, b, i, nullable, obj, route, s
+from wavescribe.invocation import typed
+from wavescribe.web.v1.table import PAGE, Call, Refused, arr, b, i, nullable, obj, route, s
 
 VIEW = obj(
     ["available", "accepted", "changed", "required", "gates"],
@@ -58,7 +59,6 @@ EXAMPLE = {
     name="get_terms",
     scope="read",
     tag="terms",
-    covers=("GET /setup/terms",),
     summary="The terms of use: their text, version and sha256, and whether they are accepted",
     response=VIEW,
     example=EXAMPLE,
@@ -75,7 +75,6 @@ def _read(call: Call) -> Any:
     name="accept_terms",
     scope="admin",
     tag="terms",
-    covers=("POST /setup/terms/accept",),
     summary="Accept the terms of use, the person's own decision: the version and sha256 of "
     "the text they were shown",
     body=obj(
@@ -83,6 +82,12 @@ def _read(call: Call) -> Any:
         additional=False,
         version=s(minLength=1, maxLength=40),
         sha256=s(pattern="^[0-9a-fA-F]{64}$"),
+        via=s(
+            "how the person accepted, said only with this machine's control key and no token, "
+            "as the `terms` command sends them: `cli` (at the Terminal) or `env` "
+            "(WAVESCRIBE_ACCEPT_TERMS=1)",
+            enum=["cli", "env"],
+        ),
     ),
     response=VIEW,
     example={**EXAMPLE, "accepted": True, "accepted_at": 1764400000, "via": "api"},
@@ -92,10 +97,24 @@ def _accept(call: Call) -> Any:
     """Refused (409 ``terms_changed``, with the ``version`` and ``sha256`` here now) unless it
     names the text on this machine now, so nobody accepts a text they weren't shown. The
     stations held for the terms at the start then start. Kept with who accepted: the page on
-    this machine (``via`` page), or a program (``via`` api, with the token's id)."""
+    this machine (``via`` page: it never sends the control key), the person at the Terminal
+    (``via`` cli or env, said by `wavescribe terms`, which sends this machine's control key and
+    no token), another program that sends the key and no token (``via`` api, with no token
+    id), or a program with a token (``via`` api, with the token's id). `via` from any other
+    request is refused (403 ``scope``)."""
     assert call.token is not None
-    call.acts.append("terms")
     body = call.body or {}
+    if "via" in body and not call.person:
+        raise Refused(
+            403,
+            "scope",
+            "how the terms were accepted is said only with this machine's control key and no "
+            f"token, as `{typed('terms accept')}` sends them when run on the Wavescribe machine "
+            "with the home Wavescribe runs with (its folder, or its --home)",
+        )
+    call.acts.append("terms")
+    if call.person:  # a program on this machine with its key: the page never sends it
+        return call.app.accept_terms(body["version"], body["sha256"], via=body.get("via") or "api")
     if call.token.get("grant") == PAGE["grant"]:
         return call.app.accept_terms(body["version"], body["sha256"], via="page")
     return call.app.accept_terms(body["version"], body["sha256"], via="api", token=call.token["id"])

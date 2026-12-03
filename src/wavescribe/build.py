@@ -1,7 +1,8 @@
 # SPDX-License-Identifier: Apache-2.0
-"""The parts `listen` and `serve` both run, built one way: the keys, the store, the alerter and
-the pipeline's wiring. What differs between the two commands is a parameter here rather than a
-second copy; each command keeps what is its own (listen's printer, serve's page and its hub)."""
+"""The parts `listen` and `serve` both run, built one way: the keys, the store, the alerter,
+the bus each line goes through and the pipeline. What differs between the two commands is a
+parameter here rather than a second copy; each command keeps what is its own (listen's
+printer, serve's page and its hub)."""
 
 from __future__ import annotations
 
@@ -126,36 +127,76 @@ def open_alerter(
     )
 
 
+Hear = Callable[[pipeline.Result], None]
+
+
+class Bus:
+    """Where each line goes, in stages that run in this order under listen and serve alike:
+
+    1. **keep:** the store keeps the line and gives the segment id that alerts mention and the
+       page's lines point to. ``keep`` keeps it in the store's place: the page's hub notes the
+       id in flight in the same step, which the feed's resume points rely on (feed.Cursor);
+    2. **judge:** the alerter, which marks the line with its keyword highlights, then ``judge``
+       (the LLM rules);
+    3. **show:** ``show`` (the page's live line), which so has the id and the highlights;
+    4. **finished:** once the line is translated, the store keeps the translations, then
+       ``finished`` (the page's final line, listen's printer); then ``send`` (the outputs)
+       take a line that has words as the page takes it (``pipeline.line_view``), its kind of
+       radio as ``policies`` have it now, without where it was heard.
+
+    A line Whisper heard again (asr/recheck.py) goes through keep, judge and show once more:
+    the store takes its final text, and the rules read it now (they skipped it while it was
+    rechecking). Each one that fails is logged and stops none of the others."""
+
+    def __init__(
+        self,
+        store: Store | None,
+        alerter: Alerter | None,
+        *,
+        keep: Hear | None = None,
+        judge: Sequence[Hear] = (),
+        show: Sequence[Hear] = (),
+        finished: Sequence[Hear] = (),
+        send: Sequence[Callable[[dict[str, Any]], None]] = (),
+        policies: Policies | None = None,
+    ) -> None:
+        if send and policies is None:
+            raise ValueError("what sends lines on needs the policies that say what may leave")
+        heard = (alerter and alerter.on_transcript, *judge, *show)
+        self.heard = pipeline.fan_out(store and (keep or store.add_transcript), *heard)
+        self.rechecked = pipeline.fan_out(store and store.update_transcript, *heard)
+        sends = pipeline.fan_out(*send)
+
+        def sent(result: pipeline.Result) -> None:
+            if not result.transcript.text or policies is None:
+                return  # nothing was said (a re-check that heard nothing): nothing to send
+            archived = store is not None and store.archive is not None
+            sends(pipeline.line_view(result, policies.now(), final=True, audio=archived))
+
+        stages = (store and store.add_translations, *finished, sent if send else None)
+        self.finished = pipeline.fan_out(*stages)
+        self.filtered = alerter and alerter.on_filtered  # what the ASR checks dropped, and why
+
+
 def open_pipeline(
     stations: list[Station],
     plan: pipeline.Plan,
+    bus: Bus,
     *,
-    store: Store | None,
-    alerter: Alerter | None,
-    on_result: Callable[[pipeline.Result], None],
-    store_transcript: Callable[[pipeline.Result], None] | None = None,
-    after: Sequence[Callable[[pipeline.Result], None] | None] = (),
     policies: Policies | None = None,
     **parts: Any,
 ) -> pipeline.Pipeline:
-    """The pipeline for ``stations``, with what hears each line wired in one order. The store
-    runs first: it assigns the segment id that alert mentions and the page's payloads point
-    to (``store_transcript`` keeps the line, the store's own when None). The alerter runs
-    next, so those ``after`` it get the line with its keyword highlights. A flagged line
-    Whisper heard again (asr/recheck.py) goes the same way: the store takes its final text,
-    and the rules read it now (they skipped it while it was rechecking). ``policies`` say what
-    its log may quote and place, the store's and the alerter's. ``parts`` go to the Pipeline as
-    they are: its source, clock and the page's hooks."""
-    keep = store and (store_transcript or store.add_transcript)
-    hear = (alerter and alerter.on_transcript, *after)
+    """The pipeline for ``stations``, each of their lines going through ``bus``. ``policies``
+    say what its log may quote and place, the store's and the alerter's. ``parts`` go to the
+    Pipeline as they are: its source, clock and the page's hooks."""
     # Looked up in its module at each call: listen's tests put a stand-in in its place there.
     return pipeline.Pipeline(
         stations,
         plan,
-        pipeline.fan_out(store and store.add_translations, on_result),
-        on_transcript=pipeline.fan_out(keep, *hear),
-        on_filtered=alerter and alerter.on_filtered,
-        on_rechecked=pipeline.fan_out(store and store.update_transcript, *hear),
+        bus.finished,
+        on_transcript=bus.heard,
+        on_filtered=bus.filtered,
+        on_rechecked=bus.rechecked,
         policies=policies,
         **parts,
     )

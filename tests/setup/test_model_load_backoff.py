@@ -13,19 +13,12 @@ from pathlib import Path
 import numpy as np
 import pytest
 
-from tests.pipeline.test_pause import node as node  # a fixture
-from tests.pipeline.test_pipeline import (
-    ENTRY,
-    PLAN,
-    fake_pipeline,
-    run_with,
-    silence,
-    station,
-    tone,
-)
-from tests.pipeline.test_translation_pause import held, started
+from tests.support.audio import silence, tone
 from tests.support.fakes.clock import FakeClock
-from wavescribe import modelload
+from tests.support.pause import node as node  # a fixture
+from tests.support.pipeline import ENTRY, PLAN, fake_pipeline, run_with, station
+from tests.support.translation import held, started
+from wavescribe import modelload, platform
 from wavescribe.modelload import MEMORY_FREED_B, LoadRetry
 from wavescribe.web.server import not_loaded
 
@@ -168,7 +161,7 @@ def test_a_speech_model_that_wont_load_at_start_leaves_the_run_going(caplog) -> 
     tracebacks = [r for r in caplog.records if r.exc_info and "loading m failed" in r.getMessage()]
     assert len(tracebacks) == 1
     said = not_loaded(status)
-    assert said.startswith("M's files on this Mac are missing or damaged: remove it under ")
+    assert said.startswith(f"M isn't whole on this {platform.MACHINE}: download it again under ")
     assert said.endswith("Wavescribe tries again in about a minute")
 
 

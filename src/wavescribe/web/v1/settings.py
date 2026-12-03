@@ -13,7 +13,8 @@ from __future__ import annotations
 
 from typing import Any
 
-from wavescribe.app import MAX_HOME_LANGUAGES
+from wavescribe import refusal
+from wavescribe.app import MAX_HOME_LANGUAGES, ChangeError
 from wavescribe.invocation import typed
 from wavescribe.registry import LicenseError, ModelError
 from wavescribe.rules import suggest
@@ -167,7 +168,6 @@ HOME_LANGUAGE = obj(
     name="get_home_language",
     scope="read",
     tag="settings",
-    covers=("GET /home-language",),
     summary="The home's languages: what every station that names none is translated into",
     response=HOME_LANGUAGE,
     example={"state": "set", "translate_to": ["en"], "source": "page"},
@@ -182,7 +182,6 @@ def _home_language(call: Call) -> Any:
     name="set_home_language",
     scope="admin",
     tag="settings",
-    covers=("POST /home-language",),
     summary="Choose the home's languages ([] for the original words only)",
     body=obj(
         ["translate_to"],
@@ -194,7 +193,14 @@ def _home_language(call: Call) -> Any:
     refusals=("bad_language", "stopping"),
 )
 def _set_home_language(call: Call) -> Any:
-    return api._set_home_language(call.app, {}, {}, call.body)
+    """A language that isn't a BCP-47 tag is a request that doesn't fit: 400 ``bad_language``."""
+    try:
+        return api._set_home_language(call.app, {}, {}, call.body)
+    except ChangeError as e:
+        if e.code != "bad_language":
+            raise
+        fields = refusal.fields(e)
+        raise Refused(400, fields.pop("code"), str(e), **fields) from None
 
 
 # -- models -----------------------------------------------------------------------------------
@@ -206,7 +212,6 @@ def _set_home_language(call: Call) -> Any:
     name="list_models",
     scope="read",
     tag="models",
-    covers=("GET /models",),
     summary="The models: each job's chain, what is downloaded, licences and downloads",
     response=_view("the models"),
     example={"models": [], "chains": {}},
@@ -221,7 +226,7 @@ def _models(call: Call) -> Any:
     name="plan_models",
     scope="read",
     tag="models",
-    covers=("GET /models/plan",),
+    covers=(),
     summary="What to download for what you want on this Mac, job by job; downloads nothing",
     params=(
         Param(
@@ -297,7 +302,7 @@ def _licence_refused(call: Call, e: LicenseError) -> Refused:
     gate="download",
     scope="admin",
     tag="models",
-    covers=("POST /models/{id}/fetch",),
+    covers=(),
     path_params={"id": MODEL_ID},
     summary="Download a model from where its makers publish it",
     response=_view("the download"),
@@ -337,7 +342,6 @@ def _stop_fetch(call: Call) -> Any:
     name="get_model_removal",
     scope="read",
     tag="models",
-    covers=("GET /models/{id}/remove",),
     path_params={"id": MODEL_ID},
     summary="What removing a model would free, and why it can't be removed now",
     response=_view("the removal"),
@@ -358,7 +362,6 @@ def _removal(call: Call) -> Any:
     name="remove_model",
     scope="admin",
     tag="models",
-    covers=("POST /models/{id}/remove",),
     path_params={"id": MODEL_ID},
     summary="Remove a downloaded model from this Mac",
     response=_view("what was freed"),
@@ -469,7 +472,7 @@ def _remove_guide_videos(call: Call) -> Any:
     name="accept_model_licence",
     scope="admin",
     tag="models",
-    covers=("POST /models/{id}/accept",),
+    covers=(),
     path_params={"id": MODEL_ID},
     summary="Accept a model's licence, as the person whose Mac this is",
     body=obj(
@@ -500,7 +503,6 @@ RECHECK = _view("Whisper's second listen to lines heard in another language")
     name="get_recheck",
     scope="read",
     tag="models",
-    covers=("GET /recheck",),
     summary="Whisper's second listen to lines heard in another language: on or off, and how",
     response=RECHECK,
     example={"on": True},
@@ -515,7 +517,6 @@ def _recheck(call: Call) -> Any:
     name="set_recheck",
     scope="admin",
     tag="models",
-    covers=("POST /recheck",),
     summary="Switch Whisper's second listen on or off; off, Whisper isn't loaded for it",
     body=obj(["on"], additional=False, on=b()),
     response=RECHECK,
@@ -532,7 +533,7 @@ def _set_recheck(call: Call) -> Any:
     name="search_model_catalog",
     scope="control",
     tag="models",
-    covers=("GET /catalog/models",),
+    covers=(),
     summary="Search the model hub for more models of a job (reaches the network)",
     params=(
         Param("q", s(maxLength=200), "words to look for"),
@@ -552,7 +553,7 @@ def _catalog_models(call: Call) -> Any:
     name="add_catalog_model",
     scope="admin",
     tag="models",
-    covers=("POST /catalog/models",),
+    covers=(),
     summary="Add a model a search found to its job's chain, pinned to its revision",
     body=obj(
         ["model", "capability"],
@@ -580,7 +581,6 @@ RULE_ID = {"type": "string", "pattern": "^[a-z0-9_-]+$", "maxLength": 80}
     settings=("rules",),
     scope="read",
     tag="alerts",
-    covers=("GET /rules",),
     summary="The alert rules, and how alerts are delivered",
     response=RULES,
     example={"rules": [], "delivery": {}},
@@ -646,7 +646,6 @@ def _enable_rule(call: Call) -> Any:
     settings=("rules",),
     scope="admin",
     tag="alerts",
-    covers=("POST /rules/{id}/mute",),
     path_params={"id": RULE_ID},
     summary="Mute a rule for an hour, until tomorrow or until switched back on (for: null)",
     body=obj(
@@ -656,11 +655,11 @@ def _enable_rule(call: Call) -> Any:
     ),
     response=RULES,
     example={"rules": []},
-    refusals=("bad_body",),
+    refusals=("not_found",),
 )
 def _mute_rule(call: Call) -> Any:
     """A muted rule's alerts are kept and listed as muted; nothing of them is announced or
-    sent. The mute outlives a restart."""
+    sent. The mute outlives a restart. An id that names no rule is 404 ``not_found``."""
     return api._mute_rule(call.app, call.path, {}, call.body)
 
 
@@ -802,7 +801,6 @@ OUTPUT_ID = {"type": "string", "pattern": "^[a-z0-9_-]+$", "maxLength": 80}
     settings=("outputs",),
     scope="admin",
     tag="outputs",
-    covers=("GET /outputs",),
     summary="Outputs and webhooks, with how each last went (a URL can hold a secret)",
     response=_view("the outputs"),
     example={"outputs": []},
@@ -818,7 +816,7 @@ def _outputs(call: Call) -> Any:
     settings=(SAVED,),
     scope="admin",
     tag="outputs",
-    covers=("POST /outputs",),
+    covers=(),
     summary="Add an output or webhook (no id: Wavescribe makes its id from its name, and refuses "
     "one an output has), or change one (its id)",
     body=obj(
@@ -877,7 +875,7 @@ def _test_output(call: Call) -> Any:
     name="list_deliveries",
     scope="admin",
     tag="outputs",
-    covers=("GET /deliveries",),
+    covers=(),
     summary="What the outputs sent lately, and how it went",
     params=(Param("output", s(maxLength=80), "only this output"),),
     response=obj(["deliveries"], deliveries=arr(obj())),
@@ -919,6 +917,11 @@ def _within(
     if all_kept and not maker.get("all_kept"):
         return f"this token may not {act} all_kept: it doesn't read all that is kept itself"
     if remote and not maker.get("remote"):
+        if maker.get("grant") == PAGE["grant"]:  # no token: the page, or a program without one
+            return (
+                "without a token, remote is given only on the Wavescribe machine by the person, "
+                f"with this machine's control key: `{typed('token make --remote')}`"
+            )
         if revoking is None:
             person = f"the person gives that choice on the Wavescribe machine (`{typed('token')}`)"
         else:
@@ -987,14 +990,15 @@ def _tokens(call: Call) -> Any:
     name="make_token",
     scope="admin",
     tag="tokens",
-    covers=("POST /tokens",),
     status=201,
-    summary="Make a read, control or push token, never wider than this one; shown once",
+    summary="Make a read, control or push token, never wider than the one asking; an admin "
+    "token, or one used from other machines, only for the person on the Wavescribe machine; "
+    "shown once",
     body=obj(
         (),
         additional=False,
         label=s(maxLength=60),
-        scopes=arr(s(enum=["read", "push", "control"]), maxItems=3),
+        scopes=arr(s(enum=["read", "push", "control", "admin"]), maxItems=4),
         all_kept=b(),
         remote=b(),
     ),
@@ -1019,17 +1023,24 @@ def _tokens(call: Call) -> Any:
     refusals=("scope",),
 )
 def _make_token(call: Call) -> Any:
-    """Without `scopes` it is a `read` token. It is never an `admin` token: those are made on
-    the Wavescribe machine (`wavescribe token make --scope admin`). `all_kept` and `remote` are
-    given only by a token that has them (403 `scope`)."""
+    """Without `scopes` it is a `read` token. Only the person on the Wavescribe machine makes an
+    `admin` token, or gives `remote` where no token has it: `wavescribe token make`, which sends
+    no token and this machine's control key. Otherwise `admin` is refused, and `all_kept` and
+    `remote` are given only by a token that has them (403 `scope`)."""
     assert call.token is not None
     body = call.body or {}
     scopes = body.get("scopes") or ["read"]
-    why = _within(call.token, scopes, bool(body.get("all_kept")), bool(body.get("remote")))
-    if why:
-        raise Refused(403, "scope", why)
+    if not call.person:
+        why = _within(call.token, scopes, bool(body.get("all_kept")), bool(body.get("remote")))
+        if why:
+            raise Refused(403, "scope", why)
     call.acts.append("token")
-    return api._create_token(call.app, {}, {}, {**body, "scopes": scopes})
+    return call.app.create_token(
+        str(body.get("label", "")),
+        scopes,
+        all_kept=bool(body.get("all_kept")),
+        remote=bool(body.get("remote")),
+    )
 
 
 @route(
@@ -1038,7 +1049,6 @@ def _make_token(call: Call) -> Any:
     name="revoke_token",
     scope="admin",
     tag="tokens",
-    covers=("DELETE /tokens/{id}",),
     path_params={"id": TOKEN_ID},
     summary="Revoke a token now: its streams end",
     response=OK,
@@ -1056,4 +1066,5 @@ def _revoke_token(call: Call) -> Any:
     if call.token.get("grant") != PAGE["grant"]:
         _revocable(call.token, other)
     call.acts.append("token")
-    return api._delete_token(call.app, call.path, {}, None)
+    call.app.delete_token(call.path["id"])
+    return {"ok": True}

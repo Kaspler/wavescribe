@@ -84,8 +84,8 @@ def test_signals_stop_the_process_even_when_sigint_was_inherited_ignored() -> No
         "import signal, sys, time\n"
         "from wavescribe.cli import install_stop_signals\n"
         "install_stop_signals()\n"
-        "print('ready', flush=True)\n"
         "try:\n"
+        "    print('ready', flush=True)  # inside: the signal may come before print returns\n"
         "    time.sleep(30)\n"
         "except KeyboardInterrupt:\n"
         "    print('interrupted', flush=True)\n"
@@ -240,7 +240,7 @@ def test_listen_keeps_the_store_pruned_while_nothing_is_said(tmp_path, monkeypat
     """Pruning on writes alone keeps nothing in check on a quiet station or overnight."""
     from pathlib import Path
 
-    from tests.pipeline.test_pipeline import ENTRY
+    from tests.support.pipeline import ENTRY
     from wavescribe.pipeline import Plan
     from wavescribe.store import Store
 
@@ -276,7 +276,7 @@ def test_no_program_listen_starts_inherits_a_key_given_in_the_environment(
     start, so no program started afterwards inherits it."""
     from pathlib import Path
 
-    from tests.pipeline.test_pipeline import ENTRY
+    from tests.support.pipeline import ENTRY
     from wavescribe.pipeline import Plan
 
     monkeypatch.chdir(tmp_path)
@@ -312,7 +312,7 @@ def test_listen_from_a_file_on_a_radio_station_is_not_heard_on_its_receiver(
     carry no receiver and no frequency, so they don't read as heard on the air here."""
     from pathlib import Path
 
-    from tests.pipeline.test_pipeline import ENTRY
+    from tests.support.pipeline import ENTRY
     from wavescribe.pipeline import Plan
 
     monkeypatch.chdir(tmp_path)

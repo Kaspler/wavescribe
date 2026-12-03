@@ -78,7 +78,7 @@ test("the panel names what the person tried, from the refused address", () => {
   assert.equal(whatFor("/api/v1/receivers/a/monitor"), "listen with a receiver");
   assert.equal(whatFor("/api/v1/radio/receivers/a/check"), "check a receiver");
   assert.equal(whatFor("/api/manage/ear"), "listen with a receiver");
-  assert.equal(whatFor("/api/manage/ear/scan"), "listen with a receiver");
+  assert.equal(whatFor("/api/v1/radio/ear/scan"), "listen with a receiver");
   assert.equal(whatFor("/api/manage/catalog/stations/refresh"), "download the station directory");
   assert.equal(whatFor("/api/v1/catalog/stations/refresh"), "download the station directory");
   assert.equal(

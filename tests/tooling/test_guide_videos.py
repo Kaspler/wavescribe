@@ -11,6 +11,7 @@ from __future__ import annotations
 import hashlib
 import http.client
 import http.server
+import json
 import logging
 import os
 import sys
@@ -22,9 +23,10 @@ from typing import Any, ClassVar
 import pytest
 
 from tests.support.app import Running, make_app
+from tests.support.http_server import LocalHTTPServer
 from tests.support.wait import wait_for
 from wavescribe import guide_videos as gv
-from wavescribe import partfiles, terms
+from wavescribe import partfiles, platform, terms
 from wavescribe.registry import ModelError, _OnlySchemes, fetch_pinned
 
 FILES = {
@@ -120,6 +122,26 @@ def test_each_video_says_whether_it_was_recorded_on_its_screen_as_it_is(listed) 
     assert gv.version_key("0.2.dev1") < gv.version_key("0.2a1") and gv.version_key(
         "1.0"
     ) == gv.version_key("1")
+
+
+def test_the_command_line_says_where_each_is_calling_the_machine_what_it_is(
+    listed, tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """Here one that isn't a Mac: the listing and the help call it a computer."""
+    from wavescribe.cli import build_parser, main
+
+    monkeypatch.setattr(platform, "MACHINE", "computer")
+    data = tmp_path / "data"
+    put(data / "guides" / "videos", *ALL_LISTEN)
+    assert main(["guides", "videos", "--data", str(data), "list"]) == 0
+    out = capsys.readouterr().out
+    assert "  listen: 38 s, " in out and "MB, on this computer (downloaded)\n" in out
+    assert "MB, not on this computer\n" in out and "Mac" not in out
+    with pytest.raises(SystemExit):
+        build_parser().parse_args(["guides", "videos", "--help"])
+    assert "which videos this version lists, and which are on this computer" in (
+        " ".join(capsys.readouterr().out.split())
+    )
 
 
 # -- where they are ---------------------------------------------------------------------------
@@ -281,6 +303,18 @@ def test_anything_but_a_listed_file_on_this_mac_is_404_without_a_path(node, name
     assert str(node.app.videos.data_dir).encode() not in resp.body  # type: ignore[attr-defined]
 
 
+def test_a_video_not_here_says_so_calling_the_machine_what_it_is(
+    node, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(platform, "MACHINE", "computer")
+    resp = get(node, "/api/guides/video/radio.mp4")  # listed, not here
+    assert resp.status == 404
+    assert json.loads(resp.body) == {  # type: ignore[attr-defined]
+        "error": "no such video on this computer",
+        "code": "not_found",
+    }
+
+
 def test_a_token_in_a_videos_address_is_refused_and_logs_keep_no_query(node) -> None:
     from wavescribe.web.server import VIDEO_NO_URL_TOKEN, _without_secrets
 
@@ -359,7 +393,7 @@ class Host(http.server.BaseHTTPRequestHandler):
 @pytest.fixture
 def host(monkeypatch: pytest.MonkeyPatch):
     Host.files, Host.agents = dict(FILES), []
-    server = http.server.ThreadingHTTPServer(("127.0.0.1", 0), Host)
+    server = LocalHTTPServer(("127.0.0.1", 0), Host)
     threading.Thread(target=server.serve_forever, daemon=True).start()
     monkeypatch.setattr(gv, "SCHEMES", ("https", "http"))  # the stand-in has no certificate
     try:

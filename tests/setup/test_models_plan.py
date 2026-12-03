@@ -17,84 +17,29 @@ from typing import Any
 
 import pytest
 
-from tests.setup.test_models_by_choice import MACHINE
 from tests.support.app import Running, make_app
+from tests.support.models import CHAINS, MAC_16, MACHINE, models
 from wavescribe import admin, platform
 from wavescribe.catalog import models as cat
 from wavescribe.cli import main
 from wavescribe.invocation import typed
-from wavescribe.registry import MeasuredSet, ModelEntry, ModelError, ModelRegistry
+from wavescribe.registry import MeasuredSet, ModelError, ModelRegistry
 
 # Fixed machines, so that what fits doesn't depend on the one the tests run on. Wavescribe may
 # use 2.0 GB of the 8 GB Mac, 10.0 of the 16 GB one, 21.3 of the 32 GB one and 51.8 of the
 # 64 GB one (MACHINE, measured).
 MAC_8 = cat.Machine("Apple M2", 8.0, 8, 4, 4, "27.0.1", 100, None)
-MAC_16 = cat.Machine("Apple M2 Pro", 16.0, 16, 6, 4, "27.0.1", 200, None)
 MAC_32 = cat.Machine("Apple M1 Max", 32.0, 32, 8, 2, "27.0.1", 400, None)
 MAC_64 = MACHINE
 # A computer whose GPU has 12 GB of its own (a graphics card) beside 16 GB.
 CARD_12 = cat.Machine("a desktop", 16.0, None, 8, None, None, None, None, gpu_memory_gb=12.0)
 
-# id: capability, backend, languages, size (GB), what was measured ("": never measured). The
-# first speech model in the chain was never measured; the Whisper tells languages apart; the
-# writer is an LLM (summaries and answers) too big for 8 GB, the other translator isn't.
-SPEC = {
-    "vad-x": ("vad", "fake", ("*",), 0.0023, "Every run"),
-    "gate-x": ("gate", "fake", ("*",), 0.004, "Every run"),
-    "speech-new": ("asr", "fake", ("es", "pt"), 1.0, ""),
-    "speech-x": ("asr", "fake", ("es", "pt", "uk"), 1.0, "Bake-off, es: 20x real time"),
-    "whisper-x": ("asr", "mlx-audio", ("en", "es", "pt", "uk"), 1.5, "Bake-off, es: 9x real time"),
-    "writer-x": ("translate", "mlx-lm", ("*",), 5.54, "es→en: 1.3 s per utterance"),
-    "words-x": ("translate", "ctranslate2-madlad", ("*",), 1.0, "es→en: 2.9 s per utterance"),
-}
-CHAINS = {
-    "vad": ["vad-x"],
-    "gate": ["gate-x"],
-    "asr": ["speech-new", "speech-x", "whisper-x"],
-    "translate": ["writer-x", "words-x"],
-}
 
-
-def models(
-    *installed: str,
-    chains: dict[str, list[str]] | None = None,
-    changed: dict[str, dict[str, Any]] | None = None,
-    extra: dict[str, tuple] | None = None,
-    measured: tuple[MeasuredSet, ...] = (),
-):
-    """A registry with ``installed`` on disk, ``extra`` entries (in no chain) and ``changed``
-    fields of some entries; nothing is ever downloaded."""
-
-    def make(root: Path) -> ModelRegistry:
-        entries = []
-        for i, (cap, backend, langs, size, tested) in {**SPEC, **(extra or {})}.items():
-            e = ModelEntry(
-                i,
-                cap,
-                backend,
-                f"url:{i}",
-                "u",
-                "MIT",
-                "u",
-                "default",
-                False,
-                langs,
-                "",
-                size_gb=size,
-                tested=tested,
-                name=i.title(),
-                summary=f"{i} works",
-            )
-            entries.append(dataclasses.replace(e, **(changed or {}).get(i, {})))
-        reg = ModelRegistry(
-            entries, chains or CHAINS, models_dir=root / "models", measured_memory=measured
-        )
-        for i in installed:
-            (root / "models" / i).mkdir(parents=True)
-            (root / "models" / i / i).write_bytes(b"")
-        return reg
-
-    return make
+@pytest.fixture(autouse=True)
+def on_a_mac(monkeypatch) -> None:
+    """The machines above are Macs, so the sentences call the machine a Mac on whatever system
+    the tests run on; a test of a machine that isn't one says so itself."""
+    monkeypatch.setattr(platform, "MACHINE", "Mac")
 
 
 def plan(tmp_path: Path, monkeypatch, machine: cat.Machine, make=None, **query: str):
@@ -724,12 +669,10 @@ def test_the_real_registry_on_16_and_64_gb(tmp_path: Path, monkeypatch) -> None:
 
 
 def test_the_page_asks_for_it_and_bad_input_is_a_400(tmp_path: Path, monkeypatch) -> None:
-    from wavescribe.web.server import Handler
-
     monkeypatch.setattr(cat, "machine", lambda: MAC_8)
     r = Running(make_app(tmp_path, stations={}, models=models("vad-x")))
     try:
-        status, p = r.call("GET", "/api/manage/models/plan?want=assist&languages=es,auto&into=en")
+        status, p = r.call("GET", "/api/v1/models/plan?want=assist&languages=es,auto&into=en")
         assert status == 200, p
         assert set(p) == {
             "jobs",
@@ -753,20 +696,20 @@ def test_the_page_asks_for_it_and_bad_input_is_a_400(tmp_path: Path, monkeypatch
         assert p["download"] == ["gate-x", "whisper-x"]
 
         bad = {
-            "": "want must be read, translate or assist",
-            "want=fly&languages=es": "want must be read, translate or assist",
-            "want=read": "languages: give the languages spoken",
+            "": "want is required",
+            "want=fly&languages=es": 'want must be one of "read", "translate" or "assist"',
+            "want=read": "languages is required",
             "want=read&languages=,": "languages: give the languages spoken",
             "want=read&languages=es_ES": "languages: 'es_ES' is not a BCP-47 language tag",
             "want=translate&languages=es": "into: give the languages to translate into",
             "want=translate&languages=es&into=auto": "into: 'auto' is not a BCP-47",
         }
         for query, error in bad.items():
-            status, body = r.call("GET", f"/api/manage/models/plan?{query}")
+            status, body = r.call("GET", f"/api/v1/models/plan?{query}")
             assert status == 400 and body["error"].startswith(error), (query, body)
-        # The same rules as the rest of the controls: only on this machine.
-        monkeypatch.setattr(Handler, "_is_local", lambda self: False)  # as if from the LAN
-        assert r.call("GET", "/api/manage/models/plan?want=read&languages=es")[0] == 403
+        # From another machine, only with a token.
+        plan = "/api/v1/models/plan?want=read&languages=es"
+        assert r.call("GET", plan, elsewhere=True)[1]["code"] == "token_required"
     finally:
         r.close()
 
@@ -913,7 +856,7 @@ def test_models_view_recommends_as_before(tmp_path: Path, monkeypatch, machine) 
     try:
         stream = {"stream": "http://example.test/uno", "language": "es-ES", "name": "Uno"}
         assert r.call("POST", "/api/manage/stations", stream)[0] == 200
-        view = r.call("GET", "/api/manage/models")[1]
+        view = r.call("GET", "/api/v1/models")[1]
         got = [p["id"] for p in view["recommended"]["es-ES"]]
         whys = [p["why"] for p in view["recommended"]["es-ES"]]
         if machine is MAC_64:

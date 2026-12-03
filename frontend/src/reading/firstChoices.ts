@@ -29,14 +29,15 @@ export function firstScreen(s: {
 
 /** How many USB receivers are plugged in and not in use, looked for once while none is set up:
  * with one set up it asks nothing (the listing never runs beside a working receiver). 0 when it
- * can't tell (the route fails, or this device can't reach it), so the screen says what it said. */
+ * can't tell (the route fails, or this device can't reach it), so the screen says what it said.
+ * `radio` reads the radio view (GET /api/v1/radio, which gives `usb_seen` while none is set up). */
 export async function pluggedIn(
   setUp: readonly string[],
-  get: (path: string) => Promise<{ usb_seen?: unknown }>,
+  radio: () => Promise<{ usb_seen?: unknown }>,
 ): Promise<number> {
   if (setUp.length) return 0;
   try {
-    const n = (await get("/radio")).usb_seen;
+    const n = (await radio()).usb_seen;
     return typeof n === "number" && n > 0 ? Math.floor(n) : 0;
   } catch {
     return 0;

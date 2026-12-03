@@ -12,45 +12,19 @@ from types import SimpleNamespace
 
 import pytest
 
-from tests.radio.test_live import fake_rtl  # noqa: F401  (a fixture: rtl_sdr is a stand-in)
-from tests.support.app import Running, make_app
+from tests.support.app import Running
+from tests.support.live import fake_rtl  # noqa: F401  (a fixture: rtl_sdr is a stand-in)
+from tests.support.retune import running, stations, two_metres_centre
 from tests.support.wait import wait_for
 from wavescribe.config import out_of_reach_words, parse_stations
 from wavescribe.radio import service
-from wavescribe.radio.catalog import Catalog
-from wavescribe.radio.watch import plan_centre, plan_window
 
 P = Path("stations.toml")
-
-
-def two_metres_centre() -> float:
-    watch, _, width = plan_window("2m", "cept", rate=2_400_000)
-    return plan_centre(watch, width, 2_400_000) / 1e6
-
-
-def stations(centre: float, *more: dict) -> dict:
-    """A receiver ``a`` at ``centre`` MHz with a 2 m watch on it, and a stream."""
-    return {
-        "defaults": {"language": "de-DE", "translate_to": ["en"]},
-        "radio": {"region": "cept"},
-        "device": [{"id": "a", "serial": "SN0042", "center_mhz": centre, "gain_db": 30}],
-        "station": [
-            {"id": "stream", "name": "Stream", "stream": "http://example.test/s"},
-            {"id": "ham2m", "name": "Two metres", "device": "a", "watch": "2m"},
-            *more,
-        ],
-    }
 
 
 @pytest.fixture(autouse=True)
 def no_real_dongles(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setattr(service.holders, "held_elsewhere", dict)
-
-
-def running(tmp_path: Path, raw: dict, **kw) -> Running:
-    r = Running(make_app(tmp_path, stations=raw, **kw))
-    r.app._radio = service.RadioService(r.app, Catalog(tmp_path / "radio"))
-    return r
 
 
 # -- a station its receiver can't hear --------------------------------------------------------
@@ -302,8 +276,8 @@ def test_the_receivers_page_asks_the_same_question(tmp_path: Path) -> None:
 def test_doctor_counts_a_station_out_of_reach_as_such_not_as_a_page_change(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    from tests.setup.test_doctor import run as doctor_run
-    from tests.setup.test_doctor import status
+    from tests.support.doctor import run as doctor_run
+    from tests.support.doctor import status
 
     (tmp_path / "config").mkdir()
     (tmp_path / "home").mkdir()
@@ -363,7 +337,7 @@ def hand_tuned(tmp_path: Path) -> Running:
 def test_add_from_a_receiver_tuned_by_hand_on_find_is_one_call(tmp_path: Path) -> None:
     r = hand_tuned(tmp_path)
     try:
-        st = r.call("POST", "/api/manage/live/x", {"mhz": 99.5, "from": "find"})[1]
+        st = r.call("POST", "/api/v1/radio/hand/x", {"mhz": 99.5, "from": "find"})[1]
         assert st["open"] and st["center_mhz"] == pytest.approx(99.2)
         body = {"device": "x", "mhz": 99.5, "language": "fr-FR"}
         status, added = r.call("POST", "/api/v1/radio/tune", body)
@@ -388,7 +362,7 @@ def test_add_from_a_receiver_tuned_by_hand_asks_for_stations_it_leaves_out(tmp_p
         pmr = {"device": "x", "mhz": 446.00625, "language": "es-ES"}
         walkies = r.call("POST", "/api/v1/radio/tune", pmr)[1]
         r.call("POST", f"/api/manage/stations/{walkies['id']}/stop")
-        r.call("POST", "/api/manage/live/x", {"mhz": 99.5, "from": "find"})
+        r.call("POST", "/api/v1/radio/hand/x", {"mhz": 99.5, "from": "find"})
         status, held = r.call("POST", f"/api/manage/stations/{walkies['id']}/start")
         assert status == 400 and held["error"] == (
             "Receiver X is tuned by hand to 99.5 MHz: let it go on Radio first."
@@ -418,7 +392,7 @@ def test_keep_it_as_a_station_under_listen_asks_without_letting_go(tmp_path: Pat
         r.may_listen("private")
         pmr = {"device": "x", "mhz": 446.00625, "language": "es-ES"}
         r.call("POST", "/api/v1/radio/tune", pmr)
-        r.call("POST", "/api/manage/live/x", {"mhz": 99.5, "from": "listen", "pause": True})
+        r.call("POST", "/api/v1/radio/hand/x", {"mhz": 99.5, "from": "listen", "pause": True})
         status, ask = r.call(
             "POST", "/api/v1/radio/hand/x/station", {"does": "listen", "language": "fr-FR"}
         )
@@ -442,8 +416,8 @@ def test_a_station_kept_or_added_keeps_the_languages_asked_for_none_included(
 ) -> None:
     r = hand_tuned(tmp_path)
     try:
-        r.call("POST", "/api/manage/home-language", {"translate_to": []})  # None: originals
-        r.call("POST", "/api/manage/live/x", {"mhz": 99.5, "from": "listen"})
+        r.call("POST", "/api/v1/home-language", {"translate_to": []})  # None: originals
+        r.call("POST", "/api/v1/radio/hand/x", {"mhz": 99.5, "from": "listen"})
         keep = {"does": "transcribe", "language": "fr-FR", "translate_to": [], "retune": True}
         status, kept = r.call("POST", "/api/v1/radio/hand/x/station", keep)
         assert status == 200 and kept["translate_to"] == [] and kept["translate"] is False, kept
@@ -454,7 +428,7 @@ def test_a_station_kept_or_added_keeps_the_languages_asked_for_none_included(
         )[1]
         assert added["translate_to"] == []  # asked for none: the home's, None for now
 
-        r.call("POST", "/api/manage/home-language", {"translate_to": ["sw"]})
+        r.call("POST", "/api/v1/home-language", {"translate_to": ["sw"]})
         langs = {
             s["id"]: s["translate_to"] for s in r.call("GET", "/api/manage/stations")[1]["stations"]
         }
@@ -471,7 +445,7 @@ def test_the_languages_of_a_station_in_language_auto_are_kept_and_can_be_changed
 ) -> None:
     r = hand_tuned(tmp_path)
     try:
-        r.call("POST", "/api/manage/live/x", {"mhz": 99.5, "from": "listen"})
+        r.call("POST", "/api/v1/radio/hand/x", {"mhz": 99.5, "from": "listen"})
         keep = {"does": "listen", "language": "auto", "languages": ["fr-FR", "en"]}
         status, added = r.call("POST", "/api/v1/radio/hand/x/station", keep)
         assert status == 200 and added["languages"] == ["fr-FR", "en"], added

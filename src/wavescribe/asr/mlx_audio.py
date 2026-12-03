@@ -10,6 +10,7 @@ from __future__ import annotations
 
 import json
 from pathlib import Path
+from typing import Any, Protocol, cast
 
 import numpy as np
 
@@ -20,13 +21,27 @@ from wavescribe.mlxmem import limit_cache
 _WHISPER_CODES = {"jv": "jw"}
 
 
+class _SpeechModel(Protocol):
+    """What is called on an mlx-audio speech model: ``generate`` on each family's, the rest on
+    Whisper's only (``identify_language``)."""
+
+    dtype: Any
+
+    def generate(self, audio: Any, **kwargs: Any) -> Any: ...
+
+    def _prepare_audio(self, audio: Any) -> tuple[Any, Any]: ...
+
+    def detect_language(self, mel: Any) -> tuple[Any, dict[str, float]]: ...
+
+
 class MlxAudioTranscriber:
     def __init__(self, model_id: str, model_path: Path) -> None:
         from mlx_audio.stt.utils import load_model
 
         limit_cache()
         self.model_id = model_id
-        self._model = load_model(str(model_path))
+        # The family's own model class, which load_model's nn.Module doesn't show.
+        self._model = cast(_SpeechModel, load_model(str(model_path)))
         self._family = type(self._model).__module__.split(".")[-2]  # e.g. "whisper"
         self.transcribe(np.zeros(16_000, dtype=np.float32), "en")  # compile Metal kernels now
 
@@ -84,7 +99,7 @@ class MlxAudioTranscriber:
             return None
         out = self._model.generate(mx.array(samples, dtype=mx.float32))
         lang = getattr(out, "language", None)
-        if not lang:
+        if not isinstance(lang, str) or not lang:  # STTOutput.language: str, None if not told
             return None
         lang = {v: k for k, v in _WHISPER_CODES.items()}.get(lang, lang)
         return Transcript(text=out.text.strip(), language=lang, model=self.model_id)

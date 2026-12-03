@@ -13,8 +13,8 @@ from typing import Any
 
 import pytest
 
-from tests.radio.test_radio_keeper import radio_app, stations
 from tests.support.fakes.pipeline import LingeringSource
+from tests.support.radio import radio_app, stations
 from tests.support.wait import wait_for
 from wavescribe.config import Station
 from wavescribe.pipeline import StationStopping

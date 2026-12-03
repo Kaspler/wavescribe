@@ -110,46 +110,27 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
             askedForNotifications = true
             notifications.check(ask: true)
         }
-        // The mark; an alert not seen yet or a pause shows as its variant, and the mark is dimmed
-        // while Wavescribe isn't working (starting, stopped, failed, or a problem).
-        var variant: String?
-        var dimmed = false
-        switch server.phase {
-        case .running, .attached:
-            if server.unseenAlert {
-                variant = "alert"
-            } else if server.hello == nil || server.hello?.state == "problem" {
-                dimmed = true
-            } else if server.hello?.paused == true {
-                variant = "paused"
-            }
-        default:
-            dimmed = true
-        }
+        let status = self.status
         guard let button = statusItem?.button else { return }
-        button.image = menuBarImage(variant)
-        button.appearsDisabled = dimmed
-        // While models download, how far along they are, beside the mark.
-        let percent = server.downloading > 0 ? server.hello?.downloads?.percent : nil
+        button.image = menuBarImage(status.mark.variant)
+        button.appearsDisabled = status.mark.dimmed
         button.imagePosition = .imageLeading
         button.font = .monospacedDigitSystemFont(ofSize: NSFont.systemFontSize, weight: .regular)
-        button.title = percent.map { " \(Int($0))%" } ?? ""
-        let lines = ["Wavescribe: " + statusLine] + [downloadLine].compactMap { $0 }
-        button.toolTip = lines.joined(separator: "\n")
-        button.setAccessibilityLabel(lines.joined(separator: ". "))
+        button.title = status.besideMark
+        button.toolTip = status.summary.joined(separator: "\n")
+        button.setAccessibilityLabel(status.summary.joined(separator: ". "))
     }
 
-    /// What the model downloads are doing, for the menu and the tooltip: how far along while
-    /// one runs, else the first that stopped and why; nil when there is nothing to say.
-    private var downloadLine: String? {
-        guard server.phase.answers, let downloads = server.hello?.downloads
-        else { return nil }
-        if server.downloading > 0 {
-            return downloads.percent.map { "Downloading models: \(Int($0))%" }
-                ?? "Downloading models…"
-        }
-        guard let failed = downloads.failed?.first else { return nil }
-        return "A model download stopped: " + (failed.error ?? failed.model)
+    /// The menu-bar item as it stands: the mark and the menu (``StatusItem``) from the server.
+    private var status: StatusItem {
+        var status = StatusItem(phase: server.phase, hello: server.hello)
+        status.lastAlert = server.lastAlert
+        status.unseenAlert = server.unseenAlert
+        status.notificationsRefused = notifications.refused
+        status.readAlong = server.readAlong
+        status.readAlongAddress = server.readAlong ? readAlongAddress : nil
+        status.commandPath = Paths.command.path
+        return status
     }
 
     private var menuBarImages: [String: NSImage] = [:]
@@ -167,26 +148,6 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         return image
     }
 
-    private var statusLine: String {
-        switch server.phase {
-        case .starting: return "Starting…"
-        case .restarting: return "Stopped unexpectedly; starting again…"
-        case .stopped: return "Stopped"
-        case .failed: return "Could not start"
-        case .running, .attached:
-            guard let hello = server.hello else { return "Starting…" }
-            if hello.state == "problem" { return "Problem: " + (hello.problem ?? "see the page") }
-            if hello.ready == false || hello.state == "loading" { return "Loading models…" }
-            if hello.stations == 0 { return "No stations yet" }
-            if hello.paused == true { return "Paused" }
-            switch hello.listening ?? 0 {
-            case 0: return "Nothing is listening"
-            case 1: return "Listening to 1 station"
-            case let n: return "Listening to \(n) stations"
-            }
-        }
-    }
-
     func menuWillOpen(_ menu: NSMenu) {
         server.unseenAlert = false
         notifications.check(ask: false)  // turned on or off in System Settings meanwhile
@@ -199,78 +160,50 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
 
     func menuNeedsUpdate(_ menu: NSMenu) {
         menu.removeAllItems()
-        let status = NSMenuItem(title: statusLine, action: nil, keyEquivalent: "")
-        status.isEnabled = false
-        menu.addItem(status)
-        if server.phase == .attached {
-            let note = NSMenuItem(title: "Started outside the app", action: nil, keyEquivalent: "")
-            note.isEnabled = false
-            menu.addItem(note)
-        }
-        if let line = downloadLine {
-            // A stopped download's reason is a sentence or two: the item points at it.
-            let stopped = server.downloading == 0
-            let title = stopped ? "A model download stopped" : line
-            let downloads = NSMenuItem(title: title, action: nil, keyEquivalent: "")
-            downloads.isEnabled = false
-            downloads.toolTip = stopped ? line : nil
-            menu.addItem(downloads)
-            if stopped {  // the page continues it
-                let open = item("Open Wavescribe to Continue", #selector(openModels))
-                open.indentationLevel = 1
-                menu.addItem(open)
+        for entry in status.menu {
+            guard case .item(let spec) = entry else {
+                menu.addItem(.separator())
+                continue
             }
+            let item = NSMenuItem(
+                title: spec.title, action: spec.action.map { _ in #selector(act(_:)) },
+                keyEquivalent: spec.key)
+            item.target = self
+            item.representedObject = spec.action
+            item.indentationLevel = spec.indent
+            item.state = spec.ticked ? .on : .off
+            item.toolTip = spec.toolTip
+            if let code = spec.code {
+                let image = NSMenuItem(title: "", action: nil, keyEquivalent: "")
+                image.image = qrCode(code)
+                item.submenu = NSMenu()
+                item.submenu?.addItem(image)
+            }
+            menu.addItem(item)
         }
-        if let alert = server.lastAlert {
-            let words = alert.station.isEmpty ? alert.text : alert.station + ": " + alert.text
-            let title = words.count > 60 ? String(words.prefix(59)) + "…" : words
-            menu.addItem(item("Last alert: " + title, #selector(openLastAlert)))
-        }
-        if notifications.refused {
-            let off = item(
-                "Notifications are off: turn on in System Settings…",
-                #selector(openNotificationSettings))
-            off.toolTip = "Alerts show only here and on the page while notifications are off."
-            menu.addItem(off)
-        }
-        menu.addItem(.separator())
-        menu.addItem(item("Open Wavescribe", #selector(openWindow), "o"))
-        switch server.phase {
-        case .running, .attached:
-            let paused = server.hello?.paused == true
-            menu.addItem(item(paused ? "Resume Listening" : "Pause Listening", #selector(togglePause)))
-        case .stopped, .failed:
-            menu.addItem(item("Start Wavescribe", #selector(startServer)))
-        default:
-            break
-        }
-        if case .failed = server.phase {
-            menu.addItem(item("Why It Could Not Start…", #selector(showFailure)))
-        }
-        addReadAlong(to: menu)
-        menu.addItem(.separator())
-        let login = NSMenuItem(title: "Open at Login", action: nil, keyEquivalent: "")
-        login.isEnabled = false
-        login.toolTip = "Not available in this version"
-        menu.addItem(login)
-        menu.addItem(item("Show Data Folder", #selector(showDataFolder)))
-        menu.addItem(item("Show Logs", #selector(showLogs)))
-        let command = item("Copy Command-Line Tool Path", #selector(copyCommandPath))
-        command.toolTip = "The wavescribe command for Terminal or an assistant on this Mac: "
-            + Paths.command.path
-        menu.addItem(command)
-        menu.addItem(item("Licences", #selector(showLicences)))
-        menu.addItem(.separator())
-        menu.addItem(item("Quit Wavescribe", #selector(NSApplication.terminate(_:)), "q"))
     }
 
-    private func item(_ title: String, _ action: Selector, _ key: String = "") -> NSMenuItem {
-        let item = NSMenuItem(title: title, action: action, keyEquivalent: key)
-        item.target = action == #selector(NSApplication.terminate(_:)) ? NSApp : self
-        return item
+    /// What a menu-bar item does (``StatusItem/Action``).
+    @objc private func act(_ sender: NSMenuItem) {
+        guard let action = sender.representedObject as? StatusItem.Action else { return }
+        switch action {
+        case .openWindow: main.show()
+        case .openModels: openRoute("/settings/languages")
+        case .openLastAlert: openLastAlert()
+        case .openNotificationSettings: openNotificationSettings()
+        case .pause: server.setPaused(true)
+        case .resume: server.setPaused(false)
+        case .start: server.start()
+        case .showFailure: showFailure()
+        case .toggleReadAlong: toggleReadAlong()
+        case .copyReadAlongAddress: copyReadAlongAddress()
+        case .showDataFolder: NSWorkspace.shared.open(Paths.home)
+        case .showLogs: showLogs()
+        case .copyCommandPath: copyCommandPath()
+        case .showLicences: showLicences()
+        case .quit: NSApp.terminate(nil)
+        }
     }
-
-    @objc private func openWindow() { main.show() }
 
     /// A route of the page (`/settings`, say) in the window; the window alone while the server
     /// isn't answering, since it then says what is happening.
@@ -279,9 +212,6 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         else { return main.show() }
         main.open(page)
     }
-
-    /// The page's Languages and models, where a stopped download is continued.
-    @objc private func openModels() { openRoute("/settings/languages") }
 
     /// The page's Settings (Settings… in the app's menu).
     @objc private func openSettings() { openRoute("/settings") }
@@ -310,21 +240,17 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         main.open(link)
     }
 
-    @objc private func openNotificationSettings() {
+    private func openNotificationSettings() {
         let id = Bundle.main.bundleIdentifier ?? ""
         let pane = "x-apple.systempreferences:com.apple.Notifications-Settings.extension?id=" + id
         if let url = URL(string: pane) { NSWorkspace.shared.open(url) }
     }
 
-    @objc private func openLastAlert() {
+    private func openLastAlert() {
         if let link = server.lastAlert?.link { main.open(link) } else { main.show() }
     }
 
-    @objc private func togglePause() { server.setPaused(server.hello?.paused != true) }
-
-    @objc private func startServer() { server.start() }
-
-    @objc private func showFailure() {
+    private func showFailure() {
         guard case .failed(let why) = server.phase else { return }
         let alert = NSAlert()
         alert.messageText = "Wavescribe could not start"
@@ -337,53 +263,20 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
 
     // MARK: Reading along on other devices
 
-    /// The toggle that lets phones and computers on this network read the page (`serve --lan`),
-    /// and, while it's on, the address to type and a code to scan.
-    private func addReadAlong(to menu: NSMenu) {
-        let toggle = item("Let Devices on This Wi-Fi Read Along", #selector(toggleReadAlong))
-        toggle.state = server.readAlong ? .on : .off
-        toggle.toolTip = """
-            Phones and computers on the same Wi-Fi can open the page and read along; they \
-            can't change anything. Wavescribe starts again to switch. With the macOS firewall \
-            on, macOS asks once whether to accept incoming connections.
-            """
-        if server.phase == .attached {
-            toggle.action = nil
-            toggle.toolTip = "Wavescribe was started outside the app: start it with --lan instead."
-        }
-        menu.addItem(toggle)
-        guard server.readAlong, server.phase == .running, let address = readAlongAddress else {
-            return
-        }
-        let copy = item(address, #selector(copyReadAlongAddress))
-        copy.indentationLevel = 1
-        copy.toolTip = "Click to copy. On a phone on the same Wi-Fi, open this in the browser."
-        menu.addItem(copy)
-        let scan = NSMenuItem(title: "Code to Scan with a Phone", action: nil, keyEquivalent: "")
-        scan.indentationLevel = 1
-        let code = NSMenuItem(title: "", action: nil, keyEquivalent: "")
-        code.image = qrCode(address)
-        scan.submenu = NSMenu()
-        scan.submenu?.addItem(code)
-        menu.addItem(scan)
-    }
-
     /// `http://<this Mac's local name>.local:<port>`, the name macOS's Bonjour answers to.
     private var readAlongAddress: String? {
-        guard let port = server.url?.port,
-            let name = SCDynamicStoreCopyLocalHostName(nil) as String?, !name.isEmpty
-        else { return nil }
-        return "http://\(name).local:\(port)"
+        StatusItem.readAlongAddress(
+            localName: SCDynamicStoreCopyLocalHostName(nil) as String?, port: server.url?.port)
     }
 
-    @objc private func toggleReadAlong() {
+    private func toggleReadAlong() {
         let on = !server.readAlong
         UserDefaults.standard.set(on, forKey: "ReadAlong")
         ShellLog.shared.write(on ? "devices on the network may read along" : "only this Mac")
         server.restart()
     }
 
-    @objc private func copyReadAlongAddress() {
+    private func copyReadAlongAddress() {
         guard let address = readAlongAddress else { return }
         NSPasteboard.general.clearContents()
         NSPasteboard.general.setString(address, forType: .string)
@@ -401,18 +294,14 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         return image
     }
 
-    @objc private func showDataFolder() { NSWorkspace.shared.open(Paths.home) }
-
     @objc private func showLogs() { NSWorkspace.shared.open(Paths.logs) }
 
     @objc private func showLicences() { NSWorkspace.shared.open(Paths.notices) }
 
-    /// The bundle's `wavescribe` command, quoted for a shell if its path has a space in it.
-    @objc private func copyCommandPath() {
-        let path = Paths.command.path
-        let quoted = "'" + path.replacingOccurrences(of: "'", with: "'\\''") + "'"
+    /// The bundle's `wavescribe` command, as a shell takes it.
+    private func copyCommandPath() {
         NSPasteboard.general.clearContents()
-        NSPasteboard.general.setString(path.contains(" ") ? quoted : path, forType: .string)
+        NSPasteboard.general.setString(StatusItem.forShell(Paths.command.path), forType: .string)
     }
 
     @objc private func showAbout() {

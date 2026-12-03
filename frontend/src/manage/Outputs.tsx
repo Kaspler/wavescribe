@@ -20,7 +20,7 @@ import {
   act,
   toast,
 } from "../components/ui";
-import { type Any, ApiError, post, v1 } from "../lib/http";
+import { type Any, ApiError, v1 } from "../lib/http";
 import { usePoll } from "../lib/poll";
 import { SEVERITIES, SEV_WORD, docUrl, knownLangs } from "./api";
 import {
@@ -389,9 +389,8 @@ function OutputEditor({
     };
     if (!raw.id) delete raw.id;
     try {
-      // A new output has no id yet (the server names it after its name, and refuses a name in
-      // use), which /api/v1/outputs requires: saving stays on /api/manage until it doesn't.
-      await post("/outputs", raw);
+      // A new output has no id yet: the server makes it from its name, and refuses a name in use.
+      await v1("POST", "/api/v1/outputs", { body: raw });
     } catch (e) {
       // The server's reason (a name already in use, a URL it can't send to) stays beside the form.
       if (!(e instanceof ApiError)) throw e;

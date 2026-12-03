@@ -5,7 +5,6 @@ the routes, and that every doc the page or a sentence of the program names is on
 
 import ast
 import http.client
-import importlib.util
 import json
 import re
 import shutil
@@ -14,36 +13,20 @@ import subprocess
 import sys
 import zipfile
 from pathlib import Path
-from typing import Any
 
 import pytest
 
-from tests.web.test_web import idle_server
+from tests.support.build import ROOT, force_include
+from tests.support.elsewhere import ElsewhereConnection
+from tests.support.web import idle_server
 from wavescribe import guides
 from wavescribe.guides import GUIDES
-from wavescribe.web.server import Handler
 
-ROOT = Path(__file__).resolve().parents[2]
 TRACKED = [g for g in GUIDES if g.tracked]
 FILES = {g.file for g in TRACKED}  # the guides in docs/
 # Docs for the people who work on Wavescribe: never shipped or served. Nor is any file of docs/
 # that git doesn't track (``untracked_docs``), such as notes kept only on one machine.
 NOT_GUIDES = {"ARCHITECTURE.md", "DESIGN.md", "PRODUCT.md", "MEASUREMENTS.md", "PYTHON_PACKAGES.md"}
-
-
-def build_hook() -> Any:
-    """hatch_build.py, the wheel's build hook, loaded as the build loads it."""
-    spec = importlib.util.spec_from_file_location("hatch_build", ROOT / "hatch_build.py")
-    assert spec is not None and spec.loader is not None
-    hook = importlib.util.module_from_spec(spec)
-    spec.loader.exec_module(hook)
-    return hook
-
-
-def force_include() -> dict[str, str]:
-    """What the wheel carries beside the package's code, as its build works it out
-    (hatch_build.py): {a file in the checkout: where the wheel carries it}."""
-    return build_hook().package_data(ROOT)
 
 
 def tracked(*paths: str) -> set[str]:
@@ -319,8 +302,12 @@ def test_a_guide_is_read_once_and_again_when_it_changes(tmp_path: Path, monkeypa
 # -- the routes ----------------------------------------------------------------------------
 
 
-def get(server, path: str) -> tuple[int, str, bytes]:
-    conn = http.client.HTTPConnection(*server.server_address, timeout=10)
+def get(server, path: str, *, elsewhere: bool = False) -> tuple[int, str, bytes]:
+    conn = (
+        ElsewhereConnection(server)
+        if elsewhere
+        else http.client.HTTPConnection(*server.server_address, timeout=10)
+    )
     conn.request("GET", path)
     resp = conn.getresponse()
     return resp.status, resp.getheader("Content-Type") or "", resp.read()
@@ -368,7 +355,7 @@ def test_the_index_and_one_guide_as_shipped() -> None:
         server.shutdown()
 
 
-def test_the_lan_reads_the_guides_and_a_proxy_needs_a_token(monkeypatch) -> None:
+def test_the_lan_reads_the_guides_and_a_proxy_needs_a_token() -> None:
     server, hub = idle_server(behind_proxy=True)
     try:
         assert get(server, "/api/guides")[0] == 401  # as the page's other data
@@ -376,9 +363,8 @@ def test_the_lan_reads_the_guides_and_a_proxy_needs_a_token(monkeypatch) -> None
         hub.close()
         server.shutdown()
     server, hub = idle_server()
-    monkeypatch.setattr(Handler, "_is_local", lambda _self: False)
     try:
-        assert get(server, "/api/guides/hardware")[0] == 200
+        assert get(server, "/api/guides/hardware", elsewhere=True)[0] == 200
     finally:
         hub.close()
         server.shutdown()

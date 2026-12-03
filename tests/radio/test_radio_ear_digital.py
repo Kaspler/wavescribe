@@ -9,8 +9,8 @@ from __future__ import annotations
 
 from pathlib import Path
 
-from tests.radio.test_live import fake_rtl, node  # noqa: F401 (fixtures)
 from tests.support.app import Running
+from tests.support.live import fake_rtl, node  # noqa: F401 (fixtures)
 from tests.support.v1 import call, token
 
 DAB = 225.648  # a DAB block in band III: digital radio

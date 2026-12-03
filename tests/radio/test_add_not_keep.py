@@ -10,6 +10,8 @@ import ast
 import re
 from pathlib import Path
 
+import pytest
+
 from wavescribe.cli import build_parser
 
 SRC = Path(__file__).resolve().parents[2] / "src" / "wavescribe"
@@ -59,14 +61,13 @@ def test_the_plan_adds_finds_and_never_follows_them() -> None:
     assert found == []
 
 
-def test_radio_plan_takes_add_and_still_the_earlier_keep_unlisted() -> None:
+def test_radio_plan_takes_add_and_still_the_earlier_keep_unlisted(
+    capsys: pytest.CaptureFixture[str],
+) -> None:
     parser = build_parser()
     assert parser.parse_args(["radio", "plan", "--add", "1,2"]).add == "1,2"
     assert parser.parse_args(["radio", "plan", "--keep", "3"]).add == "3"
-    sub = next(a for a in parser._actions if a.dest == "command")
-    radio = sub.choices["radio"]  # type: ignore[attr-defined]
-    plan = next(
-        a for a in radio._actions if getattr(a, "choices", None) and "plan" in a.choices
-    ).choices["plan"]
-    usage = plan.format_help()
-    assert "--add IDS" in usage and "--keep" not in usage
+    with pytest.raises(SystemExit) as done:
+        parser.parse_args(["radio", "plan", "--help"])
+    usage = capsys.readouterr().out
+    assert done.value.code == 0 and "--add IDS" in usage and "--keep" not in usage

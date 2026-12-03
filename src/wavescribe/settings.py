@@ -112,11 +112,20 @@ DEVICE_OVERRIDE_KEYS = {"center_mhz", "gain_db", "sample_rate", "ppm"}
 class Settings:
     """The page's settings: read once, changed through ``update``, saved atomically."""
 
-    def __init__(self, path: Path = SETTINGS_PATH, *, set_aside: bool = False) -> None:
+    def __init__(
+        self,
+        path: Path = SETTINGS_PATH,
+        *,
+        set_aside: bool = False,
+        writer: Callable[[Mapping[str, Any]], str] | None = None,
+    ) -> None:
         """``set_aside``: serve's. A file that can't be read is moved aside as a dated copy and
         the settings start afresh (damaged.py), which asks again for every confirmation and the
-        terms of use; any other reader refuses, saying so."""
+        terms of use; any other reader refuses, saying so. ``writer`` turns the settings into
+        the file's text (``dumps`` by default); what it writes is read back before it is
+        kept."""
         self.path = path
+        self._writer = writer or dumps
         self._lock = threading.RLock()
         self._observers: list[Callable[[dict[str, Any]], None]] = []
         self.data: dict[str, Any] = {}
@@ -182,7 +191,7 @@ class Settings:
 
     def _write(self, data: dict[str, Any]) -> None:
         self.path.parent.mkdir(parents=True, exist_ok=True)
-        text = HEADER + "\n" + dumps(data)
+        text = HEADER + "\n" + self._writer(data)
         # The app doesn't start with a ui.toml it can't read, so what is about to replace
         # the file is read back first; if that fails, the file stays as it is.
         try:

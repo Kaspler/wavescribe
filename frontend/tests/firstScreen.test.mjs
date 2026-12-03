@@ -95,7 +95,7 @@ test("with none set up, the radio door says how many receivers are plugged in an
   assert.equal(T.firstRadioPlugged(1), "A USB receiver is plugged in, not in use yet");
   assert.equal(T.firstRadioPlugged(3), "3 USB receivers are plugged in, not in use yet");
   const first = readFileSync(new URL("../src/reading/FirstScreen.tsx", import.meta.url), "utf8");
-  assert.match(first, /pluggedIn\(rx, get\)/);
+  assert.match(first, /pluggedIn\(rx, \(\) => v1\("GET", "\/api\/v1\/radio"\)\)/);
   assert.doesNotMatch(first, /setInterval|setTimeout/, "never on a timer");
   assert.match(
     first,
@@ -106,14 +106,14 @@ test("with none set up, the radio door says how many receivers are plugged in an
 
 test("plugged-in receivers are looked for once with none set up, never with one set up, and a failure says nothing new", async () => {
   const calls = [];
-  const get = async (path) => {
-    calls.push(path);
+  const radio = async () => {
+    calls.push("radio");
     return { usb_seen: 2 };
   };
-  assert.equal(await pluggedIn([], get), 2);
-  assert.deepEqual(calls, ["/radio"], "none set up: one call");
-  assert.equal(await pluggedIn(["A"], get), 0);
-  assert.deepEqual(calls, ["/radio"], "one set up: no call");
+  assert.equal(await pluggedIn([], radio), 2);
+  assert.deepEqual(calls, ["radio"], "none set up: one call");
+  assert.equal(await pluggedIn(["A"], radio), 0);
+  assert.deepEqual(calls, ["radio"], "one set up: no call");
   assert.equal(
     await pluggedIn([], async () => {
       throw new Error("401");

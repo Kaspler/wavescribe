@@ -7,8 +7,8 @@ from __future__ import annotations
 
 from pathlib import Path
 
+from tests.support.agent import Mcp, token_file
 from tests.support.app import Running, make_app
-from tests.web.test_agent import Mcp, token_file
 
 
 def test_a_wait_outside_its_own_limits_is_refused_at_once(tmp_path: Path) -> None:

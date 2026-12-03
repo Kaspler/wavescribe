@@ -3,7 +3,9 @@ from pathlib import Path
 
 import pytest
 
-from wavescribe.registry import ModelEntry, ModelError, ModelRegistry, _parse_entry
+from tests.support.fetch import Setup
+from tests.support.fetch import setup as setup  # a fixture
+from wavescribe.registry import ModelEntry, ModelError, ModelRegistry, parse_entry
 
 
 def entry(mid: str, languages: tuple[str, ...], source: str = "url:https://x/m.bin") -> ModelEntry:
@@ -106,7 +108,7 @@ def test_a_model_without_a_name_or_summary_still_loads(tmp_path: Path) -> None:
         "tier": "default",
         "languages": ["*"],
     }
-    assert (_parse_entry(raw).name, _parse_entry(raw).summary) == ("", "")
+    assert (parse_entry(raw).name, parse_entry(raw).summary) == ("", "")
 
 
 def test_a_model_is_a_whisper_by_its_family_or_an_id_that_says_so(tmp_path: Path) -> None:
@@ -180,7 +182,7 @@ def test_registry_rules_are_enforced(override: dict, message: str) -> None:
     raw.update(override)
     raw = {k: v for k, v in raw.items() if v is not None}
     with pytest.raises(ModelError, match=message):
-        _parse_entry(raw)
+        parse_entry(raw)
 
 
 def gated(mid: str, tier: str, license: str = "Gemma") -> ModelEntry:
@@ -336,29 +338,9 @@ def catalogued(mid: str, source: str = "hf:example-org/m") -> ModelEntry:
     return dataclasses.replace(entry(mid, ("*",), source), revision="0" * 40, origin="catalog")
 
 
-def test_a_model_from_the_catalogue_downloads_no_code_files(tmp_path: Path, monkeypatch) -> None:
+def test_a_model_from_the_catalogue_downloads_no_code_files(setup: Setup) -> None:
     import dataclasses
-    from fnmatch import fnmatch
 
-    import huggingface_hub
-
-    asked: list = []
-    snapshot = tmp_path / "snapshot"
-    snapshot.mkdir()
-
-    def download(repo: str, *, revision=None, allow_patterns=None, local_files_only=False) -> str:
-        asked.append(allow_patterns)
-        return str(snapshot)
-
-    monkeypatch.setattr(huggingface_hub, "snapshot_download", download)
-    monkeypatch.setattr(ModelRegistry, "_drop_damaged", lambda self, e: None)
-    monkeypatch.setattr(ModelRegistry, "_fetch_big_files", lambda self, e: None)
-    added, ours = catalogued("added"), dataclasses.replace(catalogued("ours"), origin="registry")
-    reg = ModelRegistry([added, ours], {}, models_dir=tmp_path / "models")
-    reg.fetch(added)
-    reg.fetch(ours)
-    patterns, everything = asked
-    assert everything is None  # a pinned model of the registry's own takes its whole revision
     taken = [
         "config.json",
         "tokenizer_config.json",
@@ -369,17 +351,20 @@ def test_a_model_from_the_catalogue_downloads_no_code_files(tmp_path: Path, monk
         "chat_template.jinja",
     ]
     left = ["tokenization_x.py", "modeling.py", "pytorch_model.bin", "model.pt", "x.pkl"]
-    assert all(any(fnmatch(n, p) for p in patterns) for n in taken)
-    assert not any(fnmatch(n, p) for n in left for p in patterns)
+    setup.hub.FILES = {name: name.encode() for name in [*taken, *left]}
+    added = catalogued("added")
+    ours = dataclasses.replace(catalogued("ours", "hf:example-org/ours"), origin="registry")
+    reg = ModelRegistry([added, ours], {}, models_dir=setup.tmp / "models")
+    assert sorted(p.name for p in reg.fetch(added).iterdir()) == sorted(taken)
+    # A pinned model of the registry's own takes its whole revision.
+    assert sorted(p.name for p in reg.fetch(ours).iterdir()) == sorted([*taken, *left])
 
 
 def test_a_model_from_the_catalogue_that_asks_to_run_code_of_its_own_is_not_loaded(
-    tmp_path: Path, monkeypatch
+    tmp_path: Path, setup: Setup
 ) -> None:
     import dataclasses
     import json
-
-    import huggingface_hub
 
     from wavescribe.asr import load_transcriber
     from wavescribe.registry import refuse_own_code
@@ -403,9 +388,76 @@ def test_a_model_from_the_catalogue_that_asks_to_run_code_of_its_own_is_not_load
     refuse_own_code(dataclasses.replace(added, origin="registry"), folder)
 
     # A download that turns out to ask for it says so at once.
-    monkeypatch.setattr(huggingface_hub, "snapshot_download", lambda *a, **k: str(folder))
-    monkeypatch.setattr(ModelRegistry, "_drop_damaged", lambda self, e: None)
-    monkeypatch.setattr(ModelRegistry, "_fetch_big_files", lambda self, e: None)
+    setup.hub.FILES = {p.name: p.read_bytes() for p in folder.iterdir()}
     reg = ModelRegistry([added], {}, models_dir=tmp_path / "models")
     with pytest.raises(ModelError, match="asks to run a program of its own"):
         reg.fetch(added)
+
+
+# Languages of Europe, by the tags the catalogue uses: the EU's official ones and their neighbours'.
+EUROPE = {
+    "bg",
+    "cs",
+    "da",
+    "de",
+    "el",
+    "en",
+    "es",
+    "et",
+    "fi",
+    "fr",
+    "ga",
+    "hr",
+    "hu",
+    "it",
+    "lt",
+    "lv",
+    "mt",
+    "nl",
+    "pl",
+    "pt",
+    "ro",
+    "sk",
+    "sl",
+    "sv",
+    "be",
+    "bs",
+    "ca",
+    "cy",
+    "eu",
+    "gl",
+    "is",
+    "lb",
+    "mk",
+    "nb",
+    "nn",
+    "no",
+    "ru",
+    "sq",
+    "sr",
+    "uk",
+}
+
+
+def test_the_default_speech_model_takes_25_european_languages_and_whisper_about_100(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """The README's "25 European languages with the default model and about 100 with Whisper",
+    as ``models list --json`` lists the shipped catalogue."""
+    import json
+
+    from wavescribe.cli import main
+
+    shipped = ModelRegistry.load(
+        tmp_path / "models", local=None, catalog=None, ledger=tmp_path / "licenses.json"
+    )
+    monkeypatch.setattr(ModelRegistry, "load", classmethod(lambda cls, *a, **k: shipped))
+    monkeypatch.chdir(tmp_path)
+    assert main(["models", "list", "--json"]) == 0
+    rows = {r["id"]: r for r in map(json.loads, capsys.readouterr().out.splitlines())}
+    default = rows[shipped.chain("asr")[0].id]["languages"]
+    assert len(default) == 25 and set(default) <= EUROPE, default
+    whisper = [
+        r for r in rows.values() if r["id"].startswith("whisper") and r["languages"] != ["*"]
+    ]
+    assert whisper and all(90 <= len(r["languages"]) <= 110 for r in whisper)

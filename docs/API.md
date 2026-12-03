@@ -129,7 +129,7 @@ with its method.
 | `GET /api/v1/stations/{id}` | read | one station |
 | `POST /api/v1/stations` | control | add a station: the fields of a station in stations.toml, each described in `GET /api/v1/openapi.json`, and `start`. Radio on any receiver is always saved: one no receiver hears now waits (`waiting_why`); `receiver` is the receiver writing it (`id`, `center_mhz`, `moved`; `center_mhz` left out for a kind of radio the token may not be given, [below](#what-a-token-sees)), null while it waits or isn't started; on a receiver lent elsewhere whose window hears it, the loan is kept as its place (`loan_kept`) |
 | `POST /api/v1/stations/{id}` | control | change a station: the fields given change, and null takes one back (to what stations.toml says, or none); `remote`, `remote_station`, `remote_token` and `mw_khz` change only on a station added here, not one from stations.toml. One that starts again on a new address while its old one still lets go says so (code `stopping`), the change kept, and starts by itself once it has |
-| `DELETE /api/v1/stations/{id}` | control | delete a station added on the page or through the API; what it wrote stays until *How long it's kept* removes it |
+| `DELETE /api/v1/stations/{id}` | control | delete a station added on the page or through the API; what it wrote stays until *How long it's kept* removes it; one from the stations file: 409, `from_file` (edit that file, or switch it off) |
 | `POST /api/v1/stations/{id}/start` | control | start it; `listen_only` for this run only. A radio station that waits once started says why (`running` false, `waiting`, `waiting_why`); one whose receiver a scan, a check or being set aside has is refused with those words (codes `held`, `set_aside`), nothing changed; a receiver lent elsewhere whose window hears it keeps the loan as its place (`loan_kept`), one the station needs otherwise is given back first; a receiver that moved for it says where it is now (`receiver`: `id`, `center_mhz`, `moved`; `center_mhz` left out for a kind of radio the token may not be given, [below](#what-a-token-sees)); a station stopped a moment ago whose source still lets go is refused (code `stopping`) and starts by itself once it has |
 | `POST /api/v1/stations/{id}/stop` | control | stop it |
 | `POST /api/v1/stations/{id}/confirm` | admin | confirm that you may listen to its kind of radio (`switch_on`; `follow_region`, the kind as shown, for a station a change of region kept as a stricter kind: `region_changed`, 409, where it has no longer that kind to follow); for the kind, as below ([below](#confirming-a-kind-of-radio)) |
@@ -156,25 +156,25 @@ can change with the page):
 |---|---|---|
 | `GET /api/v1/node`, `POST` | read, admin | this Wavescribe's name and the address other machines reach its page at |
 | `POST /api/v1/retention` | admin | how long text and audio are kept: `text_days` (a number of days more than 0, or `"keep"`: no age limit), `audio_days` (a number of days more than 0, or `"never"`: speech audio is not recorded), `audio_max_gb` (in GB as Finder counts them, more than 0); `0` days or a cap of `0` is refused, so that a number never means something else; one left out or `null` stays as it is; answers give them the same way (`audio_days` `null`: this run records no speech audio, as `audio_off` says); what is older goes at the next pruning and can't be brought back |
-| `GET /api/v1/home-language`, `POST` | read, admin | the home's languages: `{"translate_to": ["de"]}`, or `[]` for the original words only |
+| `GET /api/v1/home-language`, `POST` | read, admin | the home's languages: `{"translate_to": ["de"]}`, or `[]` for the original words only; what isn't a list of BCP-47 tags is refused with 400 `bad_language` (field `translate_to`) |
 | `GET /api/v1/models` | read | the models: each job's chain, what is downloaded (and, as `damaged`, what was downloaded but isn't whole on disk any more), licences, downloads |
 | `GET /api/v1/models/plan?want=…&languages=…` | read | what to download for what you want on this Mac; downloads nothing ([The model plan](#the-model-plan)) |
 | `POST /api/v1/models/chain` | admin | the order a job tries its models in |
 | `POST /api/v1/models/{id}/fetch`, `/stop` | admin | download a model from where its makers publish it (409, `no_room`, when the disk has no room for it), or stop its download (409, `not_downloading`, when nothing of it is downloading); an id `GET /api/v1/models` doesn't list: 404, `not_found` |
-| `GET /api/v1/models/{id}/remove`, `POST` | read, admin | what removing a model frees, and remove it; a model of your own isn't removed here (409, `own_model`, on both); an id `GET /api/v1/models` doesn't list: 404, `not_found` |
+| `GET /api/v1/models/{id}/remove`, `POST` | read, admin | what removing a model frees, and remove it; a model of your own isn't removed here (409, `own_model`, on both); nor one a running station or the translator uses (409, `in_use`, with the `stations`), one being downloaded (409, `downloading`) or one not on this disk (409, `not_installed`); the `GET` gives `on_disk`, and why it can't go now as `refusal` and its `code`; an id `GET /api/v1/models` doesn't list: 404, `not_found` |
 | `POST /api/v1/models/{id}/accept` | admin | accept its licence ([below](#accepting-a-licence)); an id `GET /api/v1/models` doesn't list: 404, `not_found` |
 | `GET /api/v1/jobs` | read | where the assistant's jobs run, in words (`place`), the model and how it fares; the address and the key's last characters with an admin token only ([below](#where-the-assistant-runs)) |
-| `POST /api/v1/jobs/{job}` | admin | set where a job runs: `source`, and `address` and `model` for a program or a service |
+| `POST /api/v1/jobs/{job}` | admin | set where a job runs: `source`, and `address` and `model` for a program or a service; a source never taken (an address that isn't https without `plain_http`, say) is 400, `bad_source` |
 | `POST /api/v1/jobs/{job}/test` | control | one small request, holding no radio text, to where it runs |
 | `POST /api/v1/programs/look` | control | the model programs answering on this Mac now (`127.0.0.1` and `::1` only) |
 | `POST /api/v1/jobs/{job}/key`, `DELETE` | admin | keep the key for where it runs (write-only), or forget it |
-| `POST /api/v1/online/{cls}` | admin | whether a kind of radio (`amateur`, `utility`, `private`, `digital`) may go to a model online: `{"on": true}` |
+| `POST /api/v1/online/{cls}` | admin | whether a kind of radio (`amateur`, `utility`, `private`, `digital`) may go to a model online: `{"on": true}`; broadcast always may (409, `fixed`); another word: 404, `not_found` |
 | `GET /api/v1/recheck`, `POST` | read, admin | Whisper's second listen to lines heard in another language: `{"on": false}` switches it off |
 | `GET /api/v1/catalog/models?q=…` | control | search the model hub (reaches the network) |
 | `POST /api/v1/catalog/models` | admin | add a model a search found to its job's chain |
 | `GET /api/v1/rules`, `POST` | read, admin | the alert rules and how alerts are delivered, with `alerts_off`: why alerts are off on this run and how to have them (null: they are on); add or change a rule (alerts.toml's `[[rule]]` fields) |
 | `DELETE /api/v1/rules/{id}`, `POST /api/v1/rules/{id}/enable` | admin | delete a rule (its alerts stay), switch it on or off (`on`) |
-| `POST /api/v1/rules/{id}/mute` | admin | mute a rule: `{"for": "hour"}`, `"tomorrow"` or `"until_unmuted"`; `null` switches it back on. Its alerts are kept and listed as muted, and nothing of them is announced or sent |
+| `POST /api/v1/rules/{id}/mute` | admin | mute a rule: `{"for": "hour"}`, `"tomorrow"` or `"until_unmuted"`; `null` switches it back on. Its alerts are kept and listed as muted, and nothing of them is announced or sent; an id that names no rule: 404, `not_found` |
 | `POST /api/v1/rules/try` | read | the rules a text would match, without an alert |
 | `POST /api/v1/rules/suggest` | control | words to add to a rule in other languages, from the local model: the first 30 words and 12 languages are asked about, never refused for more |
 | `POST /api/v1/alerts/settings` | admin | how alerts are delivered: `delivery`, `actions`, `speak`, `sound` |
@@ -182,7 +182,7 @@ can change with the page):
 | `GET /api/v1/outputs`, `POST` | admin | outputs and webhooks (a URL can hold a secret, so reading them is admin's too); `POST` without an `id` adds one, its id made from its `name` (409 when an output has that id), with an `id` changes that one |
 | `DELETE /api/v1/outputs/{id}`, `POST /api/v1/outputs/{id}/test` | admin | delete one; send it a test event |
 | `GET /api/v1/deliveries` | admin | what the outputs sent lately; `output` |
-| `GET`, `POST /api/v1/tokens`, `DELETE /api/v1/tokens/{id}` | admin | the tokens (never their secrets); make or revoke a `read`, `control` or `push` token; the page revokes any ([below](#tokens-that-make-tokens)); revoking a push token frees the stations it made, which go on taking events that never change their class ([FEED.md](FEED.md#many-places-one-central-server)) |
+| `GET`, `POST /api/v1/tokens`, `DELETE /api/v1/tokens/{id}` | admin | the tokens (never their secrets); make or revoke a `read`, `control` or `push` token, and an `admin` one from `wavescribe token` on the Wavescribe machine ([below](#tokens-that-make-tokens)); the page revokes any ([below](#tokens-that-make-tokens)); revoking a push token frees the stations it made, which go on taking events that never change their class ([FEED.md](FEED.md#many-places-one-central-server)) |
 
 Finding internet stations, as *Add a station* does:
 
@@ -216,11 +216,11 @@ The radio, as the Radio tab and the receivers do:
 | `DELETE /api/v1/receivers/{id}/loan`, `POST …/loan/keep` | control | send a lent receiver back (what it paused starts again; one lent to the ear stops it), or keep it where it went as a move (`moved`, `stopped`, `words`); `no_loan` when it isn't lent |
 | `POST /api/v1/receivers/{id}/role` | control | what it is for, `role`: `look`, `stations`, `both`, or null for the default; a preference a look around and a plan follow, which stops and retunes nothing; receivers also list `role`, `role_default`, `role_when_default` (the role the default is, so a choice equal to it can be sent as null) and `colour_order` |
 | `POST /api/v1/receivers/{id}/set-aside` | control | set it aside for another program (`on: true`): Wavescribe lets it go and opens it for nothing until it is taken back (`on: false`); what would open it meanwhile is refused with code `set_aside`. The answer is the receiver as `GET /api/v1/receivers/{id}` gives it to that token, and what it ended there (`stopped`) |
-| `GET`, `POST`, `DELETE /api/v1/radio/receivers/{id}/check` | control | its last check of its setup and what a check would do now; check it (its stations stop for a few seconds); stop the check |
+| `GET`, `POST`, `DELETE /api/v1/radio/receivers/{id}/check` | control | its last check of its setup and what a check would do now; check it (its stations stop for a few seconds); stop the check; no such receiver: 404, `not_found`, on all three |
 | `POST /api/v1/receivers/{id}/monitor` | control | keep it running with no station, to watch its spectrum (`on`) |
 | `GET /api/v1/receivers/{id}/spectrum` | control | what it takes in now: its spectrum line, where it is centred (`center_hz`) left out for a kind of radio the token may not be given, and each level (`db`) null where it has no value ([below](#what-a-token-sees)) |
 | `GET /api/v1/receivers/{id}/waterfall` | control | its spectrum lines over time (`since`); a free receiver opens to be looked at; where they lie (`center_hz`, `lo_hz`, `hi_hz`) left out the same way as the spectrum's; each of `rows` is `[t, base64 bytes]`, a byte for each slot, lowest frequency first: level = `floor_db + byte × step_db`, and 255 is no value |
-| `GET /api/v1/radio` | control | the Radio page's view: the region and its bands, the receivers, what was found, the scan, the spurs, what is kept of each kind |
+| `GET /api/v1/radio` | control | the Radio page's view: the region and its bands, the receivers, what was found, the scan, the spurs, what is kept of each kind; with `dongles=true`, and wherever no receiver is set up, also what is plugged in, as My setup shows it: the dongles no receiver uses (`dongles`, each with what else holds it), how many the system sees on USB (`usb_seen`), what holds those nothing here accounts for (`usb_held`) and why the listing failed, when it did (`listing`) |
 | `GET /api/v1/radio/heard` | read | the frequencies the scans found (`band`) |
 | `GET /api/v1/radio/events` | control | what happened on the radio, by band: found, caught, alerts, a receiver's trouble; `hours` (at most 168) or `since` and `until` (at most a week apart) |
 | `GET /api/v1/radio/catches` | read | what band watches caught, newest first: `hours`, `mhz`, `width_khz`, `stations`, `limit` |
@@ -249,7 +249,7 @@ The radio, as the Radio tab and the receivers do:
 | `DELETE /api/v1/radio/marks/{id}/ignore` | control | take back ignoring a mark |
 | `GET /api/v1/radio/notes`, `POST /api/v1/radio/notes/{freq}` (in Hz) | control | the names, notes and tags given to frequencies; give one |
 | `POST`, `DELETE /api/v1/radio/heard/{freq}` (in Hz), `DELETE /api/v1/radio/heard` | control | name a frequency the scans found; forget one, or all |
-| `GET`, `POST /api/v1/radio/antennas`, `POST`, `DELETE /api/v1/radio/antennas/{id}` | control | the antennas and the kinds there are (`antenna_catalogue`: the catalogue's version), and per antenna and receiver how likely each band is on it (`reach`, `tuned_mhz`, `texts`); add one (`kind`, `name`, `size_cm`, `place`, `chargers_near`, `filtered`, `range_mhz`, `coated_glass`), change one, delete one; nothing is retuned |
+| `GET`, `POST /api/v1/radio/antennas`, `POST`, `DELETE /api/v1/radio/antennas/{id}` | control | the antennas and the kinds there are (`antenna_catalogue`: the catalogue's version), and per antenna and receiver how likely each band is on it (`reach`, `tuned_mhz`, `texts`); add one (`kind`, `name`, `size_cm`, `place`, `chargers_near`, `filtered`, `range_mhz`, `coated_glass`), change one, delete one (one from the stations file: 409, `from_file`); nothing is retuned |
 | `GET /api/v1/radio/antenna_kinds` | read | the catalogue of antennas for the region in effect: every kind and group with how likely each band is with one, the length to set per band for a kind whose length is set (`set_cm`), and the lines said the same for every antenna; `version` changes only with what is in it ([RADIO.md](RADIO.md#tuners-and-antennas)) |
 | `GET /api/v1/radio/antenna_reach` | read | how likely each band would be with an antenna not saved: `kind`, `size_cm`, `place`, `filtered`, `range_mhz` (`470-790`), `coated_glass`, `receiver` (its tuner) |
 | `POST /api/v1/radio/policy/{cls}` | admin | what is kept of a kind of radio (`amateur`, `utility`, `private`, `digital`): `text_days` (a number of days more than 0, `"keep"`: as long as the general retention, or `"never"`: none kept, shown live only; `0` is refused, so that a number never means something else), `audio`, `export`; answers give `text_days` the same way; `text_days` longer than the default (but amateur radio's) or `audio` waits for its confirmation (`unconfirmed`); for digital radio, which gives no words, `text_days` is how long the frequency and time of each find are kept, and its sound is refused as that fact (`nothing_to_keep`) |
@@ -338,7 +338,9 @@ sentence for a person; `code` is for the program.
 
 ## Limits
 
-- A request body may have at most 16,384 bytes.
+- A request body may have at most 16,384 bytes. A scan's (`POST /api/v1/radio/ear/scan`,
+  `POST /api/v1/radio/hand/{id}/scan`) may list every channel of the widest band heard by ear:
+  2,401 channels, in a body of up to 54,800 bytes.
 - Each token may make 5 requests a second on average, and 30 at once after a quiet spell.
   Another token has its own allowance. The page's own requests, with no token, aren't counted,
   its questions and digests neither. All that read along with no token, from wherever they come,
@@ -656,12 +658,12 @@ answers have the page's own fields, which can change with the page.
 | Route | Scope | What it does |
 |---|---|---|
 | `GET /api/v1/setup` | read | the steps and how each stands, the next one, the goals chosen |
-| `POST /api/v1/setup/steps/{id}` | control | a step `done`, `skipped` or `null` (to do) |
+| `POST /api/v1/setup/steps/{id}` | control | a step `done`, `skipped` or `null` (to do); an id that names no step: 404, `not_found` |
 | `POST /api/v1/setup/skip`, `POST /api/v1/setup/restart` | control | skip every step not done (nothing else changes, nothing is accepted); every step to do again, the choices kept |
-| `POST /api/v1/setup/goals` | control | what Wavescribe is for here: `goals`, such as `fm_radio` or `translate` |
-| `GET`, `POST /api/v1/setup/where` | read, admin | the country chosen and the countries (`lang`); with none chosen, `suggestions` (`{country, name, from}`): this Mac's time zone's country first, then its region setting's, one when they agree, never applied (`suggestion` is the first of them); choose it (`country`, two letters; `null` clears it), which also chooses the band plan's region, named in the audit line as `act=region` |
-| `GET`, `POST /api/v1/setup/languages` | read, control | the languages on the air (`on_air`: BCP-47 tags, `"detect"` when not known yet, or `null`) |
-| `POST /api/v1/setup/jobs/{job}` | control | decline a job knowingly (`translation`, `rules_in_words`, `summaries`): `declined`; `false` wants it again, and so do choosing where the assistant runs (`POST /api/v1/jobs/assistant`: `rules_in_words` and `summaries`) and downloading a model (the jobs that model does): by `models fetch` naming it on the command line, once it is downloaded; on the page or by `POST /api/v1/models/{id}/fetch`, once its download is under way |
+| `POST /api/v1/setup/goals` | control | what Wavescribe is for here: `goals`, such as `fm_radio` or `translate`; a goal there is none of: 400, `unknown_goal` |
+| `GET`, `POST /api/v1/setup/where` | read, admin | the country chosen and the countries (`lang`); with none chosen, `suggestions` (`{country, name, from}`): this Mac's time zone's country first, then its region setting's, one when they agree, never applied (`suggestion` is the first of them); choose it (`country`, two letters; `null` clears it), which also chooses the band plan's region, named in the audit line as `act=region`; two letters that name no country: 400, `bad_country` |
+| `GET`, `POST /api/v1/setup/languages` | read, control | the languages on the air (`on_air`: BCP-47 tags, `"detect"` when not known yet, or `null`); a language that isn't a BCP-47 tag: 400, `bad_language` |
+| `POST /api/v1/setup/jobs/{job}` | control | decline a job knowingly (`translation`, `rules_in_words`, `summaries`): `declined`; `false` wants it again, and so do choosing where the assistant runs (`POST /api/v1/jobs/assistant`: `rules_in_words` and `summaries`) and downloading a model (the jobs that model does): by `models fetch` naming it on the command line, once it is downloaded; on the page or by `POST /api/v1/models/{id}/fetch`, once its download is under way; a job that can't be declined: 404, `not_found` |
 | `GET /api/v1/setup/kinds` | read | each kind of radio, its bands here, its rule and whether it is confirmed |
 | `GET /api/v1/setup/receivers` | control | each receiver, plugged in or free, its antenna, what it is for (`role`, `role_default`, `role_when_default`) and stations, and the dongles found that no receiver uses |
 | `GET /api/v1/setup/ready` | read | per goal chosen, whether it is ready with no internet, and the downloads in order; with no goal chosen, no goal, job or download |
@@ -774,20 +776,26 @@ was accepted, nothing goes online or listens either: searching the station direc
 searching or adding a model from the model hub (`search_model_catalog`, `add_catalog_model`),
 reading a playlist from its address (`read_playlist` with `url`), checking a stream's address
 (`check_address`), reaching another Wavescribe (`list_remote_stations`), the ear
-(`hear`, `hear_whoever_talks`), a scan or a look around (`start_scan`, `start_look`), suggesting
+(`hear`, `hear_whoever_talks`), the hand tuner (`tune_by_hand`, `scan_by_hand`), a scan or a
+look around (`start_scan`, `start_look`), suggesting
 rule words, and taking what another Wavescribe pushes (`/feed/v1/ingest`) all answer 409
-`terms`; a receiver's waterfall shows no picture. The station directory saved on this Mac, the
+`terms`; a receiver's waterfall shows no picture. For the ear and the hand tuner the terms
+answer first, before any other refusal (a frequency of a kind the token isn't given, an unknown
+receiver). The station directory saved on this Mac, the
 settings, the guides and these routes stay open. `read` and `accept` in the refusal name the two
 routes:
 
 | Route | Scope | What it does |
 |---|---|---|
 | `GET /api/v1/terms` | read | the text (`markdown`), its `version` and `sha256`, and whether it is `accepted` (`changed`: an older text was) |
-| `POST /api/v1/terms/accept` | admin | accept the text shown: `{"version", "sha256"}` as `GET /api/v1/terms` gave them; anything else is refused with code `terms_changed` and the text's `version` and `sha256` now |
+| `POST /api/v1/terms/accept` | admin | accept the text shown: `{"version", "sha256"}` as `GET /api/v1/terms` gave them; anything else is refused with code `terms_changed` and the text's `version` and `sha256` now. `via` (`cli`, `env`) is said only with this machine's control key and no token, as `wavescribe terms accept` sends them; otherwise it is refused (403 `scope`) |
 
 Accepting is the person's own decision, as on the page and with `wavescribe terms accept`: its
 own call, never part of another, kept with `via: "api"` and the token's id (the page's own
-with `via: "page"`), and named in the audit line (`act=terms`). A program or agent that accepts does so with its person's authority.
+with `via: "page"`; `wavescribe terms accept`, which calls this route with no token and this
+machine's control key, with `via: "cli"`, or `"env"` with `WAVESCRIBE_ACCEPT_TERMS=1`; another
+program that sends the key and no token, such as the agent tools without one, with `via: "api"`
+and no token id), and named in the audit line (`act=terms`). A program or agent that accepts does so with its person's authority.
 A reader set up before a new text carries on; new starts wait for it.
 
 ## The model plan
@@ -887,9 +895,13 @@ Three things need an admin token, each its own call, named in the audit line:
 
 An admin token can make `read`, `control` and `push` tokens, never wider than itself: *all
 kept* only if it reads all kept itself, and *from other machines* only if it is used from other
-machines itself. Without `scopes` it makes a `read` token. It never makes an admin token: full
-trust is given by the person, on the Wavescribe machine (`wavescribe token make --scope admin`),
-and an admin token is revoked there too (`wavescribe token revoke`) or on its page. A token
+machines itself. Without `scopes` it makes a `read` token. No token makes an admin token: full
+trust is given by the person, on the Wavescribe machine, with `wavescribe token make --scope
+admin`, which calls these routes with no token and the machine's control key (any program run
+there as the same user that reads Wavescribe's folder can send it: `wavescribe token`, the agent
+tools without a token), and may also give *from other machines*. A request
+that sends a token with the key is still judged by its token. An admin token is revoked there
+too (`wavescribe token revoke`) or on its page. A token
 revokes only tokens it could have made; the page on the Wavescribe machine, as the person there,
 revokes any. The secret is in the answer once and never again. Making and revoking are
 named in the audit line (`act=token`).
@@ -902,7 +914,8 @@ Each request leaves one line in Wavescribe's log, as text and, in the JSON log, 
 api POST /api/v1/stations/{id}/start 200 token=3f9c0a1b scope=control from=loopback
 ```
 
-It names the route as declared, the answer's status, the token's id, the route's scope, and
+It names the route as declared, the answer's status, the token's id (`page` for the page on
+this machine, `cli` for a command run there that sends its control key), the route's scope, and
 whether the request came from this machine (`loopback`) or elsewhere (`other`), with `act=` for
 what has weight: a radio confirmation given (`confirm`), a licence accepted (`accept_licence`),
 how long things are kept (`retention`, also of a kind of radio), the region (`region`), a token

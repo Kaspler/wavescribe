@@ -59,7 +59,8 @@ import {
   toast,
 } from "../components/ui";
 import type { SetModelChain } from "../lib/api-types";
-import { type Any, ApiError, type V1Ask, get, post, v1 } from "../lib/http";
+import { type Any, ApiError, type V1Ask, v1 } from "../lib/http";
+import { modelSearchLong } from "../lib/limits";
 import { usePoll } from "../lib/poll";
 import { refreshPage } from "./api";
 import { WhereModels } from "./WhereModels";
@@ -966,10 +967,14 @@ function Catalogue({ reload }: { reload: () => Promise<void> }) {
   const [q, setQ] = useState("");
   const [cap, setCap] = useState("asr");
   const [rows, setRows] = useState<Any[] | null>(null);
-  // The catalogue stays on /api/manage while /api/v1 words Hugging Face out of reach as a
-  // malformed request ("bad request: …").
-  const search = async () =>
-    setRows((await get(`/catalog/models?${new URLSearchParams({ q, capability: cap })}`)).results);
+  const search = async () => {
+    // a paste longer than the hub search takes is said so, not cut short or sent
+    const long = modelSearchLong(q);
+    if (long) throw new Error(long);
+    const capability = cap === "translate" ? "translate" : "asr";
+    const r = await v1("GET", "/api/v1/catalog/models", { query: { q, capability } });
+    setRows(r.results as Any[]);
+  };
   return (
     <Section
       id="mod-cat"
@@ -1050,7 +1055,9 @@ function Catalogue({ reload }: { reload: () => Promise<void> }) {
                     <ActButton
                       size="sm"
                       run={async () => {
-                        const added = await post("/catalog/models", { model: x, capability: cap });
+                        const added: Any = await v1("POST", "/api/v1/catalog/models", {
+                          body: { model: x, capability: cap === "translate" ? "translate" : "asr" },
+                        });
                         toast(`${added.id} added (${added.tier}); download it from its section`);
                         await reload();
                       }}

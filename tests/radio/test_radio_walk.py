@@ -11,9 +11,15 @@ from pathlib import Path
 
 import pytest
 
-from tests.radio.test_radio_claims import power  # noqa: F401
-from tests.radio.test_radio_keeper import A, B, radio_app, sky, stations  # noqa: F401
 from tests.support.fakes.clock import FakeClock
+from tests.support.radio import (  # noqa: F401
+    A,
+    B,
+    power,
+    radio_app,
+    sky,
+    stations,
+)
 from tests.support.wait import ticking, wait_for
 from wavescribe.radio import walk as W
 from wavescribe.sources import sdr

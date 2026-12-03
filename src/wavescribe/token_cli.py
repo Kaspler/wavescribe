@@ -64,16 +64,16 @@ def _call(args: argparse.Namespace, method: str, path: str, body: Any = None) ->
     client, headers = made
     try:
         with client.open(
-            method, "/api/manage" + path, body=body, control=True, headers=headers
+            method, "/api/v1" + path, body=body, control=True, headers=headers
         ) as resp:
             return json.loads(resp.read())
     except Unreachable as e:
         raise SystemExit(f"wavescribe token: {e}") from None
     except Refused as e:
         why = e.message
-        if e.status == 403:
-            why += (
-                ": the control key didn't match. Run this with the home that Wavescribe "
+        if e.code != "scope" and e.status in (401, 403):  # without the key: nobody's here
+            why = (
+                "the control key didn't match. Run this with the home that Wavescribe "
                 "runs with (its folder, or its --home), against the Wavescribe started "
                 "there"
             )
@@ -127,7 +127,7 @@ def cmd_make(args: argparse.Namespace) -> int:
 def cmd_list(args: argparse.Namespace) -> int:
     import time
 
-    tokens = _call(args, "GET", "/outputs").get("tokens") or []
+    tokens = _call(args, "GET", "/tokens").get("tokens") or []
     if not tokens:
         print(
             "# no feed tokens yet. Under --lan the feed is open to the network until the first "
@@ -143,7 +143,7 @@ def cmd_list(args: argparse.Namespace) -> int:
 
 
 def cmd_revoke(args: argparse.Namespace) -> int:
-    known = {t["id"]: t for t in _call(args, "GET", "/outputs").get("tokens") or []}
+    known = {t["id"]: t for t in _call(args, "GET", "/tokens").get("tokens") or []}
     if args.id not in known:
         raise SystemExit(
             f"wavescribe token: no token {args.id!r} (`{typed('token list')}` shows them)"
@@ -177,7 +177,10 @@ def add_parser(sub: Any) -> None:
     actions = p.add_subparsers(dest="action", required=True, metavar="ACTION")
     make = actions.add_parser("make", help="make a token and print it once", parents=[url])
     make.add_argument(
-        "--label", metavar="TEXT", default="", help="what it is for, shown in the list"
+        "--label",
+        metavar="TEXT",
+        default="",
+        help="what it is for, shown in the list (at most 60 characters)",
     )
     make.add_argument(
         "--scope",

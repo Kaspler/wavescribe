@@ -10,20 +10,17 @@ import tomllib
 from pathlib import Path
 
 import tests.support.app as harness
-from tests.alerts.test_digest import stocked
-from tests.pipeline.test_pipeline import ENTRY
 from tests.support.app import Running, make_app
+from tests.support.digest import Serving, post, stocked
+from tests.support.pipeline import ENTRY
 from tests.support.wait import wait_for
-from tests.web.test_digest_web import Serving, post
 from wavescribe.registry import ModelRegistry
 
 STATION = {"stream": "http://example.test/uno", "language": "es-ES"}
 
 
 def stations(r: Running) -> dict[str, list[str]]:
-    return {
-        s["id"]: s["translate_to"] for s in r.call("GET", "/api/manage/stations")[1]["stations"]
-    }
+    return {s["id"]: s["translate_to"] for s in r.call("GET", "/api/v1/stations")[1]["stations"]}
 
 
 def test_the_homes_languages_are_chosen_once_and_fill_the_stations_that_name_none(
@@ -32,39 +29,37 @@ def test_the_homes_languages_are_chosen_once_and_fill_the_stations_that_name_non
     r = Running(make_app(tmp_path, stations={}))
     try:
         unset = {"state": "unset", "translate_to": [], "source": None, "following": []}
-        assert r.call("GET", "/api/manage/home-language") == (200, unset)
+        assert r.call("GET", "/api/v1/home-language") == (200, unset)
         # Named with no languages (as `stations add --url` adds one): its own words, for now.
-        assert r.call("POST", "/api/manage/stations", {"name": "Uno", **STATION})[0] == 200
-        r.call("POST", "/api/manage/stations", {"name": "Dos", **STATION, "translate_to": ["de"]})
-        r.call("POST", "/api/manage/stations", {"name": "Tres", **STATION, "translate_to": []})
+        assert r.call("POST", "/api/v1/stations", {"name": "Uno", **STATION})[0] == 200
+        r.call("POST", "/api/v1/stations", {"name": "Dos", **STATION, "translate_to": ["de"]})
+        r.call("POST", "/api/v1/stations", {"name": "Tres", **STATION, "translate_to": []})
         assert stations(r) == {"uno": [], "dos": ["de"], "tres": []}
         # What a change takes along, said before it is made.
-        assert r.call("GET", "/api/manage/home-language")[1]["following"] == ["Uno"]
+        assert r.call("GET", "/api/v1/home-language")[1]["following"] == ["Uno"]
 
-        status, home = r.call(
-            "POST", "/api/manage/home-language", {"translate_to": ["fr", "uk", "fr"]}
-        )
+        status, home = r.call("POST", "/api/v1/home-language", {"translate_to": ["fr", "uk", "fr"]})
         assert (status, home) == (
             200,
             {"state": "set", "translate_to": ["fr", "uk"], "source": "page", "following": ["Uno"]},
         )
         # The one that named none follows; one that chose, languages or none, doesn't change.
         assert stations(r) == {"uno": ["fr", "uk"], "dos": ["de"], "tres": []}
-        defaults = r.call("GET", "/api/manage/stations")[1]["defaults"]
+        defaults = r.call("GET", "/api/v1/stations")[1]["defaults"]
         assert (defaults["translate_to"], defaults["translate_state"]) == (["fr", "uk"], "set")
 
         # None, the original words only, is a choice of its own: kept over a restart, though
         # ui.toml leaves empty lists out.
-        status, home = r.call("POST", "/api/manage/home-language", {"translate_to": []})
+        status, home = r.call("POST", "/api/v1/home-language", {"translate_to": []})
         assert home == {"state": "none", "translate_to": [], "source": "page", "following": ["Uno"]}
         saved = tomllib.loads((tmp_path / "node" / "ui.toml").read_text())
         assert saved["home"] == {"translate": False}
         assert stations(r)["uno"] == []
-        assert r.call("GET", "/api/manage/radio")[1]["defaults"]["translate_state"] == "none"
+        assert r.call("GET", "/api/v1/radio")[1]["defaults"]["translate_state"] == "none"
 
-        status, err = r.call("POST", "/api/manage/home-language", {"translate_to": ["not one"]})
+        status, err = r.call("POST", "/api/v1/home-language", {"translate_to": ["not one"]})
         assert status == 400 and (err["code"], err["field"]) == ("bad_language", "translate_to")
-        assert r.call("POST", "/api/manage/home-language", {"translate_to": "fr"})[0] == 400
+        assert r.call("POST", "/api/v1/home-language", {"translate_to": "fr"})[0] == 400
     finally:
         r.close()
 
@@ -74,12 +69,12 @@ def test_a_station_follows_the_home_unless_it_was_given_its_own_and_can_follow_a
 ) -> None:
     r = Running(make_app(tmp_path, stations={}))
     try:
-        r.call("POST", "/api/manage/home-language", {"translate_to": []})  # first: None
-        r.call("POST", "/api/manage/stations", {"name": "Uno", **STATION})  # the home's
-        r.call("POST", "/api/manage/stations", {"name": "Dos", **STATION, "translate_to": []})
+        r.call("POST", "/api/v1/home-language", {"translate_to": []})  # first: None
+        r.call("POST", "/api/v1/stations", {"name": "Uno", **STATION})  # the home's
+        r.call("POST", "/api/v1/stations", {"name": "Dos", **STATION, "translate_to": []})
 
         def follows() -> dict[str, bool]:
-            view = r.call("GET", "/api/manage/stations")[1]["stations"]
+            view = r.call("GET", "/api/v1/stations")[1]["stations"]
             return {s["id"]: s["follows_home"] for s in view}
 
         assert follows() == {"uno": True, "dos": False}
@@ -94,15 +89,15 @@ def test_a_station_follows_the_home_unless_it_was_given_its_own_and_can_follow_a
 
         r.app.pipeline.update_station = record  # type: ignore[method-assign]
         # Translate into French, later: the one that follows takes it.
-        r.call("POST", "/api/manage/home-language", {"translate_to": ["fr"]})
+        r.call("POST", "/api/v1/home-language", {"translate_to": ["fr"]})
         assert stations(r) == {"uno": ["fr"], "dos": []}
         assert ("uno", ("fr",)) in handed and not any(sid == "dos" for sid, _ in handed)
         # Its own languages, then the home's again.
-        assert r.call("POST", "/api/manage/stations/dos", {"translate_to": None})[0] == 200
+        assert r.call("POST", "/api/v1/stations/dos", {"translate_to": None})[0] == 200
         assert follows() == {"uno": True, "dos": True} and stations(r)["dos"] == ["fr"]
-        r.call("POST", "/api/manage/stations/uno", {"translate_to": ["de"]})
+        r.call("POST", "/api/v1/stations/uno", {"translate_to": ["de"]})
         assert follows()["uno"] is False and handed[-1] == ("uno", ("de",))
-        r.call("POST", "/api/manage/home-language", {"translate_to": ["it"]})
+        r.call("POST", "/api/v1/home-language", {"translate_to": ["it"]})
         assert stations(r) == {"uno": ["de"], "dos": ["it"]}  # its own stays its own
     finally:
         r.close()
@@ -119,16 +114,16 @@ def test_a_language_chosen_with_no_translation_model_says_where_to_get_one(
 
     r = Running(make_app(tmp_path, stations={}, models=no_translator))
     try:
-        r.call("POST", "/api/manage/stations", {"name": "Uno", **STATION})
-        r.call("POST", "/api/manage/home-language", {"translate_to": ["fr"]})
-        [uno] = r.call("GET", "/api/manage/stations")[1]["stations"]
+        r.call("POST", "/api/v1/stations", {"name": "Uno", **STATION})
+        r.call("POST", "/api/v1/home-language", {"translate_to": ["fr"]})
+        [uno] = r.call("GET", "/api/v1/stations")[1]["stations"]
         assert uno["translate_to"] == ["fr"] and uno["translate_to_missing"] == ["fr"]
         assert uno["reason"].startswith(
             "Not translated into French until a translation model is downloaded: Settings → "
             "Languages (or"
         )
-        r.call("POST", "/api/manage/home-language", {"translate_to": []})
-        [uno] = r.call("GET", "/api/manage/stations")[1]["stations"]
+        r.call("POST", "/api/v1/home-language", {"translate_to": []})
+        [uno] = r.call("GET", "/api/v1/stations")[1]["stations"]
         assert uno["translate_to_missing"] == [] and uno["reason"] is None
     finally:
         r.close()
@@ -180,7 +175,7 @@ def test_notifications_in_the_original_words_are_a_choice_over_the_files(
     monkeypatch.setattr(harness, "ALERTS", NOTIFY_FR)
     r = Running(make_app(tmp_path))
     try:
-        assert r.call("GET", "/api/manage/rules")[1]["delivery"]["notify_language"] == "fr"
+        assert r.call("GET", "/api/v1/rules")[1]["delivery"]["notify_language"] == "fr"
         status, view = r.call(
             "POST", "/api/v1/alerts/settings", {"delivery": {"notify_language": ""}}
         )
@@ -216,7 +211,7 @@ def test_a_schedule_in_no_language_waits_for_one_and_says_so(tmp_path: Path, mon
         status, err = r.call("POST", "/api/v1/digest/schedule", {"every_minutes": 30})
         assert status == 409 and (err["code"], err["field"]) == ("no_language", "language")
 
-        r.call("POST", "/api/manage/home-language", {"translate_to": ["de"]})
+        r.call("POST", "/api/v1/home-language", {"translate_to": ["de"]})
         view = r.call("GET", "/api/v1/digest/schedule")[1]
         assert view["running"] and not view["needs_language"] and view["language"] == "de"
         assert view["error"] is None

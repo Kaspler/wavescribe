@@ -92,14 +92,14 @@ def own_url() -> str:
 
 def ask(client: Any, method: str, path: str, body: Any = None) -> Any:
     """The server's JSON answer. A change (POST), and anything the page's settings answer
-    (``/api/manage/``), goes with the page's header. Raises ``Refused`` with the server's
-    reason, or ``NotReached``."""
+    (``/api/manage/``) or the API (``/api/v1/``, as the person on this machine), goes with the
+    page's header. Raises ``Refused`` with the server's reason, or ``NotReached``."""
     import json
 
     from wavescribe.agent.client import Refused, Unreachable
 
     try:
-        control = method != "GET" or path.startswith("/api/manage/")
+        control = method != "GET" or path.startswith(("/api/manage/", "/api/v1/"))
         try:
             with client.open(method, path, body=body, control=control) as resp:
                 return json.loads(resp.read())
@@ -269,7 +269,7 @@ def list_entries(path: Path) -> list[dict[str, Any]]:
 
 
 def _entries(args: argparse.Namespace) -> tuple[list[dict[str, Any]], str | None]:
-    """What to add (bodies for ``POST /api/manage/stations``) and the list's name, or a
+    """What to add (bodies for ``POST /api/v1/stations``) and the list's name, or a
     ``ValueError`` saying what can't be used (exit code 2)."""
     from wavescribe.home import example
 
@@ -316,7 +316,7 @@ def _add(args: argparse.Namespace, client: Any) -> int:
     # A list that names no languages to read in (the world list) takes the home's: with none
     # chosen, it asks rather than pick one. One that names its own was chosen by whoever wrote it.
     if list_name is not None and any("translate_to" not in e for e in entries):
-        home = ask(client, "GET", "/api/manage/home-language")
+        home = ask(client, "GET", "/api/v1/home-language")
         if home.get("state") == "unset":  # nothing picks a language for the reader
             why = NO_LANGUAGE.format(list=list_name)
             if args.json:
@@ -331,7 +331,7 @@ def _add(args: argparse.Namespace, client: Any) -> int:
             skipped.append(str(entry["id"]))
             continue
         try:
-            added.append(ask(client, "POST", "/api/manage/stations", entry))
+            added.append(ask(client, "POST", "/api/v1/stations", entry))
         except Refused as e:
             failed += 1
             which = f"{entry.get('id') or entry['name']}: " if list_name else ""
@@ -342,7 +342,7 @@ def _add(args: argparse.Namespace, client: Any) -> int:
     starting = [s["id"] for s in added] + [i for i in skipped if not there[i]["running"]]
     for sid in starting if start else []:
         try:
-            ask(client, "POST", f"/api/manage/stations/{sid}/start", {})
+            ask(client, "POST", f"/api/v1/stations/{sid}/start", {})
         except Refused as e:
             failed += 1
             print(f"wavescribe: {sid} didn't start: {e.message}", file=sys.stderr)
@@ -402,7 +402,7 @@ def _translate(args: argparse.Namespace, client: Any) -> int:
     body: dict[str, Any] = {"limit": args.limit}
     if args.hours is not None:
         body["since"] = time.time() - args.hours * 3600
-    path = f"/api/manage/stations/{args.station}/translate-later"
+    path = f"/api/v1/stations/{args.station}/translate-later"
     request = ask(client, "POST", path, body)["request"]
     said = ""
     try:
@@ -411,13 +411,13 @@ def _translate(args: argparse.Namespace, client: Any) -> int:
                 said = request["message"]
                 print(f"{said}.", file=sys.stderr)
             time.sleep(POLL_S)
-            listed = ask(client, "GET", "/api/manage/translate-later")["requests"]
+            listed = ask(client, "GET", "/api/v1/translate-later")["requests"]
             request = next((r for r in listed if r["id"] == request["id"]), request)
     except KeyboardInterrupt:  # stops the request, after the line under way
-        request = ask(client, "DELETE", f"/api/manage/translate-later/{request['id']}")["request"]
+        request = ask(client, "DELETE", f"/api/v1/translate-later/{request['id']}")["request"]
         while request["state"] not in ENDED:
             time.sleep(POLL_S)
-            listed = ask(client, "GET", "/api/manage/translate-later")["requests"]
+            listed = ask(client, "GET", "/api/v1/translate-later")["requests"]
             request = next(
                 (r for r in listed if r["id"] == request["id"]), {**request, "state": "cancelled"}
             )
@@ -457,7 +457,7 @@ def _rule_line(r: dict[str, Any]) -> str:
 
 
 def _rules(args: argparse.Namespace, client: Any) -> int:
-    rules = ask(client, "GET", "/api/manage/rules")["rules"]
+    rules = ask(client, "GET", "/api/v1/rules")["rules"]
     if args.json:
         for r in rules:
             print(_rule_line(r))
@@ -479,7 +479,7 @@ def cmd_alerts_rules(args: argparse.Namespace) -> int:
 def _mute(args: argparse.Namespace, client: Any) -> int:
     choice = None if args.alerts_command == "unmute" else MUTE_FOR[args.for_]
     quoted = urllib.parse.quote(args.rule, safe="")
-    view = ask(client, "POST", f"/api/manage/rules/{quoted}/mute", {"for": choice})
+    view = ask(client, "POST", f"/api/v1/rules/{quoted}/mute", {"for": choice})
     rule = next(r for r in view["rules"] if r.get("id") == args.rule)
     if args.json:
         print(_rule_line(rule))
@@ -504,9 +504,9 @@ def _recheck(args: argparse.Namespace, client: Any) -> int:
     from wavescribe.events import to_json
 
     if args.state is None:
-        view = ask(client, "GET", "/api/manage/recheck")
+        view = ask(client, "GET", "/api/v1/recheck")
     else:
-        view = ask(client, "POST", "/api/manage/recheck", {"on": args.state == "on"})
+        view = ask(client, "POST", "/api/v1/recheck", {"on": args.state == "on"})
     if args.json:
         print(to_json(view))
     elif not view["on"]:

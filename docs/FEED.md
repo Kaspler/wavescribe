@@ -65,9 +65,11 @@ Utterance fields:
   That address is `node.url` (below): the *Public URL* when one is set (Settings → Connections
   → *For other programs*), else this machine's own.
 - `node.url`: the *Public URL* when one is set. Otherwise `http://localhost:<port>`, or with
-  `serve --lan` the machine's private IP address on the LAN, looked up again every 10 minutes,
-  and `null` when it has none. Never its hostname: that often holds the owner's name, and events
-  travel. `node.name` is the name set on the page, `wavescribe` until then.
+  `serve --lan` the machine's private IP address on the LAN, looked up in the background again
+  every 10 minutes (a minute after a lookup that failed), and `null` when it has none or before
+  the first lookup answers. No request waits for it. Never its hostname: that often holds the
+  owner's name, and events travel. `node.name` is the name set on the page, `wavescribe` until
+  then.
 - `station.privacy`: the station's privacy class on the machine that heard it (`broadcast`,
   `amateur`, `utility`, `private`, `digital`; see [RADIO.md](RADIO.md)). A machine that takes
   the text in keeps it, quotes it in alerts and passes it on by its own rules for that class.
@@ -321,10 +323,11 @@ Until the terms of use are accepted ([TERMS.md](TERMS.md)), a read let in by a f
   the assistant runs in a model program or online and that gave no answer, with nothing to fall
   back on; another machine is told only that no model could answer, not where it runs.
 - **The `X-Wavescribe` header.** Every control through the page's own routes (the control
-  centre, `/api/pause` and the like), with a token or without, and every request to `/api/v1`
+  centre and the like), with a token or without, and every request to `/api/v1`
   with no token that asks, makes or cancels a digest, must carry the header `X-Wavescribe: 1`,
   from this machine too; a request to `/api/v1` with a token needs none, as its token is judged.
-  Without it a control is 403 with `{"error": "missing X-Wavescribe header"}`, and a question
+  Without it a control is 403 with `{"error": "missing X-Wavescribe header", "code":
+  "no_header"}`, and a question
   or a digest 401 with `"code": "token_required"` (from another machine while asking from there
   is off, 403 `remote_ask_off`, as *Asking* says). A form on another website can't set it, so
   a page open in your browser can't spend the model or press a control. The feed (`/feed/v1`)
@@ -791,8 +794,9 @@ header and under `--allow-remote-ask`.
 
 The answers that hold what was said carry `"untrusted": true`: a question's (each event's
 data, when streamed), a summary made, and the summaries kept. A cancel, reading aloud and its
-stop, and the days answer hold none of it and carry no such field. Every refusal of these
-routes is JSON with a `code` (API.md).
+stop, and the days answer hold none of it and carry no such field. Their refusals are JSON
+with a `code` (API.md), except the plain-text 503 another machine gets past its limit on
+connections, and the plain-text 421 every route gives a host name it doesn't know.
 
 ## Earlier: a station's text by day and time
 
@@ -999,9 +1003,9 @@ routes), always there:
 - With nothing running and nothing failed:
   `{"running": 0, "done_bytes": 0, "total_bytes": 0, "percent": null, "failed": []}`.
 
-**Pause and resume it** with `POST /api/v1/pause` and `POST /api/v1/resume`, as the page does
-([API.md](API.md)), or with `POST /api/pause` and `POST /api/resume` from this machine and with
-the header `X-Wavescribe: 1`; the body is ignored. Both answer
+**Pause and resume it** with `POST /api/v1/pause` and `POST /api/v1/resume`, as the page does:
+from this machine with the header `X-Wavescribe: 1`, or with a `control` token
+([API.md](API.md#tokens)); the body is ignored. Both answer
 `{"paused": true, "since": 1777882502.1, "resumes": ["news-en"]}` (`since` is null when not
 paused; `resumes`, the stations resume starts again, is empty then), and asking twice changes
 nothing. Pausing stops every station, band watch and remote station, what *Hear it* plays on
@@ -1017,7 +1021,8 @@ machine sees there only the stations it may read. From the Terminal, `wavescribe
 ([COMMANDS.md](COMMANDS.md#wavescribe-pause)).
 
 ```sh
-curl -X POST -H 'X-Wavescribe: 1' http://127.0.0.1:8766/api/pause
+curl -X POST -H 'X-Wavescribe: 1' http://127.0.0.1:8766/api/v1/pause
+curl -X POST -H "Authorization: Bearer $TOKEN" http://127.0.0.1:8766/api/v1/resume
 ```
 
 **Stop it** with `POST /api/v1/stop` (exit code 0): from this machine with the header

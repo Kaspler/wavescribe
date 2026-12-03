@@ -11,19 +11,25 @@ from pathlib import Path
 import pytest
 
 import tests.support.app
-from tests.alerts.test_alerts import FakeActions
-from tests.alerts.test_digest import MIN, NOW, STATIONS, FakeLlm, add, digester, stocked
+from tests.support.alerts import FakeActions
 from tests.support.app import Running, make_app
+from tests.support.digest import (
+    MIN,
+    NOW,
+    STATIONS,
+    TWO_POINTS,
+    VOICES,
+    FakeLlm,
+    add,
+    digester,
+    scheduled,
+    stocked,
+)
 from tests.support.wait import wait_for
-from wavescribe.alerts import Voice
 from wavescribe.config import ConfigError
-from wavescribe.digest.digester import Digester
 from wavescribe.digest.schedule import MIN_GAP_S, Schedule, Scheduler, parse_schedule, scheduler
 from wavescribe.digest.speech import Speaker, Speech
 from wavescribe.radio.bandplan import exports
-
-VOICES = {"en": Voice("Lesya", "An alert.")}
-TWO_POINTS = "- Water is cut tomorrow [1].\n- Heavy rain this afternoon [2]."
 
 
 def shown(actions: FakeActions) -> list[tuple[str, str]]:
@@ -208,34 +214,6 @@ def test_a_schedule_that_goes_wrong_still_waits_between_digests(lisbon) -> None:
 
 
 # -- what is delivered --------------------------------------------------------------------------
-
-
-def scheduled(
-    store, llm, schedule: Schedule, actions, *, clock=None, submit=None, digester=None, **kw
-):
-    clock = clock or (lambda: NOW)
-
-    def at_once(run, given_up) -> bool:
-        run(llm)
-        return True
-
-    speaker = Speaker(Speech(actions), lambda: VOICES, threading.Event())
-    return Scheduler(
-        schedule,
-        Digester(
-            store,
-            lambda: STATIONS,
-            submit or at_once,
-            home=lambda: "en",
-            clock=clock,
-            **(digester or {}),
-        ),
-        speaker,
-        exports=lambda: exports(STATIONS),
-        closed=threading.Event(),
-        clock=clock,
-        **kw,
-    )
 
 
 def test_a_scheduled_digest_is_shown_as_a_summary_and_its_points_read_aloud(tmp_path) -> None:

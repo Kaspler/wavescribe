@@ -1,5 +1,5 @@
 # SPDX-License-Identifier: Apache-2.0
-"""One look around over every free receiver (``POST /api/manage/radio/look``).
+"""One look around over every free receiver (``POST /api/v1/radio/look``).
 
 A look sweeps the scope's runs (radio/scope.py) with each receiver that is free when it
 starts: writing no station, not covering for another, not tuned by hand, not under the ear,
@@ -375,7 +375,7 @@ class Look(Job):
         self._wake.set()
 
     def view(self, *, kinds: Collection[str] | None = None) -> dict[str, Any]:
-        """The look as ``GET /api/manage/radio/look`` gives it. ``kinds``: the kinds of radio
+        """The look as ``GET /api/v1/radio/look`` gives it. ``kinds``: the kinds of radio
         the caller may be given (None: every kind): where it gave a receiver up to write
         stations, ``gave_up`` holds only those of these kinds, and ``note`` says the others
         "a station" (``words.told_names``)."""

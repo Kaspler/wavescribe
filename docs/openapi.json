@@ -1491,7 +1491,7 @@
             }
           }
         },
-        "description": "A station from stations.toml can't be deleted here: switch it off (`disabled: true`), or edit that file.\n\nRefusal codes: `not_found`, `stopping`.",
+        "description": "A station from stations.toml can't be deleted here (409 `from_file`): switch it off (`disabled: true`), or edit that file.\n\nRefusal codes: `not_found`, `from_file`, `stopping`.",
         "parameters": [
           {
             "name": "id",
@@ -1506,6 +1506,7 @@
         ],
         "x-refusals": [
           "not_found",
+          "from_file",
           "stopping"
         ]
       }
@@ -5854,7 +5855,7 @@
             }
           }
         },
-        "description": "It replaces what was set. A key isn't set here (`set_job_key`). Online, only broadcast radio's words are sent, and the kinds of radio an admin let go online.\n\nRefusal codes: `bad_source`, `unknown_job`.",
+        "description": "It replaces what was set. A key isn't set here (`set_job_key`). Online, only broadcast radio's words are sent, and the kinds of radio an admin let go online. A source that is never taken (an address that isn't https without `plain_http`, say) is 400 `bad_source`, as a body that doesn't fit.\n\nRefusal codes: `unknown_job`.",
         "parameters": [
           {
             "name": "job",
@@ -5869,7 +5870,6 @@
           }
         ],
         "x-refusals": [
-          "bad_source",
           "unknown_job"
         ],
         "requestBody": {
@@ -6312,7 +6312,7 @@
             }
           }
         },
-        "description": "Broadcast always may; every other kind is off until turned on. Turning one on waits for the kind's `send_out` confirmation (`unconfirmed`, with the sentence and the call that gives it, the person's own, never this call's), as every way out of this Mac does; the answer's `warning` says what it means where you are.\n\nRefusal codes: `unconfirmed`, `fixed`, `unknown_class`, `bad_value`.",
+        "description": "Broadcast always may; every other kind is off until turned on. Turning one on waits for the kind's `send_out` confirmation (`unconfirmed`, with the sentence and the call that gives it, the person's own, never this call's), as every way out of this Mac does; the answer's `warning` says what it means where you are.\n\nRefusal codes: `unconfirmed`, `fixed`, `bad_value`.",
         "parameters": [
           {
             "name": "cls",
@@ -6320,15 +6320,19 @@
             "required": true,
             "schema": {
               "type": "string",
-              "pattern": "^[a-z]+$",
-              "maxLength": 20
+              "enum": [
+                "broadcast",
+                "amateur",
+                "utility",
+                "private",
+                "digital"
+              ]
             }
           }
         ],
         "x-refusals": [
           "unconfirmed",
           "fixed",
-          "unknown_class",
           "bad_value"
         ],
         "requestBody": {
@@ -6490,7 +6494,7 @@
             }
           }
         },
-        "description": "The terms of use are done only by accepting them: refused with the routes that read and accept them (`read`, `accept`), as every refusal that waits for the terms names them.\n\nRefusal codes: `unknown_step`, `bad_state`, `terms_step`.",
+        "description": "The terms of use are done only by accepting them: refused with the routes that read and accept them (`read`, `accept`), as every refusal that waits for the terms names them.\n\nRefusal codes: `terms_step`.",
         "parameters": [
           {
             "name": "id",
@@ -6498,13 +6502,24 @@
             "required": true,
             "schema": {
               "type": "string",
-              "pattern": "^[a-z_]+$"
+              "enum": [
+                "terms",
+                "intro",
+                "where",
+                "goals",
+                "languages",
+                "kinds",
+                "equipment",
+                "models",
+                "stations",
+                "alerts",
+                "ready",
+                "along_the_way"
+              ]
             }
           }
         ],
         "x-refusals": [
-          "unknown_step",
-          "bad_state",
           "terms_step"
         ],
         "requestBody": {
@@ -6744,9 +6759,8 @@
             }
           }
         },
-        "description": "Refusal codes: `bad_goals`, `unknown_goal`.",
+        "description": "A goal there is none of is 400 `unknown_goal`: no such goal ever exists.\n\nRefusal codes: `unknown_goal`.",
         "x-refusals": [
-          "bad_goals",
           "unknown_goal"
         ],
         "requestBody": {
@@ -6915,7 +6929,7 @@
             }
           }
         },
-        "description": "Named in the audit line as `act=region`, as `POST /radio/region` is. A station the new region's plan would put in a less strict kind of radio keeps the one it has until that kind is confirmed; clearing the country leaves the region as it is.\n\nRefusal codes: `bad_country`, `scope`, `stopping`.",
+        "description": "Named in the audit line as `act=region`, as `POST /radio/region` is. A station the new region's plan would put in a less strict kind of radio keeps the one it has until that kind is confirmed; clearing the country leaves the region as it is. Two letters that name no country are 400 `bad_country`.\n\nRefusal codes: `bad_country`, `scope`, `stopping`.",
         "x-refusals": [
           "bad_country",
           "scope",
@@ -7030,7 +7044,7 @@
             }
           }
         },
-        "description": "One tag is taken as a list of one, as `wavescribe api` sends `--on-air fr-CA`.\n\nRefusal codes: `bad_language`.",
+        "description": "One tag is taken as a list of one, as `wavescribe api` sends `--on-air fr-CA`. A language that isn't a BCP-47 tag is a request that doesn't fit: 400 `bad_language`, as the home's languages answer it.\n\nRefusal codes: `bad_language`.",
         "x-refusals": [
           "bad_language"
         ],
@@ -7104,7 +7118,6 @@
             }
           }
         },
-        "description": "Refusal codes: `not_declinable`, `bad_body`.",
         "parameters": [
           {
             "name": "job",
@@ -7112,13 +7125,13 @@
             "required": true,
             "schema": {
               "type": "string",
-              "pattern": "^[a-z_]+$"
+              "enum": [
+                "translation",
+                "rules_in_words",
+                "summaries"
+              ]
             }
           }
-        ],
-        "x-refusals": [
-          "not_declinable",
-          "bad_body"
         ],
         "requestBody": {
           "required": true,
@@ -7388,11 +7401,10 @@
             }
           }
         },
-        "description": "A model whose licence asks to be accepted first is refused in the queue with its sentence (`status`), and the queue goes on: accept it with `/models/{id}/accept`.\n\nRefusal codes: `downloads_running`, `nothing_to_download`, `bad_ids`, `not_found`, `scope`, `terms`.",
+        "description": "A model whose licence asks to be accepted first is refused in the queue with its sentence (`status`), and the queue goes on: accept it with `/models/{id}/accept`.\n\nRefusal codes: `downloads_running`, `nothing_to_download`, `not_found`, `scope`, `terms`.",
         "x-refusals": [
           "downloads_running",
           "nothing_to_download",
-          "bad_ids",
           "not_found",
           "scope",
           "terms"
@@ -10818,6 +10830,47 @@
                     "look_around": {
                       "type": "object",
                       "properties": {}
+                    },
+                    "dongles": {
+                      "type": "array",
+                      "items": {
+                        "type": "object",
+                        "properties": {},
+                        "description": "a dongle plugged in that no receiver uses: its index, vendor, product and serial, whether another on USB has its serial (shared), and what else holds it (held_elsewhere: the program, or null); with dongles, or where no receiver is set up"
+                      }
+                    },
+                    "listing": {
+                      "type": "object",
+                      "properties": {
+                        "error": {
+                          "type": "string",
+                          "description": "the plain reason"
+                        },
+                        "detail": {
+                          "type": "string",
+                          "description": "the first line of the listing tool's own output that says it; empty for none"
+                        }
+                      },
+                      "description": "why the dongles couldn't be listed; only when that failed, as dongles is",
+                      "required": [
+                        "error",
+                        "detail"
+                      ]
+                    },
+                    "usb_seen": {
+                      "type": [
+                        "integer",
+                        "null"
+                      ],
+                      "description": "how many RTL-SDR dongles the system itself sees on USB, receivers set up included; null where that can't be told; as dongles is"
+                    },
+                    "usb_held": {
+                      "type": "array",
+                      "items": {
+                        "type": "object",
+                        "properties": {},
+                        "description": "what holds a dongle on USB that neither dongles nor a receiver accounts for; as dongles is"
+                      }
                     }
                   },
                   "required": [
@@ -10868,7 +10921,18 @@
               }
             }
           }
-        }
+        },
+        "parameters": [
+          {
+            "name": "dongles",
+            "in": "query",
+            "required": false,
+            "description": "also what is plugged in (dongles, listing, usb_seen, usb_held), which comes anyway where no receiver is set up",
+            "schema": {
+              "type": "boolean"
+            }
+          }
+        ]
       }
     },
     "/api/v1/radio/heard": {
@@ -12494,10 +12558,11 @@
             }
           }
         },
-        "description": "Answers the Radio view as this token is given it, as `GET /radio` does.\n\nRefusal codes: `not_offered`, `unknown_group`.",
+        "description": "Answers the Radio view as this token is given it, as `GET /radio` does.\n\nRefusal codes: `not_offered`, `unknown_group`, `no_groups`.",
         "x-refusals": [
           "not_offered",
-          "unknown_group"
+          "unknown_group",
+          "no_groups"
         ],
         "requestBody": {
           "required": true,
@@ -13218,7 +13283,7 @@
             }
           }
         },
-        "description": "Nothing of the ear is written down or kept. Its sound goes to the page, never to this API. A receiver that would stop stations, a watch or the alerts on them is borrowed only with `take` or the remembered choice \"always\" (`radio_ear_take`); else `would_stop` names what would stop. An agent's call follows the same rules as the page's. A frequency of a kind of radio this token isn't given is refused (`not_given`); nothing plays.\n\nRefusal codes: `acknowledge`, `would_stop`, `looking`, `held`, `set_aside`, `no_receiver`, `bad_frequency`, `out_of_band`, `paused`, `fact`, `not_given`, `terms`.",
+        "description": "Nothing of the ear is written down or kept. Its sound goes to the page, never to this API. A receiver that would stop stations, a watch or the alerts on them is borrowed only with `take` or the remembered choice \"always\" (`radio_ear_take`); else `would_stop` names what would stop. An agent's call follows the same rules as the page's. A frequency of a kind of radio this token isn't given is refused (`not_given`); nothing plays. The terms of use answer first, as for the hand tuner.\n\nRefusal codes: `acknowledge`, `would_stop`, `looking`, `held`, `set_aside`, `no_receiver`, `bad_frequency`, `out_of_band`, `paused`, `fact`, `not_given`, `terms`.",
         "x-refusals": [
           "acknowledge",
           "would_stop",
@@ -13589,7 +13654,7 @@
             }
           }
         },
-        "description": "A list holding a channel of a kind of radio this token isn't given is refused (`not_given`, naming the kind); nothing starts.\n\nRefusal codes: `acknowledge`, `no_receiver`, `paused`, `fact`, `not_given`, `terms`.",
+        "description": "A list holding a channel of a kind of radio this token isn't given is refused (`not_given`, naming the kind); nothing starts. The terms of use answer first.\n\nRefusal codes: `acknowledge`, `no_receiver`, `paused`, `fact`, `not_given`, `terms`.",
         "x-refusals": [
           "acknowledge",
           "no_receiver",
@@ -13613,7 +13678,7 @@
                       "minimum": 0
                     },
                     "minItems": 1,
-                    "maxItems": 200
+                    "maxItems": 2401
                   },
                   "mode": {
                     "type": "string",
@@ -16260,7 +16325,7 @@
             }
           }
         },
-        "description": "Refusal codes: `not_found`.",
+        "description": "Refusal codes: `not_found`, `from_file`.",
         "parameters": [
           {
             "name": "id",
@@ -16274,7 +16339,8 @@
           }
         ],
         "x-refusals": [
-          "not_found"
+          "not_found",
+          "from_file"
         ]
       }
     },
@@ -16977,7 +17043,7 @@
             }
           }
         },
-        "description": "Refusal codes: `bad_request`.",
+        "description": "Refusal codes: `not_found`, `bad_request`.",
         "parameters": [
           {
             "name": "id",
@@ -16991,6 +17057,7 @@
           }
         ],
         "x-refusals": [
+          "not_found",
           "bad_request"
         ],
         "x-core": true
@@ -17043,7 +17110,7 @@
             }
           }
         },
-        "description": "What it measures is the receiver's own (noise, overload, whether it hears broadcast FM), nothing heard.\n\nRefusal codes: `paused`, `looking`, `scanning`, `hearing`, `live`, `terms`.",
+        "description": "What it measures is the receiver's own (noise, overload, whether it hears broadcast FM), nothing heard. The terms of use come first, as on every route that opens one.\n\nRefusal codes: `not_found`, `paused`, `looking`, `scanning`, `hearing`, `live`, `terms`.",
         "parameters": [
           {
             "name": "id",
@@ -17057,6 +17124,7 @@
           }
         ],
         "x-refusals": [
+          "not_found",
           "paused",
           "looking",
           "scanning",
@@ -17115,6 +17183,7 @@
             }
           }
         },
+        "description": "Refusal codes: `not_found`.",
         "parameters": [
           {
             "name": "id",
@@ -17126,6 +17195,9 @@
               "maxLength": 80
             }
           }
+        ],
+        "x-refusals": [
+          "not_found"
         ]
       }
     },
@@ -18208,7 +18280,7 @@
             }
           }
         },
-        "description": "Refusal codes: `bad_language`, `stopping`.",
+        "description": "A language that isn't a BCP-47 tag is a request that doesn't fit: 400 `bad_language`.\n\nRefusal codes: `bad_language`, `stopping`.",
         "x-refusals": [
           "bad_language",
           "stopping"
@@ -19548,7 +19620,7 @@
             }
           }
         },
-        "description": "A muted rule's alerts are kept and listed as muted; nothing of them is announced or sent. The mute outlives a restart.\n\nRefusal codes: `bad_body`.",
+        "description": "A muted rule's alerts are kept and listed as muted; nothing of them is announced or sent. The mute outlives a restart. An id that names no rule is 404 `not_found`.\n\nRefusal codes: `not_found`.",
         "parameters": [
           {
             "name": "id",
@@ -19562,7 +19634,7 @@
           }
         ],
         "x-refusals": [
-          "bad_body"
+          "not_found"
         ],
         "requestBody": {
           "required": true,
@@ -20356,7 +20428,7 @@
       },
       "post": {
         "operationId": "make_token",
-        "summary": "Make a read, control or push token, never wider than this one; shown once",
+        "summary": "Make a read, control or push token, never wider than the one asking; an admin token, or one used from other machines, only for the person on the Wavescribe machine; shown once",
         "tags": [
           "tokens"
         ],
@@ -20368,7 +20440,7 @@
         ],
         "responses": {
           "201": {
-            "description": "Make a read, control or push token, never wider than this one; shown once",
+            "description": "Make a read, control or push token, never wider than the one asking; an admin token, or one used from other machines, only for the person on the Wavescribe machine; shown once",
             "content": {
               "application/json": {
                 "schema": {
@@ -20432,7 +20504,7 @@
             }
           }
         },
-        "description": "Without `scopes` it is a `read` token. It is never an `admin` token: those are made on the Wavescribe machine (`wavescribe token make --scope admin`). `all_kept` and `remote` are given only by a token that has them (403 `scope`).\n\nRefusal codes: `scope`.",
+        "description": "Without `scopes` it is a `read` token. Only the person on the Wavescribe machine makes an `admin` token, or gives `remote` where no token has it: `wavescribe token make`, which sends no token and this machine's control key. Otherwise `admin` is refused, and `all_kept` and `remote` are given only by a token that has them (403 `scope`).\n\nRefusal codes: `scope`.",
         "x-refusals": [
           "scope"
         ],
@@ -20454,10 +20526,11 @@
                       "enum": [
                         "read",
                         "push",
-                        "control"
+                        "control",
+                        "admin"
                       ]
                     },
-                    "maxItems": 3
+                    "maxItems": 4
                   },
                   "all_kept": {
                     "type": "boolean"
@@ -20868,7 +20941,7 @@
             }
           }
         },
-        "description": "Refused (409 `terms_changed`, with the `version` and `sha256` here now) unless it names the text on this machine now, so nobody accepts a text they weren't shown. The stations held for the terms at the start then start. Kept with who accepted: the page on this machine (`via` page), or a program (`via` api, with the token's id).\n\nRefusal codes: `terms_changed`, `no_terms`, `scope`.",
+        "description": "Refused (409 `terms_changed`, with the `version` and `sha256` here now) unless it names the text on this machine now, so nobody accepts a text they weren't shown. The stations held for the terms at the start then start. Kept with who accepted: the page on this machine (`via` page: it never sends the control key), the person at the Terminal (`via` cli or env, said by `wavescribe terms`, which sends this machine's control key and no token), another program that sends the key and no token (`via` api, with no token id), or a program with a token (`via` api, with the token's id). `via` from any other request is refused (403 `scope`).\n\nRefusal codes: `terms_changed`, `no_terms`, `scope`.",
         "x-refusals": [
           "terms_changed",
           "no_terms",
@@ -20889,6 +20962,14 @@
                   "sha256": {
                     "type": "string",
                     "pattern": "^[0-9a-fA-F]{64}$"
+                  },
+                  "via": {
+                    "type": "string",
+                    "description": "how the person accepted, said only with this machine's control key and no token, as the `terms` command sends them: `cli` (at the Terminal) or `env` (WAVESCRIBE_ACCEPT_TERMS=1)",
+                    "enum": [
+                      "cli",
+                      "env"
+                    ]
                   }
                 },
                 "required": [
@@ -21436,7 +21517,7 @@
                       "minimum": 0
                     },
                     "minItems": 1,
-                    "maxItems": 200
+                    "maxItems": 2401
                   },
                   "mode": {
                     "type": "string",

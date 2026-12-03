@@ -14,9 +14,8 @@ import pytest
 from tests.support.app import Running, make_app
 from tests.support.v1 import call, token
 from tests.support.withheld import SAVED_HZ, world
-from wavescribe.radio import bandplan, found, ladder, service
+from wavescribe.radio import bandplan, found, ladder
 from wavescribe.radio.bandplan import mhz_text
-from wavescribe.radio.catalog import Catalog
 from wavescribe.radio.marks import Found, Marks
 from wavescribe.radio.probe import Target
 from wavescribe.refusal import Refusal
@@ -129,7 +128,6 @@ def test_what_a_short_listen_heard_is_kept_with_its_find_and_read_back(tmp_path:
 @pytest.fixture
 def node(tmp_path: Path):
     n = Running(make_app(tmp_path))
-    n.app._radio = service.RadioService(n.app, Catalog(tmp_path / "radio"))
     try:
         yield n
     finally:
@@ -231,7 +229,7 @@ def test_a_token_gets_only_the_places_of_the_kinds_it_may_be_given(
 def test_the_command_line_lists_saves_and_forgets_through_the_running_serve(
     node: Running, tmp_path: Path, monkeypatch, capsys
 ) -> None:
-    from tests.tooling.test_running_commands import held, run
+    from tests.support.commands import held, run
 
     host, port = node.server.server_address[:2]
     h = tmp_path / "h"

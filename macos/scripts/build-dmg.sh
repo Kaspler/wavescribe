@@ -1,8 +1,9 @@
 #!/bin/bash
 # SPDX-License-Identifier: Apache-2.0
 # Packs the signed Wavescribe.app from build-app.sh into a disk image with a link to
-# Applications, to drag it into, then checks the image with check-image.py (`--words FILE` is
-# passed on to it).
+# Applications, to drag it into, and Read Me First.txt, the steps of the first open of an app
+# not signed by a registered developer; then checks the image with check-image.py (`--words FILE`
+# is passed on to it).
 #
 #   macos/scripts/build-dmg.sh [--words FILE]
 #       result: $BUILD_DIR/Wavescribe-<version>.dmg and its .sha256
@@ -23,6 +24,7 @@ rm -rf "${STAGE}" "${RW}" "${DMG}" "${DMG}.sha256"
 mkdir -p "${STAGE}"
 ditto "${APP}" "${STAGE}/Wavescribe.app"
 ln -s /Applications "${STAGE}/Applications"
+cp "${MACOS_DIR}/image/read-me-first.txt" "${STAGE}/Read Me First.txt"
 
 say "writing ${DMG##*/} (LZMA, a few minutes)"
 hdiutil create -quiet -volname "Wavescribe ${VERSION}" -srcfolder "${STAGE}" -fs APFS \

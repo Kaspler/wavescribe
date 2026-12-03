@@ -17,9 +17,9 @@ from pathlib import Path
 import numpy as np
 import pytest
 
-from tests.pipeline.test_pipeline import ListSource
-from tests.pipeline.test_segmenter import silence, tone
-from tests.radio.test_radio_keeper import A, radio_app, sky, stations  # noqa: F401
+from tests.support.audio import silence, tone
+from tests.support.pipeline import ListSource
+from tests.support.radio import A, radio_app, sky, stations  # noqa: F401
 from tests.support.v1 import TOKEN_EVERY_S, call, token
 from tests.support.wait import wait_for
 from wavescribe.audio import SAMPLE_RATE, AudioChunk
@@ -190,8 +190,8 @@ def test_digital_radio_has_nothing_to_keep_more_of_and_says_so(
 def test_your_own_walkie_talkie_listened_to_kept_sent_out_and_each_taken_back(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
 ) -> None:
-    from tests.radio.test_caught import PMR, caught
-    from tests.tooling.test_running_commands import held, run
+    from tests.support.catches import PMR, caught
+    from tests.support.commands import held, run
     from wavescribe.sources import open_source
 
     def source(s):
@@ -302,8 +302,8 @@ def test_your_own_walkie_talkie_listened_to_kept_sent_out_and_each_taken_back(
 def test_a_private_station_s_kept_line_is_on_its_ladder_as_utility_radio_s_is(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    from tests.radio.test_caught import said
-    from tests.radio.test_radio_probe import keeper, mark
+    from tests.support.catches import said
+    from tests.support.probe import keeper, mark
     from wavescribe.config import parse_stations
 
     monkeypatch.setattr(
@@ -422,7 +422,7 @@ def test_nothing_shown_to_a_person_says_what_protects_a_signal() -> None:
 def test_digital_radio_s_days_are_its_default_or_as_written_and_0_writes_no_find(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch, page: dict, days: float | None
 ) -> None:
-    from tests.radio.test_radio_catalog import sig
+    from tests.support.catalog import sig
     from wavescribe.config import parse_stations
     from wavescribe.radio.catalog import Catalog
     from wavescribe.radio.marks import Marks
@@ -473,7 +473,7 @@ def test_digital_radio_s_days_are_its_default_or_as_written_and_0_writes_no_find
 def test_what_is_kept_is_said_and_changed_from_a_terminal_and_the_api(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
 ) -> None:
-    from tests.tooling.test_running_commands import held, run
+    from tests.support.commands import held, run
     from wavescribe.invocation import typed
 
     r = radio_app(tmp_path, stations(), [])

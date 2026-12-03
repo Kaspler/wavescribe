@@ -5,7 +5,8 @@
 // Ticking is the confirmation, its own call; nothing else confirms.
 import { useEffect, useRef, useState } from "react";
 import { Button, NeedTick, toast } from "../components/ui";
-import { kindWarning } from "../lib/kinds";
+import { daysOf, tickWarning } from "../lib/kinds";
+import { daysValue } from "./kept";
 import { S } from "../lib/live";
 import { AskedAgain } from "./AskedAgain";
 import type { ConfirmRadioKind, SetPolicy } from "../lib/api-types";
@@ -135,7 +136,7 @@ export function ConfirmTick({
       setBusy(false);
     }
   };
-  const warn = warning && !on ? kindWarning(S.kindNames, ask.kind) : null;
+  const warn = tickWarning(S.kindNames, ask.kind, warning, on);
   return (
     <div className="cf-tick">
       {warn && <p className="cf-warn">{warn}</p>}
@@ -281,8 +282,7 @@ export function WaitingLines({
       await v1("POST", "/api/v1/radio/policy/{cls}", {
         params: { cls: w.kind as KindOfRadio },
         body: {
-          text_days:
-            w.back_to_days == null ? "keep" : w.back_to_days === 0 ? "never" : w.back_to_days,
+          text_days: daysValue(daysOf(w.back_to_days)),
         },
       });
       toast("Saved");

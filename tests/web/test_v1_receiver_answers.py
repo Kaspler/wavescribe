@@ -2,22 +2,24 @@
 """``/api/v1``'s answers about receivers and stations, each in one shape and by one rule: a
 station added from the hand tuner is given as one made by tuning is; where a cover goes back to
 is told by its own kind of radio; setting a receiver aside answers its ``/receivers`` row. The
-receivers are fake: nothing is opened, nothing plays."""
+receivers are stand-ins: the one tuned by hand is the stand-in rtl_sdr, and nothing plays."""
 
 from __future__ import annotations
 
 from pathlib import Path
-from types import SimpleNamespace
 from typing import Any
 
 import pytest
 
-from tests.radio.test_radio_antennas import file_with
 from tests.support.app import Running, make_app
+from tests.support.live import fake_rtl as fake_rtl  # a fixture
+from tests.support.receivers import file_with
 from tests.support.v1 import call, token
 from wavescribe import admin
 
 HAM, PRIVATE = 145.5, 146.5  # amateur radio (the 2 m band ends at 146), then private radio
+# A thread that fails while the app closes (a receiver it can't close) fails the test that left it.
+pytestmark = pytest.mark.filterwarnings("error::pytest.PytestUnhandledThreadExceptionWarning")
 
 
 @pytest.fixture
@@ -37,7 +39,7 @@ def amateur_leaves(node: Running) -> tuple[str, str, str]:
 
 
 def test_a_station_added_from_the_hand_tuner_tells_no_place_a_station_made_by_tuning_wouldn_t(
-    node: Running, monkeypatch: pytest.MonkeyPatch
+    fake_rtl: Path, node: Running, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     _, some, every = amateur_leaves(node)
     made = {
@@ -49,13 +51,12 @@ def test_a_station_added_from_the_hand_tuner_tells_no_place_a_station_made_by_tu
         "receiver": {"id": "a", "center_mhz": PRIVATE, "moved": True},
         "loan_kept": None,
     }
-    tuned = {"id": "a", "open": True, "mhz": HAM, "privacy": "amateur"}
-    monkeypatch.setattr(node.app.live, "state", lambda rid, **_: dict(tuned))
-    # Tuned by hand on receiver a; the station is made as tuning makes one, for the kinds of
-    # radio its caller may be given, which say what a loan it keeps may say.
-    tuning = SimpleNamespace(freq_hz=round(HAM * 1e6), mode="nfm", squelch_db=None)
-    rx = SimpleNamespace(tuning=tuning, close=lambda **_: None)  # closed with the app
-    monkeypatch.setitem(node.app.live._rx, "a", rx)
+    # Tuned by hand on receiver a, on the stand-in rtl_sdr; the station is made as tuning
+    # makes one, for the kinds of radio its caller may be given, which say what a loan it
+    # keeps may say.
+    hand = {"mhz": HAM, "mode": "nfm"}
+    status, tuned = node.call("POST", "/api/v1/radio/hand/a", hand)
+    assert status == 200 and tuned["privacy"] == "amateur", tuned
     asked: list[Any] = []
 
     def tune(raw: dict[str, Any], *, kinds: Any = None) -> dict[str, Any]:

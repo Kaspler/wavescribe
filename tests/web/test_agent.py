@@ -7,7 +7,6 @@ import io
 import json
 import os
 import re
-import select
 import socket
 import subprocess
 import sys
@@ -17,61 +16,40 @@ from pathlib import Path
 
 import pytest
 
-from tests.core.test_app import alert_on
-from tests.pipeline.test_pipeline import station
-from tests.pipeline.test_store import result
+from tests.support.agent import (
+    ALERT_KEYS,
+    CATCH_KEYS,
+    CHECK_KEYS,
+    DIGEST_COUNT_KEYS,
+    DIGEST_KEYS,
+    DIGEST_POINT_KEYS,
+    DIGEST_WINDOW_KEYS,
+    HEARD_KEYS,
+    PAUSE_KEYS,
+    SERVICE_KEYS,
+    SUMMARY_KEYS,
+    TOOL_STATION_KEYS,
+    UTTERANCE_KEYS,
+    Lines,
+    Mcp,
+    stored,
+    token_file,
+    url_of,
+    wavescribe,
+)
 from tests.support.app import Running, make_app
+from tests.support.database import by_hand
+from tests.support.feed import feed_server, finish, transcribed
+from tests.support.kept import alert_on
+from tests.support.pipeline import result, station
 from tests.support.wait import wait_for
-from tests.web.test_feed import feed_server, finish, transcribed
-from tests.web.test_web import idle_server
+from tests.support.web import idle_server
 from wavescribe import __version__
 from wavescribe.agent.client import Client, follow
 from wavescribe.cli import main
 from wavescribe.store import Store
 
-# What every utterance event carries (docs/FEED.md); audio_url only with a known address.
-UTTERANCE_KEYS = {
-    "type",
-    "version",
-    "id",
-    "node",
-    "station",
-    "time",
-    "t_start",
-    "duration",
-    "language",
-    "text",
-    "translations",
-    "flags",
-    "rules",
-}
 FOLLOW_KEYS = {"resume"}  # what `wavescribe follow` adds to each utterance
-# The other shapes the --json commands and the MCP tools give, pinned so that they can't drift
-# from docs/FEED.md (feed events) and docs/AGENT_TOOLS.md (the rest) without a test saying so.
-ALERT_KEYS = {
-    "type",
-    "version",
-    "id",
-    "node",
-    "rule",
-    "kind",
-    "severity",
-    "status",
-    "time",
-    "first_at",
-    "last_at",
-    "mentions",
-    "terms",
-    "reason",
-    "checked",
-    "station",
-    "stations",
-    "language",
-    "text",
-    "translations",
-    "context",
-    "segment_id",
-}
 MODEL_KEYS = {
     "id",
     "capability",
@@ -84,83 +62,6 @@ MODEL_KEYS = {
     "installed",
     "damaged",
 }
-HEARD_KEYS = {
-    "freq_hz",
-    "mhz",
-    "band",
-    "label",
-    "mode",
-    "privacy",
-    "level_db",
-    "snr_db",
-    "first_heard",
-    "last_heard",
-    "times",
-    "seen",
-    "passes",
-    "missing",
-    "device",
-}
-CATCH_KEYS = {
-    "id",
-    "station",
-    "freq_hz",
-    "mhz",
-    "t_start",
-    "t_end",
-    "duration",
-    "mode",
-    "band",
-    "label",
-    "channel",
-    "snr_db",
-    "peak_db",
-    "voice",
-    "reason",
-    "privacy",
-    "utterances",
-}
-CHECK_KEYS = {"type", "group", "check", "status", "summary", "fix", "details"}
-SUMMARY_KEYS = {
-    "type",
-    "status",
-    "problems",
-    "warnings",
-    "version",
-    "folder",
-    "options",
-    "from_service",
-}
-SERVICE_KEYS = {
-    "label",
-    "plist",
-    "installed",
-    "loaded",
-    "running",
-    "pid",
-    "state",
-    "runs",
-    "last_exit",
-    "last_signal",
-    "workdir",
-    "serve_args",
-    "keep_awake",
-    "log",
-    "log_bytes",
-    "full_log",
-}
-TOOL_STATION_KEYS = {
-    "id",
-    "name",
-    "language",
-    "translate_to",
-    "kind",
-    "running",
-    "connected",
-    "last_heard",
-    "lag",
-    "rds",
-}
 LAG_KEYS = {
     "n",
     "text_p50",
@@ -170,26 +71,6 @@ LAG_KEYS = {
     "translated_p50",
     "translated_p95",
 }  # a station's lag
-# `wavescribe pause --json` and `resume --json`: the server's answer
-PAUSE_KEYS = {"paused", "since", "resumes"}
-# `wavescribe digest --json`'s line (also with --now)
-DIGEST_KEYS = {
-    "text",
-    "points",
-    "sources",
-    "alerts",
-    "window",
-    "counts",
-    "outcome",
-    "unread",
-    "notice",
-    "language",
-    "ai_generated",
-    "model",
-}
-DIGEST_POINT_KEYS = {"text", "stations", "sources"}
-DIGEST_WINDOW_KEYS = {"since", "until", "minutes"}
-DIGEST_COUNT_KEYS = {"said", "read", "skipped", "weak", "calls", "uncited", "stations", "kept_here"}
 DOCS = Path(__file__).parents[2] / "docs"
 
 
@@ -220,14 +101,6 @@ def test_every_json_shape_is_documented_field_by_field() -> None:
     assert sorted({k for keys in shapes for k in keys} - named) == []
 
 
-def stored(store: Store, sid: str, text: str, ago: float = 60.0, **translations: str) -> int:
-    r = result(sid, text, time.time() - ago, **translations)
-    segment_id = store.add_transcript(r)
-    store.add_translations(r)
-    assert segment_id is not None
-    return segment_id
-
-
 def heard(hub, store: Store, sid: str, text: str, ago: float = 60.0, **translations: str) -> int:
     """An utterance as the running app hears it: stored and noted in flight, then final."""
     r = result(sid, text, time.time() - ago, **translations)
@@ -236,97 +109,6 @@ def heard(hub, store: Store, sid: str, text: str, ago: float = 60.0, **translati
     hub.on_result(r)
     assert r.segment_id is not None
     return r.segment_id
-
-
-def url_of(server) -> str:
-    host, port = server.server_address
-    return f"http://{host}:{port}"
-
-
-def wavescribe(*args: str, cwd: Path) -> subprocess.Popen:
-    """``wavescribe ARGS`` in a process of its own, its stdout unbuffered on our side."""
-    return subprocess.Popen(
-        [sys.executable, "-m", "wavescribe", *args],
-        cwd=cwd,
-        bufsize=0,
-        stdin=subprocess.PIPE,
-        stdout=subprocess.PIPE,
-        stderr=subprocess.PIPE,
-    )
-
-
-class Lines:
-    """A child's stdout, a line at a time, each with a deadline: a child that goes quiet fails
-    the test instead of hanging it."""
-
-    def __init__(self, stream) -> None:
-        self.fd, self.buf = stream.fileno(), b""
-
-    def read(self, timeout: float = 10.0) -> bytes:
-        deadline = time.monotonic() + timeout
-        while b"\n" not in self.buf:
-            ready, _, _ = select.select([self.fd], [], [], max(0.0, deadline - time.monotonic()))
-            assert ready, "no line in time"
-            chunk = os.read(self.fd, 65536)
-            assert chunk, "the output ended"
-            self.buf += chunk
-        line, _, self.buf = self.buf.partition(b"\n")
-        return line
-
-
-class Mcp:
-    """A small MCP client: ``wavescribe mcp`` as a child process, spoken to through its pipes."""
-
-    def __init__(self, url: str, *flags: str, cwd: Path) -> None:
-        self.proc = wavescribe("mcp", "--url", url, *flags, cwd=cwd)
-        self.out = Lines(self.proc.stdout)
-        self.last_id = 0
-        self.early: dict = {}  # answers that came while another was awaited
-        self.content: list = []
-
-    def send(self, message) -> int | None:
-        raw = message if isinstance(message, bytes) else json.dumps(message).encode()
-        self.proc.stdin.write(raw + b"\n")
-        return message.get("id") if isinstance(message, dict) else None
-
-    def receive(self, timeout: float = 10.0):
-        return json.loads(self.out.read(timeout))  # every line must be JSON
-
-    def start(self, method: str, params=None) -> int:
-        self.last_id += 1
-        message = {"jsonrpc": "2.0", "id": self.last_id, "method": method}
-        if params is not None:
-            message["params"] = params
-        self.send(message)
-        return self.last_id
-
-    def answer(self, rid: int, timeout: float = 10.0) -> dict:
-        while rid not in self.early:
-            message = self.receive(timeout)
-            self.early[message.get("id")] = message
-        return self.early.pop(rid)
-
-    def request(self, method: str, params=None, timeout: float = 10.0) -> dict:
-        return self.answer(self.start(method, params), timeout)
-
-    def call(self, tool: str, timeout: float = 15.0, **arguments):
-        """(isError, the result's first text: parsed when it is JSON, as an answer and a refusal
-        are). ``content`` keeps every block, the note on what the radio said among them."""
-        res = self.request("tools/call", {"name": tool, "arguments": arguments}, timeout)["result"]
-        self.content = res["content"]
-        assert all(c["type"] == "text" for c in self.content)
-        text = self.content[0]["text"]
-        try:
-            return res["isError"], json.loads(text)
-        except ValueError:
-            return res["isError"], text
-
-    def close(self) -> str:
-        self.proc.stdin.close()
-        assert self.proc.wait(10) == 0
-        err = self.proc.stderr.read().decode()
-        assert "Traceback" not in err, err
-        return err
 
 
 # -- --json on the read commands ------------------------------------------------------------
@@ -345,7 +127,9 @@ def test_search_prints_a_row_from_a_wrong_clock(tmp_path, monkeypatch, capsys) -
     monkeypatch.chdir(tmp_path)
     store = Store(tmp_path / "data" / "wavescribe.db")
     seg = stored(store, "a", "Corte de água amanhã")
-    with store._tx() as db:  # past year 9999: an old database, from before times were checked
+    with by_hand(
+        store.path
+    ) as db:  # past year 9999: an old database, from before times were checked
         db.execute("UPDATE segments SET t_start = 1e13, t_end = 1e13 WHERE id = ?", (seg,))
     store.close()
     assert main(["search", "água"]) == 0
@@ -733,13 +517,6 @@ def test_follow_refuses_a_start_that_isnt_a_resume_point(tmp_path: Path, capsys)
 # -- the MCP adapter --------------------------------------------------------------------------
 
 
-def token_file(node: Running, tmp_path: Path, *scopes: str) -> str:
-    f = tmp_path / f"{'-'.join(scopes)}.token"
-    f.write_text(node.app.create_token("agent", list(scopes))["token"] + "\n")
-    f.chmod(0o600)
-    return str(f)
-
-
 def test_the_default_tools_stay_few_and_no_operation_has_two_arguments_of_one_name() -> None:
     from wavescribe.agent.mcp import MAX_CORE, clashes, operations
     from wavescribe.web.v1.openapi import document
@@ -1006,19 +783,14 @@ def test_mcp_runs_stations_with_a_control_token_and_lets_a_wait_be_cancelled(
 def test_stop_refuses_a_station_nobody_set_up_and_stops_any_other(tmp_path) -> None:
     from wavescribe.config import ConfigError
 
-    app = make_app(tmp_path)
+    # A page station its entry no longer builds (config/ui.toml as it was left): still set up.
+    broken = {"id": "broken", "name": "Broken", "language": "en", "stream": "ftp://x"}
+    app = make_app(tmp_path, page={"station": [broken]})
     try:
         with pytest.raises(ConfigError, match="unknown station 'nope'"):
             app.stop_station("nope")
         app.stop_station("a")  # set up and not running: nothing to stop, and no error
-        # A page station its entry no longer builds is still set up: stopped, then deleted.
-        app.settings.update(
-            lambda d: d.setdefault("station", []).append(
-                {"id": "broken", "name": "Broken", "language": "en", "stream": "ftp://x"}
-            )
-        )
-        app._reload()
-        assert "broken" in app.config_errors
+        assert "broken" in app.config_errors  # stopped, then deleted
         app.delete_station("broken")
         assert not any(s.get("id") == "broken" for s in app.settings.get("station") or [])
     finally:
@@ -1026,11 +798,11 @@ def test_stop_refuses_a_station_nobody_set_up_and_stops_any_other(tmp_path) -> N
 
 
 def test_start_right_after_stop_starts_the_station_or_says_why_not(tmp_path, monkeypatch) -> None:
-    from tests.pipeline.test_pipeline import SlowToClose
+    from tests.support.pipeline import SlowToClose
 
-    node = Running(make_app(tmp_path))
+    closing_s = [0.4]  # how long each source takes to let go
+    node = Running(make_app(tmp_path, source=lambda st: SlowToClose(st.id, closing_s[0])))
     try:
-        node.app.pipeline._source_factory = lambda st: SlowToClose(st.id, 0.4)
         assert node.call("POST", "/api/manage/stations/a/start") == (200, {"ok": True})
         wait_for(lambda: "a" in node.app.pipeline.status()["stations"])
         assert node.call("POST", "/api/manage/stations/a/stop") == (200, {"ok": True})
@@ -1039,7 +811,7 @@ def test_start_right_after_stop_starts_the_station_or_says_why_not(tmp_path, mon
         assert "a" in node.app.running()
 
         monkeypatch.setattr("wavescribe.pipeline.STOP_WAIT_S", 0.1)
-        node.app.pipeline._source_factory = lambda st: SlowToClose(st.id, 2.0)
+        closing_s[0] = 2.0
         node.call("POST", "/api/manage/stations/a/stop")
         wait_for(lambda: "a" not in node.app.running())
         node.call("POST", "/api/manage/stations/a/start")

@@ -7,8 +7,8 @@ from __future__ import annotations
 import dataclasses
 from pathlib import Path
 
-from tests.pipeline.test_pipeline import ENTRY
 from tests.support.app import Running, make_app
+from tests.support.pipeline import ENTRY
 from tests.support.v1 import call, token
 from wavescribe.registry import ModelRegistry
 

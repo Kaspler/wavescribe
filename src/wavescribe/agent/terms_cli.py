@@ -16,10 +16,16 @@ import sys
 import textwrap
 from typing import Any
 
+from wavescribe.agent.client import Refused
 from wavescribe.agent.home_cli import NotReached, ask, server
 from wavescribe.invocation import typed
 
-PATH = "/api/manage/setup/terms"
+PATH = "/api/v1/terms"
+
+
+class KeyRefused(Refused):
+    """The serve answered, but the acceptance went without this machine's control key (the
+    command was run with another home): the message says where to run it."""
 
 
 def _json(answer: Any) -> None:
@@ -57,7 +63,17 @@ def _accept(client: Any | None, view: dict[str, Any], via: str) -> dict[str, Any
 
     if client:
         body = {"version": view["version"], "sha256": view["sha256"], "via": via}
-        return ask(client, "POST", PATH + "/accept", body)
+        try:
+            return ask(client, "POST", PATH + "/accept", body)
+        except Refused as e:  # without this machine's control key: not the person's
+            if e.code == "scope" or e.status not in (401, 403):
+                raise  # the server's own sentence says why
+            raise KeyRefused(
+                e.status,
+                "the control key didn't match. Run this with the home that Wavescribe runs "
+                "with (its folder, or its --home), against the Wavescribe started there",
+                e.code,
+            ) from None
     return terms.accept(_local_settings(), view["version"], view["sha256"], via=via)
 
 
@@ -113,6 +129,9 @@ def ensure(action: str) -> bool:
             return offer(client)
     except NotReached as e:
         print(f"wavescribe: {e}", file=sys.stderr)
+        return False
+    except Refused as e:
+        print(f"wavescribe: {e.message}", file=sys.stderr)
         return False
     print(f"wavescribe: {terms.needed_words(terms.record())}", file=sys.stderr)
     return False
@@ -173,7 +192,6 @@ def _terms(args: argparse.Namespace) -> int:
 
 
 def cmd_terms(args: argparse.Namespace) -> int:
-    from wavescribe.agent.client import Refused
     from wavescribe.terms import TermsError
 
     try:

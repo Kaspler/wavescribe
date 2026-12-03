@@ -19,14 +19,21 @@ import {
   toast,
 } from "../components/ui";
 import { Icon } from "../components/Icon";
-import type { SetJob } from "../lib/api-types";
+import type { SetJob, SetOnlineClass } from "../lib/api-types";
 import { ApiError, type Any, type V1Ask, v1 } from "../lib/http";
 import { jobLong } from "../lib/limits";
 import { usePoll } from "../lib/poll";
 import { ConfirmTick, ConfirmedLine } from "./Confirm";
 import { kindLabel, kindName } from "../lib/kinds";
 import { S } from "../lib/live";
-import { type Ask, type Confirmations, askFor, askOf, takingBack } from "./confirmWords";
+import {
+  type Ask,
+  type Confirmations,
+  askFor,
+  askOf,
+  onlineWords,
+  takingBack,
+} from "./confirmWords";
 import {
   type ClassRow,
   type Found,
@@ -705,7 +712,9 @@ function KindsOnline({
   // Switching a kind on asks for its own confirmation first, unticked, when it isn't given yet;
   // the server refuses without it too (code unconfirmed, act send_out), and its sentence is asked.
   const send = async (cls: string, on: boolean) => {
-    await v1("POST", "/api/v1/online/{cls}", { params: { cls }, body: { on } });
+    // A kind from the server's own list (GET /api/v1/jobs).
+    const kind = cls as SetOnlineClass["params"]["cls"];
+    await v1("POST", "/api/v1/online/{cls}", { params: { cls: kind }, body: { on } });
     setAsking(null);
     await reload();
   };
@@ -735,23 +744,20 @@ function KindsOnline({
       <ul>
         {Object.keys(classes).map((cls) => {
           const row = classes[cls];
+          const said = onlineWords(row);
           const given = confs?.kinds?.[cls]?.acts?.send_out ?? null;
           return (
             <li key={cls} className="jb-kind">
               <span className="jb-kind-n">
                 {kindLabel(S.kindNames, cls, confs?.kinds?.[cls]?.name)}
               </span>
-              {!row.switchable && row.online ? (
-                <span className="jb-kind-v">Always goes</span>
-              ) : !row.switchable ? (
-                <span className="jb-kind-v">Stays on this Mac</span>
+              {said.fixed ? (
+                <span className="jb-kind-v">{said.fixed}</span>
               ) : (
                 <Switch
                   checked={row.online || !!row.waits}
                   onChange={(on) => flip(cls, on)}
-                  label={
-                    row.online ? "Goes" : row.waits ? "Waits for your confirmation" : "Stays here"
-                  }
+                  label={said.label}
                 />
               )}
               {row.waits && asking?.cls !== cls && askFor(confs, cls, "send_out") && (

@@ -16,7 +16,7 @@ import { trialById } from "../lib/trials";
 import { V } from "../lib/view";
 import { Icon } from "../components/Icon";
 import { ActButton, Button, Check, Input, LangPicker, Tag, act, cx } from "../components/ui";
-import { type Any, post, v1 } from "../lib/http";
+import { type Any, v1 } from "../lib/http";
 import { usePoll } from "../lib/poll";
 import { knownLangs } from "../manage/api";
 import { RemoteMode } from "../manage/Internet";
@@ -24,7 +24,6 @@ import { CardFacts, CardFrame } from "./StationCard";
 import { openKeep } from "./keep";
 import {
   type DirStation,
-  SEARCH_MAX,
   formatWords,
   hearState,
   keptAt,
@@ -32,6 +31,7 @@ import {
   rowMeta,
   trialName,
 } from "./internet";
+import { ADDRESS_LONG, addressLong, directorySearchLong, playlistLong } from "../lib/limits";
 import { siteOf } from "./keepWords";
 import { FirstVisit } from "../help/FirstVisit";
 import "../manage/manage.css";
@@ -49,8 +49,14 @@ const H = {
 /** Hears `url` through Wavescribe: the server starts a trial (nothing kept), the page's one player
  * plays it, and the bar says where it comes from. */
 async function hear(url: string, name: string) {
-  H.asking = url;
   delete H.error[url];
+  const long = addressLong(url);
+  if (long) {
+    H.error[url] = long;
+    emit("hear");
+    return;
+  }
+  H.asking = url;
   emit("hear");
   try {
     const named = trialName(name || "");
@@ -206,6 +212,9 @@ function Directory({
   const [info, setInfo] = useState("");
   const [rows, setRows] = useState<DirStation[] | null>(null);
   const search = async () => {
+    // a paste longer than the directory search takes is said so, not cut short or sent
+    const long = directorySearchLong(q);
+    if (long) throw new Error(long);
     const r: Any = await v1("GET", "/api/v1/catalog/stations", {
       query: {
         q,
@@ -267,7 +276,6 @@ function Directory({
           value={q}
           placeholder="Name, city or tag"
           aria-label="Search the directory"
-          maxLength={SEARCH_MAX}
           className="inet-q"
           onChange={(e) => setQ(e.target.value)}
           onKeyDown={(e) => {
@@ -551,20 +559,20 @@ function PasteLink({
       return;
     }
     if (k === "long") {
-      setRes({
-        kind: "trouble",
-        text: "This link is longer than 2,000 characters, more than Wavescribe takes. Paste the station's own stream link, or search the directory instead.",
-      });
+      setRes({ kind: "trouble", text: ADDRESS_LONG });
+      return;
+    }
+    const tooLong = k === "text" ? playlistLong(value) : null;
+    if (tooLong) {
+      setRes({ kind: "trouble", text: tooLong });
       return;
     }
     setChecking(true);
     try {
       if (k !== "address") {
         try {
-          // A playlist pasted whole stays on the page's own route: /api/v1 takes 12,000
-          // characters of one, and a long list is longer.
           const r: Any = await (k === "text"
-            ? post("/playlist", { text: value })
+            ? v1("POST", "/api/v1/playlist", { body: { text: value } })
             : v1("POST", "/api/v1/playlist", { body: { url: value.trim() } }));
           setRes(
             r.entries?.length

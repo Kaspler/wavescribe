@@ -16,10 +16,10 @@ from pathlib import Path
 
 import pytest
 
+from tests.support.app import node as node  # a fixture
+from tests.support.digest import LOCAL
 from tests.support.v1 import call, token
 from tests.support.wait import wait_for
-from tests.web.test_api_v1 import node as node  # a fixture
-from tests.web.test_digest_web import LOCAL
 from wavescribe import modelload
 from wavescribe.ask import UNANSWERED, unanswered
 from wavescribe.digest.answer import not_made
@@ -156,7 +156,7 @@ def test_a_question_waiting_for_the_model_to_load_is_told_so(
 def test_the_pipeline_names_the_language_model_while_it_loads_and_no_other() -> None:
     import dataclasses
 
-    from tests.pipeline.test_pipeline import (
+    from tests.support.pipeline import (
         ENTRY,
         PLAN,
         FakeTranscriber,
@@ -165,7 +165,7 @@ def test_the_pipeline_names_the_language_model_while_it_loads_and_no_other() -> 
         run_in_background,
         station,
     )
-    from tests.pipeline.test_translation_pause import held
+    from tests.support.translation import held
 
     llm = dataclasses.replace(ENTRY, id="llm", name="Test LLM")
     plan = dataclasses.replace(PLAN, asr={"a": PLAN.asr["a"]}, mt=(llm, Path()))

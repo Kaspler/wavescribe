@@ -31,7 +31,6 @@ import {
   EAR_SOURCE,
   EAR_STOPPED,
   type Ear,
-  earClient,
   earOf,
   earRefusalOf,
   type HearAsk,
@@ -43,7 +42,7 @@ import { hearByRules } from "../radio/hearAsk";
 import { HearAskDialog } from "../radio/HearAskDialog";
 import { chooseStep, STEP_TOPIC, stepNow, stepped, stepsThere } from "../radio/steps";
 import { stepOf as stepValue } from "../radio/tune";
-import type { Policies } from "../radio/data";
+import { ear, type Policies } from "../radio/data";
 import { focusAfterKeep, keepMark } from "../radio/keepMark";
 import { openNow } from "../lib/kinds";
 import { UNLISTED } from "../radio/offers";
@@ -53,12 +52,10 @@ import { fmtMhz, policiesOf } from "../radio/words";
 import { Icon } from "./Icon";
 import { type BarRefusal, barView, earName, edgeWords, isTrial, trialNow } from "./playingBar";
 import { BAR_SAID_TOPIC, barSaid, barSay } from "./barSaid";
-import { keepHere, loanLine, rememberTake } from "../radio/loan";
+import { keepHere, loanLine } from "../radio/loan";
 import { SaveHere } from "../radio/SaveHere";
 import { Button, Select } from "./ui";
 import "./nowPlaying.css";
-
-const ear = earClient(api);
 
 /** The band plan, what each kind of radio asks first and where the kept stations are, from the
  * radio view (GET /api/v1/radio): asked once, when the ear first plays here. */
@@ -246,7 +243,7 @@ export function NowPlaying() {
         await ear.scan!({
           freqs_mhz: sc.freqs_mhz,
           mode: sc.mode,
-          acknowledge: false,
+          acknowledge: null,
           receiver: x.receiver,
         });
       else await ear.hear({ mhz: x.mhz, mode: x.mode, acknowledge: false });
@@ -397,8 +394,8 @@ export function NowPlaying() {
           }
         },
         say: barSay,
-        remember: (t) => {
-          rememberTake(api, t).catch(() => {});
+        remember: (take) => {
+          v1("POST", "/api/v1/radio/ear/take", { body: { take } }).catch(() => {});
         },
       },
       { mhz: g.mhz, mode, acknowledge: false, label: f, f, name: null, kind: b?.privacy ?? null },

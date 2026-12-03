@@ -16,7 +16,9 @@ from wavescribe.home import given_path
 from wavescribe.invocation import typed
 
 
-def _client(args: argparse.Namespace) -> Any:
+def client_of(args: argparse.Namespace) -> Any:
+    """The client a command reaches a running Wavescribe with: its ``--url`` (else this home's
+    own serve) and ``--token`` (else the one in the environment)."""
     from wavescribe.agent.client import Client
 
     return Client(_url(args), args.token or os.environ.get(TOKEN_ENV) or None)
@@ -87,7 +89,7 @@ def cmd_follow(args: argparse.Namespace) -> int:
             return 2
         keep = kept.write
     try:
-        return follow(_client(args), query, sys.stdout, since_id=start, keep=keep)
+        return follow(client_of(args), query, sys.stdout, since_id=start, keep=keep)
     except BrokenPipeError:
         # The program reading the lines has gone (`| head -1`): stop quietly. Python would try
         # to flush stdout once more on the way out and complain, so it goes to /dev/null.
@@ -107,7 +109,7 @@ def cmd_digest(args: argparse.Namespace) -> int:
     from wavescribe.digest.cli import body, render
     from wavescribe.events import to_json
 
-    client = _client(args)
+    client = client_of(args)
     try:
         out = client.digest(body(args))
         dated = args.until is not None  # a window that ended earlier: its day, not "today"

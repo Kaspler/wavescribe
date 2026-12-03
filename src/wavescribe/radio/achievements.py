@@ -84,7 +84,7 @@ def definitions(path: Path = DEFINITIONS_PATH) -> tuple[Achievement, ...]:
 
 def listing(reached: Mapping[str, float]) -> list[dict[str, Any]]:
     """Every achievement in its order, with when it was reached (None: not yet), as
-    ``GET /api/manage/radio/achievements`` gives them."""
+    ``GET /api/v1/radio/achievements`` gives them."""
     return [
         {"id": a.id, "title": a.title, "takes": a.takes, "reached_at": reached.get(a.id)}
         for a in definitions()

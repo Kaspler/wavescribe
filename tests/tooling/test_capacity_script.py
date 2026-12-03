@@ -77,34 +77,44 @@ def test_a_step_keeps_up_only_when_nothing_is_lost_to_load_late_or_growing() -> 
     ) == {"asr:full": 2, "mt:declined": 1}
 
 
-class Sky:
+class Sky(capacity.Server):
     """A serve that keeps up with ``write`` stations at most, ``translate`` of them translated;
-    station ``dead`` never connects."""
+    station ``dead`` never connects. The script's own Server, answered by path: what it asks
+    is kept in ``asked``."""
 
     def __init__(self, ids: list[str], write: int, translate: int, dead: str = "") -> None:
         self.on: set[str] = set()
         self.into: dict[str, list[str]] = {i: ["xx"] for i in ids}
         self.write, self.translate_max, self.dead = write, translate, dead
         self.ids = ids
+        self.asked: list[tuple[str, str]] = []
 
-    def stations(self) -> dict[str, dict[str, Any]]:
+    def call(self, method: str, path: str, body: Any = None) -> Any:
+        self.asked.append((method, path))
+        parts = path.split("/")
+        if (method, path) == ("GET", "/api/state"):
+            return self.view()
+        if (method, path) == ("GET", "/api/v1/stations"):
+            return {"stations": [self.station(i) for i in self.ids]}
+        if method == "POST" and parts[:4] == ["", "api", "v1", "stations"]:
+            sid = parts[4]
+            if parts[5:] in (["start"], ["stop"]):
+                (self.on.add if parts[5] == "start" else self.on.discard)(sid)
+                return {"ok": True}
+            if not parts[5:]:
+                self.into[sid] = list(body["translate_to"])
+                return self.station(sid)
+        raise AssertionError(f"not a route the serve has: {method} {path}")
+
+    def station(self, i: str) -> dict[str, Any]:
         return {
-            i: {
-                "id": i,
-                "language": "en" if i == "e" else "fr",
-                "running": False,
-                "translate_to": self.into[i],
-            }
-            for i in self.ids
+            "id": i,
+            "language": "en" if i == "e" else "fr",
+            "running": False,
+            "translate_to": self.into[i],
         }
 
-    def run(self, sid: str, on: bool) -> None:
-        (self.on.add if on else self.on.discard)(sid)
-
-    def translate(self, sid: str, into: list[str]) -> None:
-        self.into[sid] = list(into)
-
-    def state(self) -> dict[str, Any]:
+    def view(self) -> dict[str, Any]:
         live = [i for i in self.on if i != self.dead]
         k = sum(1 for i in live if self.into[i])
         ok = len(live) <= self.write and k <= self.translate_max
@@ -173,6 +183,14 @@ def test_the_steps_stop_at_the_first_that_doesnt_keep_up_and_write_the_block(
     assert got["models"] == ["parakeet-tdt-0.6b-v3", "qwen3.5-9b"]
     assert "stepped by 2" in got["measured"] and "at least" not in got["measured"]
     assert "write_at_least" not in got and "translate_at_least" not in got
+    shapes = {(m, "/".join("{id}" if x in ids else x for x in p.split("/"))) for m, p in sky.asked}
+    assert shapes == {
+        ("GET", "/api/state"),
+        ("GET", "/api/v1/stations"),
+        ("POST", "/api/v1/stations/{id}/start"),
+        ("POST", "/api/v1/stations/{id}/stop"),
+        ("POST", "/api/v1/stations/{id}"),
+    }
 
 
 def test_every_station_keeping_up_makes_a_floor_and_a_first_failure_writes_nothing(

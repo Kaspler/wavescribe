@@ -11,6 +11,9 @@ from wavescribe import home
 from wavescribe.radio import bandplan
 from wavescribe.sources import sdr
 
+# The helpers the tests share show a failed assert's values as a test's own asserts do.
+pytest.register_assert_rewrite("tests.support")
+
 _DEFAULT_REGION = bandplan.default_region  # tests may swap it; its cache is this one's
 _ASSUMED = bandplan.assumed_country  # and the country it comes from, cached with it
 
@@ -74,8 +77,12 @@ def _no_damaged_file_noted() -> Iterator[None]:
 @pytest.fixture(autouse=True)
 def _no_tuner_known(monkeypatch: pytest.MonkeyPatch) -> None:
     """The tuners read from the stand-in rtl_sdr are kept for the process, by serial, and the
-    stand-in serials repeat from test to test: each test starts knowing none."""
+    stand-in serials repeat from test to test: each test starts knowing none. Nor does it start
+    with the listing of the dongles an earlier test had of the last few seconds, or why it
+    failed."""
     monkeypatch.setattr(sdr, "_tuners", {})
+    sdr.forget_listing()
+    sdr.forget_failure()
 
 
 @pytest.fixture(autouse=True)

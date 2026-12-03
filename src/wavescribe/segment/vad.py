@@ -57,7 +57,7 @@ class SileroVad:
             None, {"input": x, "state": self._state, "sr": self._sr}
         )
         self._context = x[:, -self._CONTEXT :]
-        return float(out[0, 0])
+        return float(np.asarray(out)[0, 0])  # the model's one output is a dense array
 
 
 class VadSegmenter:

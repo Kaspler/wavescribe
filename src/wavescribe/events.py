@@ -150,7 +150,7 @@ def utterance_view(
     final: bool = True,
     latency_ms: float | None = None,
 ) -> dict[str, Any]:
-    """A line as the page takes it, live as it is heard (``web.server._payload``) and kept as
+    """A line as the page takes it, live as it is heard (``pipeline.line_view``) and kept as
     the store gives it back (``Store._payloads``), so the two read the same; ``utterance_event``
     makes a feed event of it. ``seq``: a line not kept is known by its place among its
     station's lines. ``hits``: each rule it matched, ``{rule, severity, spans}``, and the

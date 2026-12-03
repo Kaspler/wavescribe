@@ -16,17 +16,17 @@ from pathlib import Path
 import numpy as np
 import pytest
 
-from tests.pipeline.test_store import result
-from tests.radio.test_radio_watch import watch_station
-from tests.radio.test_radio_watch_detect import PMR
-from tests.web.test_agent import CATCH_KEYS
+from tests.support.agent import CATCH_KEYS
+from tests.support.catches import catch, heard, words
+from tests.support.database import by_hand
+from tests.support.watch import PMR, watch_station
 from wavescribe.invocation import typed
 from wavescribe.radio import cli as radio_cli
 from wavescribe.radio.bandplan import apply_policies, exports
 from wavescribe.radio.catalog import Catalog
 from wavescribe.radio.watch import Catch
-from wavescribe.segment import Utterance
-from wavescribe.store import SCHEMA_VERSION, Store
+from wavescribe.storage.schema import SCHEMA_VERSION
+from wavescribe.store import Store
 
 TWO_M = 145_500_000  # the 2 m calling channel
 RX = radio_cli.Receiver("00001234", 30.0, 0, "receiver A")
@@ -36,32 +36,6 @@ RX = radio_cli.Receiver("00001234", 30.0, 0, "receiver A")
 def default_policies():
     yield
     apply_policies()  # each test starts from the defaults
-
-
-def catch(freq: int, t: float, *, privacy: str = "amateur", station: str = "walkies") -> Catch:
-    return Catch(
-        freq,
-        "nfm",
-        t,
-        t + 3.0,
-        t - 0.3,
-        np.zeros(16_000, np.float32),
-        snr_db=21.5,
-        peak_db=-30.0,
-        station_id=station,
-        privacy=privacy,
-        band="2m",
-        label="Amateur 2 m",
-        voice=True,
-    )
-
-
-def words(station_id: str, freq: int, t: float, text: str, privacy: str = "amateur"):
-    """An utterance a watch transcribed on ``freq`` at ``t``."""
-    r = result(station_id, text, t)
-    r.station = replace(r.station, privacy=privacy)
-    r.utterance = Utterance(station_id, 1, r.utterance.samples, t, t + 1, t + 1.5, freq_hz=freq)
-    return r
 
 
 def test_a_catch_is_kept_with_the_words_heard_in_it(tmp_path: Path) -> None:
@@ -90,7 +64,7 @@ def test_a_catchs_words_say_whether_their_sound_is_kept(tmp_path: Path) -> None:
     now = time.time()
     kept = store.add_transcript(words("walkies", TWO_M, now + 0.5, "CQ CQ from the hill"))
     store.add_transcript(words("walkies", TWO_M, now + 1.5, "over"))
-    with store._tx() as db:  # as the archive notes it, once its file is written
+    with by_hand(store.path) as db:  # as the archive notes it, once its file is written
         db.execute("UPDATE segments SET audio_path = 'a.opus' WHERE id = ?", (kept,))
     store.add_catch(catch(TWO_M, now))
     said = [("CQ CQ from the hill", True), ("over", False)]
@@ -179,8 +153,9 @@ def test_opens_a_version_6_database_and_adds_the_catch_log(tmp_path: Path) -> No
 
 
 def test_a_note_names_a_frequency_wherever_it_is_shown(tmp_path: Path) -> None:
+    heard = {"version": 1, "entries": {str(PMR[0]): {"freq_hz": PMR[0], "mhz": 446.00625}}}
+    (tmp_path / "heard.json").write_text(json.dumps(heard))  # as a run that kept it left it
     catalog = Catalog(tmp_path)
-    catalog._write({"version": 1, "entries": {str(PMR[0]): {"freq_hz": PMR[0], "mhz": 446.00625}}})
     noted = catalog.note(PMR[0], name="family", note="the kids' walkie-talkies", tags=["home"])
     assert noted == {
         "freq_hz": PMR[0],
@@ -293,14 +268,6 @@ def no_dongle(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setattr(watch_cli, "check_models", lambda *_a: None)
 
 
-def heard(args: argparse.Namespace) -> int:
-    """What `listen` leaves behind once the receiver has sent something."""
-    from wavescribe.sources.sdr import find_device
-
-    find_device(args.tuned_stations[0].sdr.device.serial).heard_at = time.time()
-    return 0
-
-
 def test_radio_watch_plans_the_window_and_writes_nothing_down_for_private_radio(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str], no_dongle
 ) -> None:
@@ -311,7 +278,6 @@ def test_radio_watch_plans_the_window_and_writes_nothing_down_for_private_radio(
     monkeypatch.chdir(tmp_path)
     ran: list[argparse.Namespace] = []
     monkeypatch.setattr(cli, "cmd_listen", lambda a: ran.append(a) or heard(a))
-    monkeypatch.setattr(radio_cli, "_config", lambda _a: None)
     monkeypatch.setattr(radio_cli, "resolve_receiver", lambda _n, _c: RX)
     argv = ["radio", "watch", "a", "pmr446", "--region", "cept", "--minutes", "10"]
     args = build_parser().parse_args(argv)
@@ -347,7 +313,6 @@ def test_radio_watch_says_when_the_receivers_spur_list_is_too_coarse_to_use(
 
     monkeypatch.chdir(tmp_path)
     monkeypatch.setattr(cli, "cmd_listen", heard)
-    monkeypatch.setattr(radio_cli, "_config", lambda _a: None)
     monkeypatch.setattr(radio_cli, "resolve_receiver", lambda _n, _c: RX)
     (tmp_path / "data" / "radio").mkdir(parents=True)
     old = {"00001234": {"t": 0, "freqs_hz": [PMR[3]]}}  # no bin_hz: an earlier version's
@@ -373,7 +338,6 @@ def test_radio_watch_says_when_the_watch_goes_deaf_and_hears_again(
 
     monkeypatch.chdir(tmp_path)
     monkeypatch.setattr(cli, "cmd_listen", listen)
-    monkeypatch.setattr(radio_cli, "_config", lambda _a: None)
     monkeypatch.setattr(radio_cli, "resolve_receiver", lambda _n, _c: RX)
     argv = ["radio", "watch", "a", "pmr446", "--region", "cept", "--acknowledge"]
     args = build_parser().parse_args(argv)
@@ -446,15 +410,13 @@ def test_radio_watch_says_what_to_do_when_a_walkie_talkie_overloads_the_receiver
 # -- the routes --------------------------------------------------------------------------------
 
 
-def test_catch_routes_give_other_machines_only_what_may_leave(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
-) -> None:
+def test_catch_routes_give_other_machines_only_what_may_leave(tmp_path: Path) -> None:
     from types import SimpleNamespace
 
-    from tests.pipeline.test_pipeline import PLAN
-    from tests.web.test_web import request
+    from tests.support.pipeline import PLAN
+    from tests.support.web import request
     from wavescribe.config import StationsConfig
-    from wavescribe.web.server import Handler, WebHub, WebServer
+    from wavescribe.web.server import WebHub, WebServer
 
     apply_policies(None, {"private": {"text_days": 3}, "amateur": {"export": True}})
     walkies = watch_station()
@@ -507,8 +469,7 @@ def test_catch_routes_give_other_machines_only_what_may_leave(
         assert b"come home" not in body and b"calling channel" not in body
         assert request(server, "GET", "/feed/v1/catches?stations=walkies")[1] == b"[]"
         assert request(server, "GET", "/feed/v1/catches?hours=x")[0] == 400
-        monkeypatch.setattr(Handler, "_is_local", lambda _self: False)
-        status, body = request(server, "GET", "/api/catches")
+        status, body = request(server, "GET", "/api/catches", elsewhere=True)
         [shared] = json.loads(body)["catches"]
         assert shared["station"] == "ham" and shared["utterances"][0]["text"] == "QSL, 73"
         assert "name" not in shared and "note" not in shared  # the user's notes stay here

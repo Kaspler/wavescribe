@@ -17,10 +17,12 @@ import json
 import os
 import threading
 import time
+import zipfile
 from collections.abc import Callable
 from dataclasses import dataclass
 from pathlib import Path
 
+from wavescribe import platform
 from wavescribe.units import GIB
 
 RETRY_S = (60.0, 300.0, 900.0)  # after the 1st, 2nd and every later failure in a row
@@ -64,6 +66,7 @@ _FILES_ERRORS = (
     json.JSONDecodeError,
     UnicodeDecodeError,
     EOFError,
+    zipfile.BadZipFile,  # weights in an npz (Whisper's) cut short or damaged
 )
 
 
@@ -98,11 +101,15 @@ def sentence(name: str, why: str) -> str:
             "programs, then try again"
         )
     if why == GONE:
-        return f"{name} is no longer on this Mac: download it again under Settings → Languages"
-    if why == FILES:
         return (
-            f"{name}'s files on this Mac are missing or damaged: remove it under Settings → "
-            "Languages and download it again"
+            f"{name} is no longer on this {platform.MACHINE}: download it again under "
+            "Settings → Languages"
+        )
+    if why == FILES:
+        # A download fetches again what isn't whole (registry._drop_damaged): nothing to remove.
+        return (
+            f"{name} isn't whole on this {platform.MACHINE}: download it again under "
+            "Settings → Languages"
         )
     return f"{name} couldn't be loaded; Settings → Health says what went wrong"
 

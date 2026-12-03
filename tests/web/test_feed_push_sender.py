@@ -7,34 +7,19 @@ from __future__ import annotations
 
 from pathlib import Path
 
-import pytest
-
-from tests.core.test_app import heard
 from tests.support.app import Running, make_app
+from tests.support.app import node as node  # a fixture
+from tests.support.feed import REFUSED, TOOK, push_as
+from tests.support.kept import heard
 from tests.support.v1 import TOKEN_EVERY_S, call, token
 from tests.support.wait import wait_for
 
 
-@pytest.fixture
-def node(tmp_path: Path):
-    r = Running(make_app(tmp_path))
-    yield r
-    r.close()
-
-
 def two_tokens(node: Running) -> list[dict]:
     return [
-        node.call("POST", "/api/manage/tokens", {"label": label, "scopes": ["push"]})[1]
+        node.call("POST", "/api/v1/tokens", {"label": label, "scopes": ["push"]})[1]
         for label in ("one", "two")
     ]
-
-
-def push_as(node: Running, tok: dict, machine: str, *events: dict) -> tuple[int, dict]:
-    batch = {"type": "batch", "node": {"name": machine}, "events": list(events)}
-    return node.call("POST", "/feed/v1/ingest", batch, {"Authorization": f"Bearer {tok['token']}"})
-
-
-TOOK, REFUSED = (200, {"accepted": 1, "rejected": 0}), (200, {"accepted": 0, "rejected": 1})
 
 
 def class_of(node: Running, sid: str) -> str:

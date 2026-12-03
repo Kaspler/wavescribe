@@ -15,9 +15,8 @@ from zoneinfo import ZoneInfo
 
 import pytest
 
-from tests.alerts.test_digest import add
-from tests.alerts.test_past_summaries import made
 from tests.support.app import Running, make_app
+from tests.support.digest import add, made
 from tests.support.elsewhere import ElsewhereConnection
 from tests.support.v1 import audited, call, token
 from tests.support.wait import wait_for

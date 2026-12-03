@@ -11,8 +11,9 @@ from pathlib import Path
 
 from tests.support import v1
 from tests.support.app import Running, make_app
+from tests.support.feed import FeedStream
+from tests.support.http_server import LocalHTTPServer
 from tests.support.wait import wait_for
-from tests.web.test_feed import FeedStream
 
 # Where a line was heard, given by the API's list of lines and not by its live events.
 PLACE = ("freq_hz", "label", "band", "channel", "caught")
@@ -42,7 +43,7 @@ class Receiver:
             def log_message(self, *_args: object) -> None:
                 pass
 
-        self.server = http.server.ThreadingHTTPServer(("127.0.0.1", 0), Take)
+        self.server = LocalHTTPServer(("127.0.0.1", 0), Take)
         threading.Thread(target=self.server.serve_forever, daemon=True).start()
 
     @property
@@ -160,11 +161,11 @@ def test_listen_keeps_then_judges_a_line_and_sends_it_nowhere(
 
     import numpy as np
 
-    from tests.alerts.test_rules import pack
-    from tests.pipeline.test_pipeline import ENTRY, FakeTranslator
-    from tests.pipeline.test_segmenter import EnergyVad, silence, tone
+    from tests.support.alerts import pack
     from tests.support.app import ALERTS
+    from tests.support.audio import EnergyVad, silence, tone
     from tests.support.fakes.pipeline import NowSource, SpeakingTranscriber
+    from tests.support.pipeline import ENTRY, FakeTranslator
     from wavescribe import pipeline
     from wavescribe.cli import main
 

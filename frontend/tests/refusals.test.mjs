@@ -8,8 +8,10 @@ import { refused } from "../src/manage/refusals.ts";
 test("a form keeps what is typed within what /api/v1 takes, so the page is never refused for a length", () => {
   const api = JSON.parse(readFileSync(new URL("../../docs/openapi.json", import.meta.url), "utf8"));
   const most = (path, method, field) =>
-    api.paths[path][method].requestBody.content["application/json"].schema.properties[field]
-      .maxLength;
+    method === "get" // a search's words are a parameter, not a body
+      ? api.paths[path].get.parameters.find((p) => p.name === field).schema.maxLength
+      : api.paths[path][method].requestBody.content["application/json"].schema.properties[field]
+          .maxLength;
   // each limit is the API's own, or less where the place it is kept takes less
   const rows = [
     ["NODE_NAME_MAX", "/api/v1/node", "post", "name"],
@@ -22,6 +24,15 @@ test("a form keeps what is typed within what /api/v1 takes, so the page is never
     ["ANTENNA_NAME_MAX", "/api/v1/radio/antennas", "post", "name"],
     ["RECEIVER_ID_MAX", "/api/v1/receivers", "post", "id"],
     ["SERIAL_MAX", "/api/v1/receivers", "post", "serial"],
+    ["STATION_NAME_MAX", "/api/v1/stations", "post", "name"],
+    ["STATION_NAME_MAX", "/api/v1/stations/{id}", "post", "name"],
+    ["DIRECTORY_SEARCH_MAX", "/api/v1/catalog/stations", "get", "q"],
+    ["MODEL_SEARCH_MAX", "/api/v1/catalog/models", "get", "q"],
+    ["TRIAL_NAME_MAX", "/api/v1/hear", "post", "name"],
+    ["ADDRESS_MAX", "/api/v1/probe", "post", "url"],
+    ["ADDRESS_MAX", "/api/v1/playlist", "post", "url"],
+    ["ADDRESS_MAX", "/api/v1/hear", "post", "url"],
+    ["REMOTE_URL_MAX", "/api/v1/remote/probe", "post", "url"],
   ];
   for (const [name, path, method, field] of rows) {
     const theirs = most(path, method, field);
@@ -33,7 +44,7 @@ test("a form keeps what is typed within what /api/v1 takes, so the page is never
     Object.keys(L)
       .filter((k) => k.endsWith("_MAX"))
       .sort(),
-    rows.map(([n]) => n).sort(),
+    [...new Set(rows.map(([n]) => n))].sort(),
   );
   // and every field that sends one carries it, as many times as the form has it; a field a person
   // pastes into carries none, since a paste cut there would be kept cut, so wrong, without a word
@@ -50,6 +61,12 @@ test("a form keeps what is typed within what /api/v1 takes, so the page is never
     ["radio/setup/Picker.tsx", "ANTENNA_NAME_MAX", 1],
     ["manage/Receivers.tsx", "RECEIVER_ID_MAX", 1],
     ["manage/Receivers.tsx", "SERIAL_MAX", 1],
+    ["manage/Stations.tsx", "STATION_NAME_MAX", 1],
+    ["shell/KeepDialog.tsx", "STATION_NAME_MAX", 1],
+    ["shell/InternetPage.tsx", "DIRECTORY_SEARCH_MAX", 0],
+    ["manage/Models.tsx", "MODEL_SEARCH_MAX", 0],
+    ["shell/InternetPage.tsx", "ADDRESS_MAX", 0],
+    ["manage/Internet.tsx", "REMOTE_URL_MAX", 0],
   ])
     assert.equal(uses(f, name), n, `${f}: maxLength={${name}}`);
 });
@@ -58,6 +75,34 @@ test("a pasted address, key or model's name longer than /api/v1 takes is said so
   const x = (n, c = "a") => c.repeat(n);
   // the public URL: the most is sent, one more is said
   assert.equal(L.publicUrlLong(x(300)), null);
+  assert.equal(L.remoteUrlLong(x(2000)), null);
+  assert.equal(L.directorySearchLong(x(200)), null);
+  assert.equal(L.directorySearchLong(x(200, "😀")), null, "an emoji is one character");
+  assert.equal(L.directorySearchLong(x(201)), L.DIRECTORY_SEARCH_LONG);
+  assert.match(L.DIRECTORY_SEARCH_LONG, /longer than 200 characters, so nothing was searched/);
+  const inet = readFileSync(new URL("../src/shell/InternetPage.tsx", import.meta.url), "utf8");
+  assert.match(
+    inet,
+    /const long = directorySearchLong\(q\);\s+if \(long\) throw new Error\(long\);\s+const r: Any = await v1\("GET", "\/api\/v1\/catalog\/stations"/,
+  );
+  assert.equal(L.modelSearchLong(x(200)), null);
+  assert.equal(L.modelSearchLong(x(200, "😀")), null, "an emoji is one character");
+  assert.equal(L.modelSearchLong(x(201)), L.MODEL_SEARCH_LONG);
+  assert.match(L.MODEL_SEARCH_LONG, /longer than 200 characters, so nothing was searched/);
+  // a pasted playlist is measured as it is sent: its JSON body, in bytes, against /api/v1's
+  const api = JSON.parse(readFileSync(new URL("../../docs/openapi.json", import.meta.url), "utf8"));
+  const text =
+    api.paths["/api/v1/playlist"].post.requestBody.content["application/json"].schema.properties
+      .text;
+  assert.match(JSON.stringify(text), new RegExp(`\\(${L.BODY_BYTES} bytes\\)`));
+  const room = L.BODY_BYTES - JSON.stringify({ text: "" }).length;
+  assert.equal(L.playlistLong(x(room)), null);
+  assert.equal(L.playlistLong(x(room + 1)), L.PLAYLIST_LONG);
+  assert.equal(L.playlistLong(x(Math.floor(room / 2), "é")), null, "two bytes each");
+  assert.equal(L.playlistLong(x(Math.floor(room / 2) + 1, "é")), L.PLAYLIST_LONG);
+  assert.equal(L.playlistLong(x(room - 1) + "\n"), L.PLAYLIST_LONG, "a line's end is sent as \\n");
+  assert.equal(L.remoteUrlLong(x(2001)), L.REMOTE_URL_LONG);
+  assert.match(L.REMOTE_URL_LONG, /longer than 2,000 characters, so nothing was sent/);
   assert.equal(L.publicUrlLong(""), null, "empty: this machine's address on the network");
   assert.equal(
     L.publicUrlLong(x(301)),
@@ -281,4 +326,42 @@ test("an answer read as it comes: asked for as Server-Sent Events, refused as ev
   const e = await stream("POST", "/api/v1/ask", { question: "what?" }).catch((x) => x);
   assert.ok(e instanceof ApiError);
   assert.deepEqual([e.status, e.code, e.message], [403, "remote_ask_off", off.error]);
+});
+
+test("a screen moved to /api/v1 calls no page route: its only request helpers are v1's", async () => {
+  const { readFileSync } = await import("node:fs");
+  const moved = [
+    "help/Help.tsx",
+    "help/FirstVisit.tsx",
+    "terms/state.ts",
+    "manage/Confirm.tsx",
+    "manage/MoveThere.tsx",
+    "manage/Stations.tsx",
+    "manage/WhereModels.tsx",
+    "manage/ForgetHeard.tsx",
+    "manage/Models.tsx",
+    "manage/FeedApi.tsx",
+    "manage/Internet.tsx",
+    "manage/Outputs.tsx",
+    "shell/KeepDialog.tsx",
+    "shell/InternetPage.tsx",
+    "reading/ruleMutes.ts",
+  ];
+  for (const f of moved) {
+    const text = readFileSync(new URL(`../src/${f}`, import.meta.url), "utf8");
+    const m = /import \{([^}]*)\} from "\.\.\/lib\/http";/.exec(text);
+    const names = (m ? m[1] : "").split(",").map((n) => n.trim().replace(/^type /, ""));
+    for (const helper of ["api", "get", "post", "del"])
+      assert.ok(!names.includes(helper), `${f} imports ${helper}`);
+  }
+  // Revoking a token revoked already is no refusal: the page route said ok, and it is gone.
+  const feed = readFileSync(new URL("../src/manage/FeedApi.tsx", import.meta.url), "utf8");
+  assert.match(feed, /"\/api\/v1\/tokens\/\{id\}"[\s\S]{0,160}e\.code === "not_found"\)\) throw e/);
+  // Don't ask again, from the bar's hearing: the remembered answer is set through /api/v1
+  const bar = readFileSync(new URL("../src/components/NowPlaying.tsx", import.meta.url), "utf8");
+  assert.match(
+    bar,
+    /remember: \(take\) => \{\s+v1\("POST", "\/api\/v1\/radio\/ear\/take", \{ body: \{ take \} \}\)/,
+  );
+  assert.doesNotMatch(bar, /rememberTake/);
 });

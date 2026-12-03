@@ -9,6 +9,7 @@ import { ActButton, Button, Check, LangChips, ListPick, toast } from "../compone
 import { go } from "../lib/router";
 import { offerLanguages } from "../lib/offer";
 import { langNameEn } from "../lib/lang";
+import type { SetSetupJob, SetSetupStep } from "../lib/api-types";
 import { type Any, v1 } from "../lib/http";
 import { usePoll } from "../lib/poll";
 import { VIDEOS, fetching, keepVideos, loadVideos, mbWords, toGet } from "../lib/guideVideos";
@@ -147,7 +148,10 @@ export default function Journey() {
   const p = progress(queue, sizes.current, (ready?.order || []) as OrderItem[]);
   const mark = async (state: "done" | "skipped") => {
     for (const id of stepsOf(j, page))
-      await v1("POST", "/api/v1/setup/steps/{id}", { params: { id }, body: { state } });
+      await v1("POST", "/api/v1/setup/steps/{id}", {
+        params: { id: id as SetSetupStep["params"]["id"] }, // the server's own step ids
+        body: { state },
+      });
   };
   const show = (n: number) => {
     setAt(n);
@@ -614,7 +618,7 @@ function GetPage({
     const flips = only.filter((j) => j.declinable && (on ? j.declined : !j.declined && !left(j)));
     for (const j of flips)
       await v1("POST", "/api/v1/setup/jobs/{job}", {
-        params: { job: j.id },
+        params: { job: j.id as SetSetupJob["params"]["job"] }, // declinable ones only
         body: { declined: !on },
       });
     if (flips.length) await reload();
@@ -629,7 +633,7 @@ function GetPage({
     const back = c.jobs.filter((j) => j.declinable && j.declined);
     for (const j of back)
       await v1("POST", "/api/v1/setup/jobs/{job}", {
-        params: { job: j.id },
+        params: { job: j.id as SetSetupJob["params"]["job"] }, // declinable ones only
         body: { declined: false },
       });
     if (back.length) await reload();

@@ -7,74 +7,22 @@ import threading
 import time
 from pathlib import Path
 
-from tests.alerts.test_digest import MIN, NOW, FakeLlm, add, stocked
-from tests.pipeline.test_pipeline import station
-from tests.pipeline.test_store import result
 from tests.support.app import Running, make_app
-from tests.support.v1 import Unlimited, call, token
+from tests.support.digest import FROM_LAN, LOCAL, MIN, NOW, FakeLlm, Serving, add, post, stocked
+from tests.support.pipeline import result, station
+from tests.support.v1 import call, token
 from tests.support.wait import wait_for
 from wavescribe.config import StationsConfig
-from wavescribe.digest.digester import MAX_RUNNING, MAX_WAITING, Digester
-from wavescribe.store import Store
+from wavescribe.digest.digester import MAX_RUNNING, MAX_WAITING
 from wavescribe.web.digest import NO_LLM
 from wavescribe.web.server import REMOTE_ASK_OFF
 from wavescribe.web.v1.table import Limiter
-
-LOCAL = {"X-Wavescribe": "1", "Content-Type": "application/json"}  # the page's header
-FROM_LAN = {**LOCAL, "X-Forwarded-For": "192.168.1.20"}  # every proxied request is another's
-# Two stations, each named by its id.
-STATIONS = {
-    "defaults": {"language": "pt-PT", "translate_to": ["en"]},
-    "station": [{"id": s, "name": s, "stream": f"http://example.test/{s}"} for s in "ab"],
-}
-
-
-def post(node: Running, body: object, headers: dict[str, str] = LOCAL) -> tuple[int, dict]:
-    """A digest asked for as the page asks (``POST /api/v1/digest``): (status, JSON)."""
-    status, out, _ = call(node, "POST", "/digest", body=body, headers=headers)
-    return status, out
 
 
 def cancel(node: Running, rid: str, headers: dict[str, str] = LOCAL) -> tuple[int, dict]:
     """``POST /api/v1/digest/<rid>/cancel``: (status, JSON)."""
     status, out, _ = call(node, "POST", f"/digest/{rid}/cancel", headers=headers)
     return status, out
-
-
-def at_once(llm):
-    def submit(run, given_up) -> bool:
-        run(llm)
-        return True
-
-    return submit
-
-
-class Serving:
-    """An app behind its server (tests/support/app.py) over ``store``, which the test filled,
-    whose digests ``llm`` writes."""
-
-    def __init__(self, store: Store, llm=None, *, submit=None, **digester) -> None:
-        self.node = Running(make_app(store.path.parent, "serving", stations=STATIONS, store=store))
-        self.server, self.hub = self.node.server, self.node.app.hub
-        entry = dataclasses.replace(self.hub.plan.mt[0], backend="mlx-lm")  # an LLM translator
-        self.hub.plan = dataclasses.replace(self.hub.plan, mt=(entry, Path()))
-        # Other machines get past the gate (as with --allow-remote-ask --public-read), and the
-        # page's digests are never told to wait their turn: these tests are about what they
-        # get. The gate and the allowance have their own tests (test_v1_grants.py).
-        self.server.remote_ask = self.server.public_read = True
-        self.server.api_limits = Unlimited()
-        self.llm = llm or FakeLlm("- Water is cut tomorrow [1].")
-        self.hub.digester = Digester(
-            store,
-            lambda: self.hub.config.stations,
-            submit or at_once(self.llm),
-            home=digester.pop("home", lambda: "en"),  # a language chosen, unless a test says not
-            clock=lambda: NOW,
-            **digester,
-        )
-
-    def close(self) -> None:
-        self.node.close()
 
 
 def test_a_digest_comes_back_as_json_with_its_sources(tmp_path: Path) -> None:

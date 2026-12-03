@@ -23,19 +23,20 @@ from pathlib import Path
 import pytest
 
 from tests.helpers import free_port, requires_ffmpeg
+from tests.support.http_server import LocalHTTPServer
 from wavescribe.catalog.stations import probe_stream, sample_audio
 from wavescribe.sources.stream import (
-    CERTIFICATE_CHOICES,
-    CERTIFICATE_SAYS,
     CERTIFICATE_STILL_CHECKED,
     StreamSource,
+    certificate_choices,
+    certificate_says,
     checks_certificates,
     ffmpeg_error,
     tls_verify_default,
 )
 
 # What the station says when its certificate isn't accepted, whichever words its ffmpeg has.
-BAD_CERTIFICATE = CERTIFICATE_CHOICES
+BAD_CERTIFICATE = certificate_choices()
 
 pytestmark = [
     requires_ffmpeg,
@@ -106,9 +107,7 @@ def web(tmp_path_factory: pytest.TempPathFactory) -> Iterator[dict[str, str]]:
 
     servers = []
     for port, secured in ((plain, False), (secure, True)):
-        srv = http.server.ThreadingHTTPServer(
-            ("127.0.0.1", port), functools.partial(Handler, directory=str(d))
-        )
+        srv = LocalHTTPServer(("127.0.0.1", port), functools.partial(Handler, directory=str(d)))
         if secured:
             ctx = ssl.SSLContext(ssl.PROTOCOL_TLS_SERVER)
             ctx.load_cert_chain(d / "cert.pem", d / "key.pem")
@@ -215,7 +214,8 @@ def test_a_refused_certificate_says_what_is_wrong_and_the_ways_on(
     assert got == 0.0 and error
     kind = health["certificate"]  # GnuTLS doesn't say why: "invalid"
     assert kind in ("untrusted", "invalid"), error
-    assert error.startswith(f"{CERTIFICATE_SAYS[str(kind)]}; {CERTIFICATE_CHOICES}; ffmpeg said: ")
+    said = f"{certificate_says(str(kind))}; {certificate_choices()}; ffmpeg said: "
+    assert error.startswith(said)
 
 
 def test_a_station_whose_certificate_is_allowed_plays_and_only_it(
@@ -278,7 +278,7 @@ def test_macos_certificate_codes_say_the_certificate_isnt_valid() -> None:
     said = "[tls @ 0x600000a1c000] Unable to negotiate TLS/SSL session: -9807"
     # The plain words lead: the menu and the header show the first clause.
     assert ffmpeg_error(said) == (
-        f"{CERTIFICATE_SAYS['untrusted']}; {CERTIFICATE_CHOICES}; ffmpeg said: Unable to "
+        f"{certificate_says('untrusted')}; {certificate_choices()}; ffmpeg said: Unable to "
         "negotiate TLS/SSL session: -9807"
     )
     assert BAD_CERTIFICATE not in ffmpeg_error("Unable to negotiate TLS/SSL session: -9806")
