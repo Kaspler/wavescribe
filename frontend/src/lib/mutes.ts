@@ -1,6 +1,6 @@
 // Muting a rule for a while (POST /api/manage/rules/<id>/mute; alerts/mute.py on the server): its
 // alerts are still written down and listed, marked muted, and none is announced or sent. Each
-// rule in GET /api/manage/rules says `muted` and `muted_until` (epoch seconds; null while muted
+// rule in GET /api/v1/rules says `muted` and `muted_until` (epoch seconds; null while muted
 // means until it is switched back on). No event says when a mute ends, so the page counts to the
 // end itself and asks again. Plain functions, so they can be tested without a page.
 

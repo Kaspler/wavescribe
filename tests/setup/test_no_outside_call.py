@@ -29,7 +29,6 @@ PAGE = (
     "/api/catches",
     "/api/guides",
     "/api/history",
-    "/api/history/days",
 )
 MANAGE = (
     "/status",
@@ -44,11 +43,9 @@ MANAGE = (
     "/setup/receivers",
     "/setup/ready",
     "/setup/downloads",
-    "/catalog/stations",
     "/models",
     "/models/plan",
     "/rules",
-    "/digest/schedule",
     "/outputs",
     "/deliveries",
     "/receivers",
@@ -58,6 +55,8 @@ MANAGE = (
     "/jobs",
     "/guides/videos",
 )
+# What the page reads from /api/v1 (as the page on this machine, with no token).
+V1 = ("/digest/schedule", "/utterances/days", "/digests", "/catalog/stations")
 
 
 def test_the_guard_catches_a_call_outside(
@@ -82,6 +81,9 @@ def test_a_fresh_install_reaches_nothing_outside_this_mac(
             assert status < 500, path
         for path in MANAGE:
             status, _ = r.call("GET", f"/api/manage{path}")
+            assert status < 500, path
+        for path in V1:
+            status, _ = r.call("GET", f"/api/v1{path}")
             assert status < 500, path
         jobs = r.call("GET", "/api/manage/jobs")[1]
         assistant = jobs["jobs"]["assistant"]

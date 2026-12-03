@@ -60,6 +60,8 @@ Utterance fields:
   or followed line that already passed through it, or through more than 8 machines, so two
   machines that push to each other never echo a line back and forth.
 - `audio_url`: appears only when the recording is kept and the machine's address is known.
+  It plays once the recording is written, a moment after the line comes (until then it
+  answers 404); where the machine couldn't write a line's sound in time, it never plays.
   The page sets that address under Settings → Connections → *For other programs* (*Public URL*).
 - `node.url`: the *Public URL* when one is set. Otherwise `http://localhost:<port>`, or with
   `serve --lan` the machine's private IP address on the LAN, looked up again every 10 minutes,
@@ -146,8 +148,8 @@ Alert fields:
   the stations. Its status is `Actual`.
 - `page_url`: the page, open at this alert: the alerts show it, open, and its station's column
   scrolls to what was said (on a phone the alert sits above the column). An alert no longer
-  kept opens the page with a note saying so. `GET /api/alerts/<id>` gives the alert as the
-  page reads it.
+  kept opens the page with a note saying so. The page reads that alert through
+  `GET /api/v1/alerts/{id}` ([API.md](API.md)).
   `cap_url` and `page_url`, like `audio_url`, appear only when the machine's address is known.
 
 A batch, used by pushes that batch utterances, is
@@ -272,7 +274,7 @@ Until the terms of use are accepted ([TERMS.md](TERMS.md)), a read let in by a f
 (`/feed/v1/events`, `utterances`, `alerts`, `catches`), a question and a digest answer 409
 `{"error": …, "code": "terms"}`; a reader set up before a changed text carries on.
 
-| Who | The page's data: what was said, alerts, catches, audio, live events; `/api/v1`'s reader (below) | The feed: `/feed/v1`, `/metrics` | Asking questions and for digests (`/api/ask`, `/api/digest`, `/api/digest/<id>/cancel`) | Controls (`/api/manage/…`, start and stop, reading a digest aloud: `/api/digest/speak`, `/api/digest/speech/stop`, showing the notifications: `notify` on the live feed, `/api/notify/…`) |
+| Who | The page's data: what was said, alerts, catches, audio, live events; `/api/v1`'s reader (below) | The feed: `/feed/v1`, `/metrics` | Asking questions and for digests (`/api/v1/ask`, `/api/v1/digest`, `/api/v1/digest/{id}/cancel`) | Controls (`/api/manage/…`, start and stop, reading a digest aloud: `/api/v1/digest/speak`, `/api/v1/digest/speech/stop`, showing the notifications: `notify` on the live feed, `/api/notify/…`) |
 |---|---|---|---|---|
 | This machine | yes, no token; behind a proxy as through it, unless the request carries the control key (`wavescribe token`, the agent tools) | yes, no token; behind a proxy likewise | yes; behind a proxy likewise | yes; behind a proxy only with the control key (`wavescribe token`, the agent tools) |
 | The LAN (`serve --lan`) | yes, no token | no token until the first feed token is made; then a `read` token | only with `serve --allow-remote-ask` | never |
@@ -284,12 +286,14 @@ Until the terms of use are accepted ([TERMS.md](TERMS.md)), a read let in by a f
   (`Content-Type: application/json`): otherwise any web page open on the machine could post
   events and set off alerts.
 - **The page's data** is every `GET` under `/api/` but the controls, and `/audio/`: among them
-  `/api/state`, `/api/events`, `/api/history`, `/api/history/days`, `/api/search`, `/api/alerts`,
-  `/api/digest/past`, `/api/guides` (the user guides),
+  `/api/state`, `/api/events`, `/api/history`, `/api/search`, `/api/alerts`,
+  `/api/guides` (the user guides),
   `/api/alerts/<id>.cap`, `/api/catches` (what radio watches caught: frequencies, times, words),
   `/api/segments/<id>/audio.wav` (the feed's `audio_url`) and `…/audio.pcm`, and
   `/audio/<station>.pcm`. Without a token where one is needed, the answer is 401 with
-  `{"error": …, "token_required": true}` and `WWW-Authenticate: Bearer`.
+  `{"error": …, "token_required": true}` and `WWW-Authenticate: Bearer`. The page reads the
+  days a station has text on and the summaries kept from `/api/v1` (*The page's reads in the
+  API*, below), and so does any program.
 - **`/api/v1` with no token** reads along wherever the page's data needs none: what was said, the
   alerts and the digests, as a `read` token used from another machine reads them, on this machine
   too unless the request, not through a proxy, carries the page's header (then it is the page). It
@@ -300,22 +304,24 @@ Until the terms of use are accepted ([TERMS.md](TERMS.md)), a read let in by a f
   trust. Feed tokens guard the feed there, not the page.
 - **Asking** runs this machine's LLM, which is then busy for everything else, so another machine
   may ask only when `serve --allow-remote-ask` lets it. Otherwise the page there shows Ask as
-  unavailable (`ask` in `/api/state` says why, `ask_code` is `remote_off`) and `POST /api/ask`
-  is 403; digests likewise (`digest` and `digest_code`). With no model that writes in this run
-  (none downloaded, or a translator that only translates), `ask_code` and `digest_code` are
-  `no_llm`, and `POST /api/ask` and `POST /api/digest` are 409 with `"code": "no_llm"`. Once
-  the model that writes is downloaded (this machine's page offers it right there), the run takes
-  it up and both work, without a restart. When that model is there but couldn't be loaded (not
+  unavailable (`ask` in `/api/state` says why, `ask_code` is `remote_off`) and `POST
+  /api/v1/ask` is refused: 401 `token_required` with no token, 403 `remote_ask_off` with one;
+  digests likewise (`digest` and `digest_code`). With no model that writes in this run (none
+  downloaded, or a translator that only translates), `ask_code` and `digest_code` are
+  `no_llm`, and `POST /api/v1/ask` and `POST /api/v1/digest` are 409 with `"code": "no_llm"`.
+  Once the model that writes is downloaded (this machine's page offers it right there), the run
+  takes it up and both work, without a restart. When that model is there but couldn't be loaded (not
   enough free memory, its files damaged or gone), the question ends at once with an `error`
   event whose `code` is `no_model`, and the digest is 409 with `"code": "no_model"`, each saying
   why in plain words and what to do; the technical text is in Settings → Health. The same when
   the assistant runs in a model program or online and that gave no answer, with nothing to fall
   back on; another machine is told only that no model could answer, not where it runs.
-- **The `X-Wavescribe` header.** Every request that asks, makes or cancels a digest, or uses a
-  control must carry the header `X-Wavescribe: 1`, from this machine too. Without it the answer
-  is 403 with `{"error": "missing X-Wavescribe header"}`. A form on another website can't set
-  it, so a page open in your browser can't spend the model or press a control. The feed
-  (`/feed/v1`) doesn't need it.
+- **The `X-Wavescribe` header.** Every control, and every request with no token that asks,
+  makes or cancels a digest, must carry the header `X-Wavescribe: 1`, from this machine too.
+  Without it a control is 403 with `{"error": "missing X-Wavescribe header"}`, and a question
+  or a digest 401 with `"code": "token_required"`. A form on another website can't set it, so
+  a page open in your browser can't spend the model or press a control. The feed (`/feed/v1`)
+  doesn't need it.
 - **Through a proxy.** A request carrying `Forwarded`, `X-Forwarded-For`, `X-Real-IP` or `Via`
   came through a proxy, so it is another machine's even when it connects from this one: it is
   read-only, counts against the limits for other machines, and needs a token as in the table.
@@ -738,14 +744,36 @@ outside 0–600 s, text over 4,000 characters, a language that isn't a BCP-47 ta
 - **Monitoring:** scrape `/metrics`; health checks use `/healthz`.
 - **Archiving:** fetch `/feed/v1/utterances?format=ndjson` by time range.
 - **Going back to a day and time** in a station's text: `/api/history?at=` and
-  `/api/history/days`, below.
-- **Summaries made earlier**, on a schedule or asked for: `/api/digest/past`, below.
+  `/api/v1/utterances/days`, below.
+- **Summaries made earlier**, on a schedule or asked for: `/api/v1/digests`, below.
+
+### The page's reads in the API
+
+The page asks its questions, makes, cancels and reads aloud its summaries, and reads the days
+a station has text on and the summaries kept, through the API for programs (`/api/v1`,
+[API.md](API.md)); its own routes for them are gone. A reader on the local network needs no
+token for the reads, questions and digests among these where the page's data needs none (*Who
+can read what*): it is given what may leave this machine, and asks the model only with the
+header and under `--allow-remote-ask`.
+
+| The page's route, gone | The API's |
+|---|---|
+| `POST /api/ask` | `POST /api/v1/ask`: Server-Sent Events when sent `Accept: text/event-stream`, else the whole answer as JSON |
+| `POST /api/digest` | `POST /api/v1/digest` |
+| `POST /api/digest/<id>/cancel` | `POST /api/v1/digest/{id}/cancel` |
+| `POST /api/digest/speak`, `POST /api/digest/speech/stop` | `POST /api/v1/digest/speak`, `POST /api/v1/digest/speech/stop` |
+| `GET /api/history/days` | `GET /api/v1/utterances/days` |
+| `GET /api/digest/past`, `GET /api/digest/past/<id>` | `GET /api/v1/digests` (the list under `digests`), `GET /api/v1/digests/{id}` |
+
+Their answers carry `"untrusted": true`, and every refusal a `code` (API.md).
 
 ## Earlier: a station's text by day and time
 
-The page reads a station's text through `/api/history`, and a program can too: from this
-machine, or from another with what *Who can read what* says it needs. Each answer is a list of
-lines in the shape of the page's live ones (as in `/api/state`'s `recent`), oldest first.
+The page reads these windows of a station's text through `GET /api/v1/utterances`
+(`stations=<id>` with `before_id`, `around_id` or `at`; [API.md](API.md)). `/api/history` gives
+them too: from this machine, or from another with what *Who can read what* says it needs. Each
+answer is a list of lines in the shape of the page's live ones (as in `/api/state`'s `recent`),
+oldest first.
 
 | Request | Lines |
 |---|---|
@@ -765,8 +793,8 @@ is kept, the other side fills the window: a moment after the last line gives the
 value that isn't a number of seconds (`at=x`, `at=-5`, `at=1e9`) is 400 with
 `"code": "bad_at"`. Caught on the air (`station=caught.air`) takes `at` too.
 
-**The days that have text:** `GET /api/history/days?station=<id>&tz=<time zone>` lists them,
-oldest first, each with when its first and last line started:
+**The days that have text:** `GET /api/v1/utterances/days?station=<id>&tz=<time zone>`
+lists them, oldest first, each with when its first and last line started:
 
 ```json
 {"station": "news-en", "tz": "Europe/Paris", "days": [
@@ -780,8 +808,9 @@ oldest first, each with when its first and last line started:
   the Wavescribe machine's days, and `tz` is null in the answer. A name this machine doesn't
   know is 400 with `"code": "bad_tz"`.
 - **Going to a day:** `at=<first>` opens it at its first line.
-- A station with nothing kept has no days. A missing `station`, or `caught.air`, is 400 with
-  `"code": "bad_station"`. At most ten years are listed, the latest, and no day more than a day
+- A station with nothing kept has no days. A missing `station` is 400 with
+  `"code": "bad_request"`, and `caught.air` with `"code": "bad_station"`. At most ten years are
+  listed, the latest, and no day more than a day
   ahead of this machine's clock (a line dated far ahead by a wrong clock would push the rest
   out).
 - **Cheap to ask:** two seeks in the store's index per day between the station's first and last
@@ -796,15 +825,15 @@ text is read like any other station's.
 ## Past summaries
 
 The summaries Wavescribe makes are kept, the newest 200, each no longer than the text it was
-made from: those asked for (`POST /api/digest`, the page's **Summary**, `wavescribe digest`,
+made from: those asked for (`POST /api/v1/digest`, the page's **Summary**, `wavescribe digest`,
 the agent tools) and those on a schedule. They are read like the page's other data (*Who can
 read what*):
 
 | Request | Answer |
 |---|---|
-| `GET /api/digest/past` | the summaries kept, newest first, 20 at a time |
-| `…?limit=<n>&before_id=<id>` | `n` of them (at most every one kept), older than `id`, to page back |
-| `GET /api/digest/past/<id>` | one, whole |
+| `GET /api/v1/digests` | the summaries kept, newest first, 20 at a time, under `digests` |
+| `…?limit=<n>&before_id=<id>` | `n` of them (1 to 200), older than `id`, to page back |
+| `GET /api/v1/digests/{id}` | one, whole |
 
 Each in the list:
 
@@ -825,14 +854,14 @@ Each in the list:
 - `made_at`: when it was made, in seconds since 1970. `scheduled`: true for one made on a
   schedule, false for one asked for.
 - `kind`, `language`, `stations`, `names`, `window`, `outcome`, `text`, `notice` and `counts`:
-  as the answer to `POST /api/digest` had them (`counts.weak`: the lines heard through hiss
+  as the answer to `POST /api/v1/digest` had them (`counts.weak`: the lines heard through hiss
   left out).
 - `ai_generated`: true when an AI model wrote it, false when the model wasn't asked (as when
   nothing was said) and the words are Wavescribe's own; `model`: the id of the model that wrote
-  it, or null. The answer to `POST /api/digest` carries both too, and so does the `done` event
-  of a question (`POST /api/ask`), whose answer is always the model's.
+  it, or null. The answer to `POST /api/v1/digest` carries both too, and so does the `done`
+  event of a question (`POST /api/v1/ask`), whose answer is always the model's.
 
-One by its `id` is the whole answer as `POST /api/digest` gave it, with `points`, `sources`,
+One by its `id` is the whole answer as `POST /api/v1/digest` gave it, with `points`, `sources`,
 `alerts`, `unread`, `model`, `timings`, `where` and `online` (where its model ran), `place`,
 `place_words` and `leaves` (which of those, kept as it was when it was written: `built_in`,
 `this_mac`, `own_computer` or `online`, its words, and whether it left this Mac), and the
@@ -848,7 +877,7 @@ four fields above (`id` is its number here, `request_id` the answer's id). One t
   asked for on this machine about radio that stays here isn't listed there, nor fetched (404).
   Its alerts' actions say only `ok` or `failed`, as alerts do.
 - **The last one asked** stays in memory as before, for **Read it aloud** (`POST
-  /api/digest/speak` takes the answer's `id`).
+  /api/v1/digest/speak` takes the answer's `id`).
 
 Without the store (`serve --no-store`) no summary can be made, and the list is empty.
 
@@ -943,8 +972,9 @@ routes), always there:
 - With nothing running and nothing failed:
   `{"running": 0, "done_bytes": 0, "total_bytes": 0, "percent": null, "failed": []}`.
 
-**Pause and resume it** with `POST /api/pause` and `POST /api/resume`, from this machine and with
-the header `X-Wavescribe: 1`, as every change the page makes; the body is ignored. Both answer
+**Pause and resume it** with `POST /api/v1/pause` and `POST /api/v1/resume`, as the page does
+([API.md](API.md)), or with `POST /api/pause` and `POST /api/resume` from this machine and with
+the header `X-Wavescribe: 1`; the body is ignored. Both answer
 `{"paused": true, "since": 1777882502.1, "resumes": ["news-en"]}` (`since` is null when not
 paused; `resumes`, the stations resume starts again, is empty then), and asking twice changes
 nothing. Pausing stops every station, band watch and remote station, what *Hear it* plays on
@@ -1032,13 +1062,13 @@ curl -N -H 'X-Wavescribe: 1' 'http://127.0.0.1:8766/feed/v1/events?events=alert,
 
 ## Hearing an address before adding it
 
-The page's **Hear it** plays an internet address before anyone adds it as a station. A program
-on this machine does the same, with the header `X-Wavescribe: 1`, as every control:
+The page's **Hear it** plays an internet address before anyone adds it as a station, through
+`POST /api/v1/hear` ([API.md](API.md)). A program does the same with a control token:
 
 ```sh
-curl -X POST -H 'X-Wavescribe: 1' -H 'Content-Type: application/json' \
+curl -X POST -H "Authorization: Bearer $TOKEN" -H 'Content-Type: application/json' \
   -d '{"url": "https://radio.example.test/live.mp3", "name": "Radio Example"}' \
-  http://127.0.0.1:8766/api/manage/hear
+  http://127.0.0.1:8766/api/v1/hear
 ```
 
 ```json
@@ -1050,7 +1080,7 @@ curl -X POST -H 'X-Wavescribe: 1' -H 'Content-Type: application/json' \
 ```
 
 - **What it takes:** `url`, http:// or https:// only; anything else is 400 with the sentence
-  **Check** gives (`POST /api/manage/probe`). `name` is optional; without it the trial is called
+  **Check** gives (`POST /api/v1/probe`). `name` is optional; without it the trial is called
   by the address's host (`radio.example.test`, without `www.`).
 - **How it plays:** Wavescribe decodes the address with ffmpeg, with the same command and
   options as a station's, and the page's player plays `audio_url`: raw 16-bit mono PCM at
@@ -1069,19 +1099,20 @@ curl -X POST -H 'X-Wavescribe: 1' -H 'Content-Type: application/json' \
   - `paused`: listening was paused.
 - `error`: why it ended or failed, in a sentence; null otherwise. For an address that never
   played, Wavescribe asks the probe, so the sentence is the one **Check** gives for it
-  (`POST /api/manage/probe`). A failure is logged once, as `trial_failed`.
+  (`POST /api/v1/probe`). A failure is logged once, as `trial_failed`.
 - `started`: when it started (seconds since 1970); `listeners`: the players on `audio_url` now.
 - **Two at most:** a third replaces the oldest one nobody listens to, else the oldest, and
   `replaced` names it (null otherwise). Asking again for an address that plays gives that
   trial, and starts no second ffmpeg.
-- **What plays:** `GET /api/manage/hear` lists them, oldest first, as `{"trials": […]}`: those
-  that play, and up to four that stopped, to say why. `GET /api/manage/hear/<id>` gives one as
+- **What plays:** `GET /api/v1/hear` lists them, oldest first, as `{"trials": […]}`: those
+  that play, and up to four that stopped, to say why. `GET /api/v1/hear/<id>` gives one as
   `{"trial": …}`, and 404 once it is forgotten. The page's status event carries the same list as
   `trials`, on this machine only.
-- **Stopping one:** `DELETE /api/manage/hear/<id>` stops it and forgets it. It answers
+- **Stopping one:** `DELETE /api/v1/hear/<id>` stops it and forgets it. It answers
   `{"trial": null}` once its ffmpeg has ended. Every trial also stops when listening pauses (a
-  `POST` is then 400 with `"code": "paused"`) and when `serve` stops.
+  `POST` is then 409 with `"code": "paused"`) and when `serve` stops.
 - **Add as a station** is the ordinary way to add one: `POST /api/manage/stations` with the address
   as `stream`. A trial of the same address never stands in its way.
-- **Other devices:** `/api/manage/hear` is 403 for them, as every control. `/audio/<trial
-  id>.pcm` is 404, as the ear's `/audio/ear.pcm` is: what plays by hand stays on this machine.
+- **Other devices:** `/api/v1/hear` asks them for a token, as every control of the API.
+  `/audio/<trial id>.pcm` is 404, as the ear's `/audio/ear.pcm` is: what plays by hand stays on
+  this machine.

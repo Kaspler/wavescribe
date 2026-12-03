@@ -5,9 +5,14 @@ has."""
 
 from __future__ import annotations
 
+import os
+import selectors
+import socket
+import subprocess
+import sys
 import threading
 import time
-from collections.abc import Callable
+from collections.abc import Callable, Iterator
 
 import pytest
 
@@ -77,13 +82,50 @@ def test_a_thread_between_two_sleeps_when_the_clock_moves_is_waited_for_too() ->
         thread.join(5)
 
 
-def test_a_thread_that_goes_on_to_wait_on_something_else_holds_no_step() -> None:
-    # As the keeper waits for a kick once nothing is in trouble: an event, not the clock.
-    clock, kicked = FakeClock(), threading.Event()
+Elsewhere = tuple[Callable[[], object], Callable[[], object]]  # the wait, and what ends it
+
+
+@pytest.fixture(params=["an event", "a pipe watched", "a socket read", "another program's end"])
+def elsewhere(request: pytest.FixtureRequest) -> Iterator[Elsewhere]:
+    """Something other than the clock a thread waits on: what the keeper waits on once nothing
+    is in trouble (a kick), what a server or ``communicate`` watches, what a client reads, and
+    a program it started ending."""
+    if request.param == "an event":
+        kicked = threading.Event()
+        yield kicked.wait, kicked.set
+    elif request.param == "a pipe watched":
+        out, into = os.pipe()
+        watched = selectors.DefaultSelector()
+        watched.register(out, selectors.EVENT_READ)
+        yield watched.select, lambda: os.write(into, b".")
+        watched.close()
+        os.close(out)
+        os.close(into)
+    elif request.param == "a socket read":
+        mine, theirs = socket.socketpair()
+        reading = mine.makefile("rb")
+        yield lambda: reading.read(1), lambda: theirs.sendall(b".")
+        reading.close()
+        mine.close()
+        theirs.close()
+    else:
+        program = subprocess.Popen(
+            [sys.executable, "-c", "import sys; sys.stdin.read()"], stdin=subprocess.PIPE
+        )
+        assert program.stdin is not None
+        yield program.wait, program.stdin.close
+        program.kill()
+        program.wait(5)
+
+
+def test_a_thread_that_goes_on_to_wait_on_something_else_holds_no_step(
+    elsewhere: Elsewhere,
+) -> None:
+    clock, (wait, end) = FakeClock(), elsewhere
 
     def does() -> None:
         until(clock, 0.05)
-        kicked.wait()
+        wait()
 
     thread = waiting(clock, does)
     try:
@@ -91,7 +133,7 @@ def test_a_thread_that_goes_on_to_wait_on_something_else_holds_no_step() -> None
         passing(clock, 1.0)
         assert time.monotonic() - started < fake_clock.SETTLE_S  # it was seen waiting there
     finally:
-        kicked.set()
+        end()
         thread.join(5)
 
 

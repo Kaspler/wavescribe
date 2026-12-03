@@ -1,8 +1,8 @@
 // Questions answered from what the stations said, with the excerpts the answer cites.
-import { TERMS_WAIT, isTermsRefusal } from "../lib/http";
+import type { Ask as AskCall } from "../lib/api-types";
+import { ApiError, stream } from "../lib/http";
 import { Fragment, useEffect, useId, useLayoutEffect, useRef, useState } from "react";
 import { playReplay } from "../lib/audio";
-import { fetchRead } from "../lib/auth";
 import { sameLang, shownLang } from "../lib/lang";
 import { type Answered, type Placed, answeredBy, leftOutLine } from "../lib/jobs";
 import { S } from "../lib/live";
@@ -72,10 +72,16 @@ const save = () => {
   }
 };
 
+// What POST /api/v1/ask takes: a question this long at most, and each earlier question and
+// answer it is sent for context cut to this.
+const QUESTION_MAX = 1000;
+const EARLIER_MAX = 4000;
+const STOPPED = "The answer stopped before it finished.";
+
 export function sendQuestion(q: string) {
   const history = CHAT.filter((t) => t.done && !t.error && t.text)
     .slice(-2)
-    .map((t) => [t.q, t.text]);
+    .map((t) => [t.q.slice(0, EARLIER_MAX), t.text.slice(0, EARLIER_MAX)]);
   const turn: Turn = { q, plan: null, sources: [], text: "", done: false, error: null, meta: null };
   CHAT.push(turn);
   emit("ask");
@@ -101,20 +107,9 @@ export function sendQuestion(q: string) {
   };
   (async () => {
     try {
-      const r = await fetchRead("/api/ask", {
-        method: "POST",
-        headers: { "X-Wavescribe": "1", "Content-Type": "application/json" },
-        body: JSON.stringify({ question: q, history }),
-      });
-      // 403: this Wavescribe lets only its own machine ask (asking runs its model).
-      if (r.status === 403) return handle("error", { error: T.askOffHere });
-      if (!r.ok || !r.body) {
-        const d = await r.json().catch(() => ({}));
-        handle("error", {
-          error: isTermsRefusal(r.status, d) ? TERMS_WAIT : d.error || r.statusText,
-        });
-        return;
-      }
+      const body: AskCall["body"] = { question: q.slice(0, QUESTION_MAX), history };
+      const r = await stream("POST", "/api/v1/ask", body);
+      if (!r.body) return handle("error", { error: STOPPED });
       const reader = r.body.getReader();
       const dec = new TextDecoder();
       let buf = "";
@@ -135,9 +130,12 @@ export function sendQuestion(q: string) {
           if (data) handle(name, JSON.parse(data));
         }
       }
-      if (!turn.done) handle("error", { error: "The answer stopped before it finished." });
+      if (!turn.done) handle("error", { error: STOPPED });
     } catch (e) {
-      handle("error", { error: `Couldn't ask: ${(e as Error).message}` });
+      // 403: this Wavescribe lets only its own machine ask (asking runs its model).
+      if (e instanceof ApiError)
+        handle("error", { error: e.status === 403 ? T.askOffHere : e.message });
+      else handle("error", { error: `Couldn't ask: ${(e as Error).message}` });
     }
   })();
 }
@@ -251,6 +249,7 @@ export function Ask() {
         <textarea
           ref={input}
           rows={1}
+          maxLength={QUESTION_MAX}
           value={draft}
           disabled={!!S.ask}
           enterKeyHint="send"

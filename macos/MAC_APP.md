@@ -39,7 +39,8 @@ The app isn't signed by a registered developer, so macOS asks before the first o
    little while.
 4. The window shows the page, and Wavescribe's icon is in the menu bar.
 
-Opened from the disk image or from Downloads, it offers to move itself to Applications first.
+Opened from the disk image or from Downloads, it asks you to quit and drag it into Applications
+first (**Open Anyway** opens it where it is).
 It doesn't open at login yet: after a restart, open it from Applications again.
 
 ## The window and the menu bar
@@ -79,8 +80,8 @@ it again by itself.
 
 ## Models, stations and receivers
 
-The first time, no model is there yet: in **Settings → Languages and models**, **Download
-what's missing** fetches what your stations need, and their text starts once it is in.
+The first time, no model is there yet: in **Settings → Languages**, **Download what's
+missing** fetches what your stations need, and their text starts once it is in.
 [Getting started](../docs/GETTING_STARTED.md#3-download-the-models) says which models there are
 and what each is for. Then:
 
@@ -121,7 +122,8 @@ until you untick it.
 ## Where things are
 
 Everything Wavescribe keeps is in one folder, `~/Library/Application Support/Wavescribe`:
-your stations and settings, what was heard, the alerts, and the downloaded models. **Show Data
+your stations and settings, what was heard, the alerts, and the downloaded models; caches go in
+`~/Library/Caches/Wavescribe`. **Show Data
 Folder** in the menu opens it. **Show Logs** opens its `data/logs`: `shell.log` (the app),
 `server-output.log` and `wavescribe.jsonl` (Wavescribe's server). Nothing is written inside the
 app itself.
@@ -158,6 +160,7 @@ full path; run it in Terminal, and it works on what the app keeps: `search`, `al
 `wavescribe`, link it into a folder on your `PATH`:
 
 ```sh
+sudo mkdir -p /usr/local/bin  # on a Mac without it
 sudo ln -s /Applications/Wavescribe.app/Contents/Resources/bin/wavescribe /usr/local/bin/
 ```
 

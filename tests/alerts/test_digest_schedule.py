@@ -343,7 +343,7 @@ def test_a_schedule_reads_out_only_words_that_may_leave(tmp_path: Path) -> None:
 
 # -- set on the page ----------------------------------------------------------------------------
 
-SCHEDULE = "/api/manage/digest/schedule"
+SCHEDULE = "/api/v1/digest/schedule"  # as the page asks it, with no token
 
 
 @pytest.fixture
@@ -404,11 +404,13 @@ def test_the_page_sets_the_schedule_in_place_of_the_files_at_once(
             ({"stations": ["zz"]}, "unknown_station", "stations"),
             ({"speak": True}, "no_voice", "speak"),
             ({"quiet_hours": ["22:00"]}, "bad_quiet_hours", "quiet_hours"),
-            ({"enabled": "no"}, "bad_enabled", "enabled"),
             ({"notify": True}, "unknown_keys", "notify"),
         ):
             status, out = node.call("POST", SCHEDULE, wrong)
-            assert (status, out["code"], out.get("field")) == (400, code, field), wrong
+            assert (status, out["code"], out.get("field")) == (409, code, field), wrong
+        # what the API's description already turns down: refused before the schedule reads it
+        status, out = node.call("POST", SCHEDULE, {"enabled": "no"})
+        assert (status, out["code"]) == (400, "bad_request") and "enabled" in out["error"]
         assert len(started) == 2 and app.digests is started[1] and saved(app) == body
 
         # Off: none runs, and what was set is kept for the page to show.
@@ -418,21 +420,17 @@ def test_the_page_sets_the_schedule_in_place_of_the_files_at_once(
         assert saved(app) == {**body, "off": True} and stopped[-1] is started[1]
 
         # What a form can't send is refused with a code, and the field where there is one.
-        assert node.call("POST", SCHEDULE, ["every_minutes"]) == (
-            400,
-            {"error": "expected a JSON object", "code": "bad_body"},
-        )
-        status, err = node.call("POST", SCHEDULE, {**body, "enabled": "yes"})
-        assert status == 400 and (err["code"], err["field"]) == ("bad_enabled", "enabled")
+        status, err = node.call("POST", SCHEDULE, ["every_minutes"])
+        assert (status, err["code"]) == (400, "bad_request")
         status, err = node.call("POST", SCHEDULE, {**body, "evry": 15})
-        assert status == 400 and (err["code"], err["field"], err["keys"]) == (
+        assert status == 409 and (err["code"], err["field"], err["keys"]) == (
             "unknown_keys",
             "evry",
             ["evry"],
         )
-        # Another machine: never, not even to look.
-        status, _ = node.call("GET", SCHEDULE, headers={"X-Forwarded-For": "192.168.1.20"})
-        assert status == 403
+        # Another machine, through a proxy: only with a token, never as the page.
+        status, err = node.call("GET", SCHEDULE, headers={"X-Forwarded-For": "192.168.1.20"})
+        assert (status, err["code"]) == (401, "token_required")
 
         # Forgotten: alerts.toml's again.
         status, view = node.call("DELETE", SCHEDULE)

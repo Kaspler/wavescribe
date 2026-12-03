@@ -469,7 +469,7 @@ def test_the_port_says_who_holds_it(folder: Path, ps, service_pid, want, said) -
     launchd = FakeLaunchd(starts=service_pid is not None)
     if service_pid:
         job = service.Job(folder, "/ws/.venv/bin/python", (), {})
-        service.install(job, launchd, folder / "home", sleep=lambda _s: None)
+        service.LaunchdService(launchd, folder / "home", sleep=lambda _s: None).install(job)
     found = run(folder, host=host, launchd=launchd)
     assert status(found, "port") == want and said in found["port"][0].summary
 
@@ -637,7 +637,7 @@ def test_the_background_service_and_sleep(folder: Path) -> None:
     found = run(folder, launchd=launchd)
     assert status(found, "service") == SKIP and status(found, "sleep") == OK
     job = service.Job(folder, "/ws/.venv/bin/python", ("--lan",), {})
-    service.install(job, launchd, folder / "home", sleep=lambda _s: None)
+    service.LaunchdService(launchd, folder / "home", sleep=lambda _s: None).install(job)
     found = run(folder, launchd=launchd)
     assert status(found, "service") == OK and "serve --lan" in found["service"][0].summary
     assert status(found, "sleep") == WARN and "disablesleep 1" in found["sleep"][0].fix
@@ -687,7 +687,9 @@ def test_the_command_checks_the_installed_services_options_and_speaks_json(
     monkeypatch.setattr(platform, "IS_MAC", True)
     launchd, probed = FakeLaunchd(), []
     job = service.Job(folder, "/ws/.venv/bin/python", ("--port", "8793", "--no-alerts"), {})
-    service.install(job, launchd, None, sleep=lambda _s: None)  # into the temporary HOME
+    service.LaunchdService(launchd, None, sleep=lambda _s: None).install(
+        job
+    )  # into the temporary HOME
     monkeypatch.setattr(service, "default_launchd", lambda: launchd)
     monkeypatch.setattr(service, "port_probe", lambda h, p: probed.append((h, p)))
     monkeypatch.setattr(doctor, "LocalHost", lambda: FakeHost(tools(folder), outputs()))

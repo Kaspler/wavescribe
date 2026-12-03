@@ -5,11 +5,9 @@ import json
 from datetime import datetime
 from pathlib import Path
 
-import numpy as np
-
 from tests.pipeline.test_pipeline import station
 from tests.pipeline.test_store import result
-from tests.web.test_web import start_server
+from tests.support.app import Running, make_app
 from wavescribe.ask import PLAN_SYSTEM, Asker
 from wavescribe.store import Store
 from wavescribe.web.server import ASK_NO_LLM
@@ -215,65 +213,65 @@ def test_why_an_answer_failed_stays_in_the_log(tmp_path: Path, caplog) -> None:
     store.close()
 
 
-def llm_server(store: Store):
-    server, hub, pipeline = start_server(np.zeros(1), store)
+def llm_node(store: Store) -> Running:
+    """An app behind its server (tests/support/app.py) over ``store``, its translator an LLM."""
+    node = Running(make_app(store.path.parent, "asking", store=store))
+    hub = node.app.hub
     entry = dataclasses.replace(hub.plan.mt[0], backend="mlx-lm")  # an LLM translator
     hub.plan = dataclasses.replace(hub.plan, mt=(entry, Path()))
-    return server, hub, pipeline
+    return node
 
 
-def post_question(server, headers: dict[str, str]) -> http.client.HTTPResponse:
-    conn = http.client.HTTPConnection(*server.server_address, timeout=10)
-    conn.request("POST", "/api/ask", json.dumps({"question": "water?"}), headers)
+def post_question(node: Running, headers: dict[str, str]) -> http.client.HTTPResponse:
+    """``POST /api/v1/ask``, the answer asked for as it is written, as the page asks."""
+    conn = http.client.HTTPConnection(*node.server.server_address, timeout=10)
+    sent = {"Content-Type": "application/json", "Accept": "text/event-stream", **headers}
+    conn.request("POST", "/api/v1/ask", json.dumps({"question": "water?"}), sent)
     return conn.getresponse()
 
 
 def test_the_web_endpoint_streams_the_answer(tmp_path: Path) -> None:
     store = stocked_store(tmp_path)
-    server, hub, pipeline = llm_server(store)
+    node = llm_node(store)
+    hub = node.app.hub
     llm = FakeLlm({"terms": ["water"], "from": "2026-03-04 00:00", "to": "2026-03-04 12:00"})
     hub.asker = make_asker(store, llm)
     try:
         assert hub.state()["ask"] is None  # available
-        resp = post_question(server, {"X-Wavescribe": "1"})
+        resp = post_question(node, {"X-Wavescribe": "1"})
         assert resp.status == 200 and resp.getheader("Content-Type") == "text/event-stream"
         text = resp.read().decode()
         assert "event: plan" in text and "event: sources" in text and "event: done" in text
-        assert post_question(server, {}).status == 403  # no header: another website's form
+        assert post_question(node, {}).status == 401  # no header: another website's form
     finally:
-        hub.close()
-        pipeline.stop()
-        server.shutdown()
+        node.close()
         store.close()
 
 
 def test_without_an_llm_asking_is_unavailable(tmp_path: Path) -> None:
     store = stocked_store(tmp_path)
-    server, hub, pipeline = start_server(np.zeros(1), store)  # its translator isn't an LLM
+    node = Running(make_app(tmp_path, store=store))  # its translator isn't an LLM
     try:
-        assert hub.state()["ask"] == ASK_NO_LLM
-        resp = post_question(server, {"X-Wavescribe": "1"})
+        assert node.app.hub.state()["ask"] == ASK_NO_LLM
+        resp = post_question(node, {"X-Wavescribe": "1"})
         # The refusal says why in a code too, as a digest's does, for a program to act on.
         assert resp.status == 409 and json.loads(resp.read())["code"] == "no_llm"
     finally:
-        hub.close()
-        pipeline.stop()
-        server.shutdown()
+        node.close()
         store.close()
 
 
 def test_asks_are_limited_while_the_model_is_busy(tmp_path: Path) -> None:
     store = stocked_store(tmp_path)
-    server, hub, pipeline = llm_server(store)
+    node = llm_node(store)
+    hub = node.app.hub
     hub.asker = Asker(store, [station("a")], lambda run, **_: True)  # queued, never answered
     try:
         for _ in range(3):
             assert hub.asks.acquire(blocking=False)
-        assert post_question(server, {"X-Wavescribe": "1"}).status == 429
+        assert post_question(node, {"X-Wavescribe": "1"}).status == 429
     finally:
-        hub.close()
-        pipeline.stop()
-        server.shutdown()
+        node.close()
         store.close()
 
 

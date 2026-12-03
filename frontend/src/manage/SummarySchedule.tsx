@@ -1,7 +1,7 @@
 // Summaries on a schedule, under Settings → Alerts: one switch that works as it is (a summary every
 // hour, of every station), then, folded, how often, which stations, the language, reading aloud
 // and quiet hours. The page's schedule takes the place of alerts.toml's [digest], if the file has
-// one, until the file's is chosen again (GET/POST/DELETE /api/manage/digest/schedule); the view
+// one, until the file's is chosen again (GET/POST/DELETE /api/v1/digest/schedule); the view
 // doesn't say whether the file has one meanwhile. Refusals name the field they are about.
 import { useEffect, useState } from "react";
 import { langNameEn } from "../lib/lang";
@@ -24,7 +24,7 @@ import {
   cx,
   useNeeds,
 } from "../components/ui";
-import { type Any, ApiError, del, get, post } from "../lib/http";
+import { type Any, ApiError, v1 } from "../lib/http";
 import { usePoll } from "../lib/poll";
 import {
   type Form,
@@ -55,7 +55,11 @@ const cap = (s: string) => s.charAt(0).toUpperCase() + s.slice(1);
 
 export function SummarySchedule({ stations }: { stations: Any[] }) {
   // When the next one comes moves on after each: the view is asked for again now and then.
-  const { data: v, error, setData } = usePoll(() => get<View>("/digest/schedule"), 30_000);
+  const {
+    data: v,
+    error,
+    setData,
+  } = usePoll(async () => (await v1("GET", "/api/v1/digest/schedule")) as unknown as View, 30_000);
   const [form, setForm] = useState<Form | null>(null);
   const [dirty, setDirty] = useState(false);
   const [pick, setPick] = useState(false);
@@ -115,10 +119,9 @@ export function SummarySchedule({ stations }: { stations: Any[] }) {
     setBusy(true);
     setTrouble(null);
     try {
-      const fresh = await post<View>(
-        "/digest/schedule",
-        bodyOf({ ...form, speak: form.speak && voiced }, enabled),
-      );
+      const fresh = (await v1("POST", "/api/v1/digest/schedule", {
+        body: bodyOf({ ...form, speak: form.speak && voiced }, enabled),
+      })) as unknown as View;
       setDirty(false);
       setData(fresh);
       toast(
@@ -141,7 +144,7 @@ export function SummarySchedule({ stations }: { stations: Any[] }) {
   const giveBack = async () => {
     setBusy(true);
     try {
-      const fresh = await del<View>("/digest/schedule");
+      const fresh = (await v1("DELETE", "/api/v1/digest/schedule")) as unknown as View;
       setDirty(false);
       setData(fresh);
       toast(

@@ -137,8 +137,9 @@ def test_the_agent_finds_homebrew_tools_and_keeps_locale_and_model_folders() -> 
 
 def test_install_status_and_uninstall(tmp_path: Path, no_real_launchd: Path) -> None:
     home, launchd = no_real_launchd, FakeLaunchd()
+    agent = service.LaunchdService(launchd, home, sleep=lambda _s: None)
     work = tmp_path / "ws"
-    st = service.install(job(work, "--port", "8780"), launchd, home, sleep=lambda _s: None)
+    st = agent.install(job(work, "--port", "8780"))
     plist = home / "Library" / "LaunchAgents" / "io.github.kaspler.wavescribe.plist"
     assert plist.exists() and oct(plist.stat().st_mode & 0o777) == "0o644"
     assert launchd.names() == ["enable", "bootstrap"]
@@ -150,24 +151,25 @@ def test_install_status_and_uninstall(tmp_path: Path, no_real_launchd: Path) -> 
     assert "running (pid 4242)" in text and "serve --port 8780" in text
     assert "caffeinate -i" in text and "wavescribe.jsonl" in text
 
-    assert service.uninstall(launchd, home) == {"was_loaded": True, "removed": True}
+    assert agent.uninstall() == {"was_loaded": True, "removed": True}
     assert not plist.exists() and launchd.loaded is None
-    st = service.status(launchd, home)
+    st = agent.status()
     assert not st["installed"] and not st["loaded"] and not st["running"]
     assert "not installed" in "\n".join(service.describe(st))
-    assert service.uninstall(launchd, home) == {"was_loaded": False, "removed": False}
+    assert agent.uninstall() == {"was_loaded": False, "removed": False}
 
 
 def test_reinstall_stops_the_running_one_first_and_moves_a_big_log_aside(
     tmp_path: Path, no_real_launchd: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     launchd = FakeLaunchd()
-    service.install(job(tmp_path), launchd, no_real_launchd, sleep=lambda _s: None)
+    agent = service.LaunchdService(launchd, no_real_launchd, sleep=lambda _s: None)
+    agent.install(job(tmp_path))
     log = tmp_path / "data" / "logs" / "service.log"
     log.write_text("a long story\n" * 10)
     monkeypatch.setattr(service, "LOG_ROTATE_BYTES", 50)
     launchd.calls.clear()
-    st = service.install(job(tmp_path, "--lan"), launchd, no_real_launchd, sleep=lambda _s: None)
+    st = agent.install(job(tmp_path, "--lan"))
     assert launchd.names() == ["bootout", "enable", "bootstrap"]
     assert (tmp_path / "data" / "logs" / "service.log.1").read_text().startswith("a long")
     assert not log.exists() and st["serve_args"] == ["--lan"] and st["runs"] == 2
@@ -219,9 +221,10 @@ def test_status_reads_launchctl_print_and_reports_a_crash_loop(
         "last_signal": "Terminated: 15",
     }
     launchd = FakeLaunchd(starts=False)
-    service.install(job(tmp_path), launchd, no_real_launchd, sleep=lambda _s: None)
+    agent = service.LaunchdService(launchd, no_real_launchd, sleep=lambda _s: None)
+    agent.install(job(tmp_path))
     launchd.runs, launchd.last_exit = 5, "1"
-    st = service.status(launchd, no_real_launchd)
+    st = agent.status()
     assert st["loaded"] and not st["running"] and st["last_exit"] == "1"
     shown = "\n".join(service.describe(st))
     assert "NOT running" in shown and "last exit: 1" in shown and "tries again" in shown

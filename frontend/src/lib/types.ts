@@ -191,7 +191,7 @@ export interface Status {
   /** Changes whenever a station is added, changed or removed. */
   stations_rev?: number | string;
   stations: Record<string, Live>;
-  /** All listening paused on this machine (POST /api/pause), and since when (epoch s). */
+  /** All listening paused on this machine (POST /api/v1/pause), and since when (epoch s). */
   paused?: boolean;
   paused_since?: number | null;
   /** What plays by hand (the ear: GET /api/manage/ear's answer), on this machine only: null when
@@ -217,7 +217,7 @@ export interface PageState {
   ask: string | null;
   /** Why Ask is off, as a code: no_store, no_llm, not_set_up, remote_off, or unavailable. */
   ask_code?: string | null;
-  /** Why summaries (POST /api/digest) can't be had here, or null when they can, and why as a
+  /** Why summaries (POST /api/v1/digest) can't be had here, or null when they can, and why as a
    * code: no_store, no_llm, not_set_up, remote_off, or unavailable. */
   digest?: string | null;
   digest_code?: string | null;

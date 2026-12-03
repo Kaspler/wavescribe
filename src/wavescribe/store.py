@@ -42,6 +42,7 @@ import numpy as np
 from wavescribe.audio import SAMPLE_RATE
 from wavescribe.clock import PruneClock
 from wavescribe.config import Station
+from wavescribe.events import utterance_view
 from wavescribe.log import event
 from wavescribe.outside.source import place_fields
 from wavescribe.pipeline import Result
@@ -2269,7 +2270,7 @@ class Store:
     def _payloads(
         self, ids: list[int], db: sqlite3.Connection | None = None
     ) -> list[dict[str, Any]]:
-        """Utterances in the shape the web view uses for live ones (see web.server._payload),
+        """Utterances as the page takes them, as live ones are (``events.utterance_view``),
         read through ``db`` (the main connection unless a search passes its own)."""
         if not ids:
             return []
@@ -2301,24 +2302,20 @@ class Store:
                 }
             )
         by_id = {
-            r["id"]: {
-                "id": r["id"],
-                "key": f"{r['station_id']}:{r['id']}",
-                "station": r["station_id"],
-                "privacy": r["privacy"],
-                "t_start": round(r["t_start"], 2),
-                "duration": round(r["t_end"] - r["t_start"], 1),
-                "language": r["lang"],
-                "text": r["text"],
-                "translations": translations.get(r["id"], {}),
-                "pending": [],
-                "final": True,
-                "latency_ms": None,
-                "audio": r["audio_path"] is not None,
-                "flags": [f for f in r["flags"].split(",") if f],
-                "hits": hits.get(r["id"], []),
-                "freq_hz": r["freq_hz"],  # the hub adds its label (``WebHub.history``)
-            }
+            r["id"]: utterance_view(
+                station=r["station_id"],
+                segment_id=r["id"],
+                privacy=r["privacy"],
+                t_start=r["t_start"],
+                duration=r["t_end"] - r["t_start"],
+                language=r["lang"],
+                text=r["text"],
+                translations=translations.get(r["id"], {}),
+                flags=(f for f in r["flags"].split(",") if f),
+                hits=hits.get(r["id"], []),
+                audio=r["audio_path"] is not None,
+                freq_hz=r["freq_hz"],  # the hub adds its label (``WebHub.history``)
+            )
             for r in rows
         }
         return [by_id[i] for i in ids if i in by_id]
@@ -2334,7 +2331,7 @@ class Store:
         heard_on: Iterable[str] = (),
         privacy: Iterable[str] = (),
     ) -> int:
-        """Keep a summary made (``Digest.payload``, the answer ``POST /api/digest`` gives),
+        """Keep a summary made (``Digest.payload``, the answer ``POST /api/v1/digest`` gives),
         asked for or on a schedule, and let go of those beyond the newest ``DIGESTS_KEPT``.
         ``heard_on`` names every station whose name or words it carries (its own, its alerts'),
         and ``privacy`` the classes those words were heard under: who may read it (``digests``)

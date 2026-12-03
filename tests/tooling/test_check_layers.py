@@ -136,24 +136,27 @@ def test_only_the_platform_package_runs_macos_own_programs(tree):
         encoding="utf-8",
     )
     (tree / "src/wavescribe/doctor.py").write_text(
-        "ACTIONS = ('notify', 'say')\nNAMES = {'defaults', 'station'}\n"
-        "WHERE = 'run /usr/bin/caffeinate -i by hand'\n",
+        "ACTIONS = ('say', 'notify')\nNAMES = {'defaults', 'station'}\n"
+        "SPOKEN = 'say' in ('say', 'speak')\nWHERE = 'run /usr/bin/caffeinate -i by hand'\n",
         encoding="utf-8",
     )
-    assert run(tree).returncode == 0  # in platform, a word in a list or a sentence: all fine
+    assert run(tree).returncode == 0  # in platform, words in a tuple or a sentence: all fine
 
     (tree / "src/wavescribe/pipeline.py").write_text(
-        "import subprocess\nAWAKE = '/usr/bin/caffeinate'\n"
-        "subprocess.run(['ioreg', '-l'])\nsubprocess.run(('say', '-v', '?'))\n",
+        "import subprocess\nAWAKE = '/usr/bin/caffeinate'\nUSB = ['ioreg', '-l']\n"
+        "subprocess.run(['vm_stat'])\nsubprocess.run(('say', 'hello'))\n"
+        "subprocess.run(['osascript'] + ['-e', 'beep'])\n",
         encoding="utf-8",
     )
     done = run(tree)
     assert done.returncode == 1
     said = [line.rpartition(": ")[2] for line in done.stdout.splitlines() if "programs:" in line]
-    assert sorted(said) == [
+    assert sorted(said) == [  # by its path, with an option, given to a call, joined to more
         "pipeline runs /usr/bin/caffeinate.",
         "pipeline runs ioreg.",
+        "pipeline runs osascript.",
         "pipeline runs say.",
+        "pipeline runs vm_stat.",
     ]
 
 

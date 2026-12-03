@@ -1,7 +1,8 @@
 // Search everything kept (SQLite FTS5 on the source text and every translation).
 import { useEffect, useState } from "react";
 import { playReplay } from "../lib/audio";
-import { fetchRead } from "../lib/auth";
+import { resultOf } from "../lib/heard";
+import { v1 } from "../lib/http";
 import { sameLang, shownLang } from "../lib/lang";
 import { S } from "../lib/live";
 import { P } from "../lib/prefs";
@@ -16,7 +17,10 @@ import { HintChip } from "./Column";
 import { markWords, snippet } from "./text";
 import { T } from "./strings";
 
-const SEARCH_LIMIT = 60; // the server's (web/server.py, _search)
+const SEARCH_LIMIT = 60;
+// What the server searches for at most, in characters (GET /api/v1/search's q): a longer search
+// is cut to it, as the page's own route did, rather than refused.
+const SEARCH_CHARS = 200;
 
 type State = { q: string; hits: SearchHit[] | null; error: string | null };
 
@@ -26,12 +30,9 @@ export function Search({ q }: { q: string }) {
   useEffect(() => {
     let live = true;
     setSt({ q, hits: null, error: null });
-    fetchRead(`/api/search?q=${encodeURIComponent(q)}`)
-      .then(async (r) => {
-        if (!r.ok) throw new Error((await r.json().catch(() => ({}))).error || "Search failed.");
-        return r.json();
-      })
-      .then((hits: SearchHit[]) => live && setSt({ q, hits, error: null }))
+    const words = Array.from(q).slice(0, SEARCH_CHARS).join("");
+    v1("GET", "/api/v1/search", { query: { q: words, limit: SEARCH_LIMIT } })
+      .then((r) => live && setSt({ q, hits: r.results.map(resultOf), error: null }))
       .catch((e) => live && setSt({ q, hits: [], error: e.message }));
     return () => {
       live = false;

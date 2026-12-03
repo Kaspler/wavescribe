@@ -2,8 +2,9 @@
 // screens and lead the station list on phones.
 import { useEffect, useRef, useState } from "react";
 import { playReplay } from "../lib/audio";
-import { fetchRead } from "../lib/auth";
 import { skippedChecks, droppedWords } from "../lib/behind";
+import { alertOf } from "../lib/heard";
+import { v1 } from "../lib/http";
 import { langNameEn, sameLang } from "../lib/lang";
 import { S, running, setNotice } from "../lib/live";
 import { canMute, isMuted } from "../lib/mutes";
@@ -51,12 +52,13 @@ export const recentAlerts = () => alertList().list.filter((a) => recent(a) && a.
 
 /** Opens the page at one alert (#/alert/<id>, an alert's page_url): the alerts show it, open and
  * marked, and its station's column scrolls to what was said. One older than the page loaded is
- * asked for; one no longer kept says so. */
+ * asked for (GET /api/v1/alerts/{id}); one no longer kept, or not given to this reader, says so. */
 export async function openAlert(id: number) {
   let a = S.alerts.get(id);
   if (!a) {
-    const r = await fetchRead(`/api/alerts/${id}`).catch(() => null);
-    a = r?.ok ? ((await r.json()) as Alert) : undefined;
+    a = await v1("GET", "/api/v1/alerts/{id}", { params: { id: String(id) } })
+      .then(alertOf)
+      .catch(() => undefined);
   }
   if (!a) {
     V.alert = null;

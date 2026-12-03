@@ -17,7 +17,7 @@ as a quiet radio. Only the points are read aloud. It covers only radio that may 
 machine, as if another machine had asked: nobody chose to hear it at that moment, and anyone
 in the room hears it or sees it on the screen. Wavescribe reads the table when it starts.
 
-The page sets it too (``/api/manage/digest/schedule``): its table, kept in ``config/ui.toml``
+The page sets it too (``/api/v1/digest/schedule``): its table, kept in ``config/ui.toml``
 as ``[alerts.digest]``, takes the place of the file's whole, or switches it off, and takes
 effect at once: the scheduler running is stopped (``Scheduler.stop``) and another started.
 """

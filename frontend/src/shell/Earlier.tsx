@@ -1,13 +1,15 @@
 // Read → Earlier: go to a moment and read what the shown stations said around it, with the
 // summaries and alerts kept from before. A day (from the days they have text on), a part of the
-// day or a time, or a drag across the day with its alerts marked; each column is the station's
-// window around that moment (GET /api/history?station=&at=). Past summaries open in the summary
-// panel as a fresh one does. At #/earlier, behind Read's Live / Earlier switch (shell/ReadBar.tsx).
+// day or a time, or a drag across the day with its alerts marked (GET /api/v1/alerts); each
+// column is the station's window around that moment (GET /api/v1/utterances?stations=&at=). The
+// days come from GET /api/v1/utterances/days, the summaries kept from GET /api/v1/digests; one
+// opens in the summary panel as a fresh one does. At #/earlier, behind Read's Live / Earlier
+// switch (shell/ReadBar.tsx).
 import { Achievements } from "../radio/setup/AlongTheWay";
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
-import { fetchRead } from "../lib/auth";
+import { alertOf } from "../lib/heard";
 import { langNameEn, shownLang } from "../lib/lang";
-import { S } from "../lib/live";
+import { S, linesAt } from "../lib/live";
 import { P } from "../lib/prefs";
 import { go } from "../lib/router";
 import { emit, useTopics } from "../lib/store";
@@ -15,7 +17,7 @@ import { hm, whenLabel } from "../lib/time";
 import type { Alert, Station, Utterance } from "../lib/types";
 import { V } from "../lib/view";
 import { Input, cx } from "../components/ui";
-import { type Any, get } from "../lib/http";
+import { type Any, v1 } from "../lib/http";
 import { SEV_WORD, human } from "../reading/Alerts";
 import { quoteSpans } from "../reading/alertText";
 import { ParaView, group, langPair } from "../reading/Column";
@@ -50,13 +52,7 @@ const TZ = (() => {
 })();
 const DAYS_SHOWN = 6;
 
-async function readJson<T>(url: string): Promise<T> {
-  const r = await fetchRead(url);
-  if (!r.ok) throw new Error(`${r.status}`);
-  return (await r.json()) as T;
-}
-
-/** A summary kept, as GET /api/digest/past lists it. */
+/** A summary kept, as GET /api/v1/digests lists it. */
 interface Past {
   id: number;
   request_id: string;
@@ -90,10 +86,8 @@ export function Earlier({ ids }: { ids: string[] }) {
     let live = true;
     Promise.all(
       shown.map((id) =>
-        readJson<{ days: Day[] }>(
-          `/api/history/days?station=${encodeURIComponent(id)}${TZ ? `&tz=${encodeURIComponent(TZ)}` : ""}`,
-        )
-          .then((r) => r.days)
+        v1("GET", "/api/v1/utterances/days", { query: { station: id, tz: TZ || undefined } })
+          .then((r): Day[] => r.days)
           .catch(() => [] as Day[]),
       ),
     ).then((lists) => {
@@ -107,16 +101,16 @@ export function Earlier({ ids }: { ids: string[] }) {
     };
   }, [key]);
   useEffect(() => {
-    readJson<Alert[]>("/api/alerts")
-      .then(setAlerts)
+    v1("GET", "/api/v1/alerts")
+      .then((r) => setAlerts(r.alerts.filter((a) => a.id != null).map(alertOf)))
       .catch(() => setAlerts([]));
-    readJson<Past[]>("/api/digest/past?limit=20")
-      .then(setPast)
+    v1("GET", "/api/v1/digests", { query: { limit: 20 } })
+      .then((r) => setPast(r.digests as unknown as Past[]))
       .catch(() => setPast([]));
   }, []);
   useEffect(() => {
     if (S.manage)
-      get("/status")
+      v1("GET", "/api/v1/health")
         .then((s: Any) => setKept(keptWords(s?.store?.retention)))
         .catch(() => {});
   }, [S.manage]);
@@ -337,9 +331,7 @@ function EarlierColumn({ st, at }: { st: Station; at: number }) {
   useEffect(() => {
     let live = true;
     setFailed(false);
-    readJson<Utterance[]>(
-      `/api/history?station=${encodeURIComponent(st.id)}&at=${Math.round(at)}&limit=60`,
-    )
+    linesAt(st.id, Math.round(at), 60)
       .then((r) => {
         if (live) setRows(r);
       })
@@ -408,7 +400,9 @@ const pastTitle = (p: Past) =>
 /** The summaries kept, newest first; one opens in the summary panel, as a fresh one does. */
 function PastSummaries({ list }: { list: Past[] | null }) {
   const open = async (p: Past) => {
-    const one = await readJson<unknown>(`/api/digest/past/${p.id}`).catch(() => null);
+    const one = await v1("GET", "/api/v1/digests/{id}", { params: { id: String(p.id) } }).catch(
+      () => null,
+    );
     const answer = answerOf(one);
     if (!answer) return;
     Sm.job = {

@@ -19,7 +19,7 @@ from typing import Any
 
 import pytest
 
-from tests.pipeline.test_ask import FakeLlm, llm_server, post_question, stocked_store
+from tests.pipeline.test_ask import FakeLlm, llm_node, post_question, stocked_store
 from tests.pipeline.test_pipeline import ENTRY, FakeTranslator, fake_pipeline, station
 from tests.pipeline.test_pipeline import PLAN as PIPELINE_PLAN
 from tests.pipeline.test_translation_pause import held, logged, started
@@ -138,14 +138,16 @@ def free_places(hub) -> bool:
 
 def test_the_page_closing_stops_the_answer_and_frees_its_place(tmp_path: Path) -> None:
     store = stocked_store(tmp_path)
-    server, hub, pipeline = llm_server(store)
+    node = llm_node(store)
+    hub = node.app.hub
     llm = Writing(pause=0.02)  # 8 s for the whole answer
     hub.asker, _ = asker_of(store, llm, run_now=True)
     body = json.dumps({"question": "water?"}).encode()
     try:
-        with socket.create_connection(server.server_address, timeout=10) as s:
+        with socket.create_connection(node.server.server_address, timeout=10) as s:
             s.sendall(
-                b"POST /api/ask HTTP/1.1\r\nHost: 127.0.0.1\r\nX-Wavescribe: 1\r\n"
+                b"POST /api/v1/ask HTTP/1.1\r\nHost: 127.0.0.1\r\nX-Wavescribe: 1\r\n"
+                b"Accept: text/event-stream\r\n"
                 b"Content-Type: application/json\r\nContent-Length: %d\r\n\r\n%s"
                 % (len(body), body)
             )
@@ -157,9 +159,7 @@ def test_the_page_closing_stops_the_answer_and_frees_its_place(tmp_path: Path) -
         wait_for(llm.ended.is_set)  # and writes no more
         assert llm.wrote < 50
     finally:
-        hub.close()
-        pipeline.stop()
-        server.shutdown()
+        node.close()
         store.close()
 
 
@@ -167,13 +167,14 @@ def test_a_question_out_of_time_says_it_was_stopped_and_frees_its_place(
     tmp_path: Path, monkeypatch, caplog
 ) -> None:
     store = stocked_store(tmp_path)
-    server, hub, pipeline = llm_server(store)
+    node = llm_node(store)
+    hub = node.app.hub
     monkeypatch.setattr(web_server, "ASK_TIMEOUT_S", 0.6)
     caplog.set_level("INFO", logger="wavescribe.ask")
     llm = Writing(pause=0.02)
     hub.asker, _ = asker_of(store, llm, run_now=True)
     try:
-        resp = post_question(server, {"X-Wavescribe": "1"})
+        resp = post_question(node, {"X-Wavescribe": "1"})
         text = resp.read().decode()
         last = json.loads(text.rsplit("event: error\ndata: ", 1)[1].split("\n")[0])
         assert last["code"] == "timeout"
@@ -183,20 +184,19 @@ def test_a_question_out_of_time_says_it_was_stopped_and_frees_its_place(
         assert llm.wrote < PIECES
         assert [f["why"] for f in logged(caplog, "ask_stopped")] == [TIME_UP]
     finally:
-        hub.close()
-        pipeline.stop()
-        server.shutdown()
+        node.close()
         store.close()
 
 
 def test_a_question_that_never_began_says_the_model_was_busy(tmp_path: Path, monkeypatch) -> None:
     store = stocked_store(tmp_path)
-    server, hub, pipeline = llm_server(store)
+    node = llm_node(store)
+    hub = node.app.hub
     monkeypatch.setattr(web_server, "ASK_TIMEOUT_S", 0.3)
     llm = Writing()
     hub.asker, waiting = asker_of(store, llm)  # the model is busy: it waits its turn
     try:
-        text = post_question(server, {"X-Wavescribe": "1"}).read().decode()
+        text = post_question(node, {"X-Wavescribe": "1"}).read().decode()
         last = json.loads(text.rsplit("event: error\ndata: ", 1)[1].split("\n")[0])
         assert last["error"].startswith("No answer in ")
         assert "the model was busy with other work all that time" in last["error"]
@@ -204,9 +204,7 @@ def test_a_question_that_never_began_says_the_model_was_busy(tmp_path: Path, mon
         waiting.pop()(llm)  # its turn comes: it ends at once, and its place is free
         assert llm.prompts == [] and free_places(hub)
     finally:
-        hub.close()
-        pipeline.stop()
-        server.shutdown()
+        node.close()
         store.close()
 
 

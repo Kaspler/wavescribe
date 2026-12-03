@@ -2,12 +2,13 @@
 // open in this browser (tabs.ts).
 import { takeAlert } from "./alerts";
 import { fetchRead, onWanted, streamWantsToken, ticketed, wanted } from "./auth";
-import { ApiError, request } from "./http";
+import { ApiError, v1 } from "./http";
 import { CAUGHT, feedOf } from "./caught";
+import { lineOf } from "./heard";
 import { sameLang } from "./lang";
 import { withChange } from "./rds";
 import { P, setPrefs } from "./prefs";
-import { switchOnFor } from "./startRefusal";
+import { switchesOn } from "./startRefusal";
 import { waitsForTerms } from "./waitsForTerms";
 import { emit } from "./store";
 import { type Conn, type Env, type Shared, type Sink, share } from "./tabs";
@@ -82,19 +83,36 @@ export function setNotice(text: string, switchOn: string | null = null) {
 
 const STARTS_ON_RESUME = "Saved: it starts when listening resumes.";
 
-/** POSTs a station action; shows the server's reason when it refuses. True when it was done. */
-export async function postAction(url: string, body?: unknown): Promise<boolean> {
+/** Does a control through /api/v1 and says the server's reason where it refuses; true when it
+ * was done. `start`: the station a Start is for, so "Switch it on" can be offered beside it. */
+async function done(call: () => Promise<unknown>, start: string | null = null): Promise<boolean> {
   try {
-    await request("POST", url, body);
+    await call();
   } catch (e) {
     if (!(e instanceof ApiError)) setNotice("Couldn't reach Wavescribe: is it still running?");
     // Waiting for the terms of use: their own panel asks (terms/TermsAsk.tsx), not this notice.
-    else if (!waitsForTerms(e)) setNotice(e.message, switchOnFor(url, e.data));
+    else if (!waitsForTerms(e)) setNotice(e.message, start && switchesOn(e.data) ? start : null);
     return false;
   }
-  if (paused() && /\/stations\/[^/]+\/start$/.test(url)) setNotice(STARTS_ON_RESUME);
+  if (start && paused()) setNotice(STARTS_ON_RESUME);
   return true;
 }
+
+/** Start pressed (POST /api/v1/stations/{id}/start): the station starts in its own mode, or,
+ * `listenOnly`, only to play for this run. True when it was done. */
+export const pressStart = (id: string, listenOnly = false): Promise<boolean> =>
+  done(
+    () =>
+      v1("POST", "/api/v1/stations/{id}/start", {
+        params: { id },
+        body: listenOnly ? { listen_only: true } : undefined,
+      }),
+    id,
+  );
+
+/** Stop pressed (POST /api/v1/stations/{id}/stop). True when it was done. */
+export const pressStop = (id: string): Promise<boolean> =>
+  done(() => v1("POST", "/api/v1/stations/{id}/stop", { params: { id } }));
 
 /** The language a first visit reads in: the reader's own, if a station is translated into it,
  * else the most common first translation target. Null while no station is translated at all
@@ -243,17 +261,24 @@ function upsertAlert(a: Alert) {
   emit("alerts");
 }
 
+/** One station's lines from the store (or Caught on the air's), oldest first: those just before a
+ * line, about one or about a moment, as GET /api/v1/utterances reads a window. */
+async function windowOf(
+  id: string,
+  window: { before_id: number } | { around_id: number } | { at: number },
+  limit?: number,
+): Promise<Utterance[]> {
+  const r = await v1("GET", "/api/v1/utterances", { query: { stations: [id], ...window, limit } });
+  return r.utterances.map(lineOf);
+}
+
 /** Older text for one station, from the store; returns how many arrived. A failed request throws,
  * so it isn't mistaken for the start of the history. */
 export async function loadEarlier(id: string): Promise<number> {
   const list = S.utts[id] || [];
   const oldest = list.find((u) => u.id != null);
   if (!oldest) return 0;
-  const r = await fetchRead(
-    `/api/history?station=${encodeURIComponent(id)}&before_id=${oldest.id}`,
-  );
-  if (!r.ok) throw new Error(`the server answered ${r.status}`);
-  const older: Utterance[] = await r.json();
+  const older = await windowOf(id, { before_id: oldest.id! });
   if (!older.length) return 0;
   older.forEach((u) => S.index.set(u.key, u));
   S.utts[id] = [...older, ...list];
@@ -275,12 +300,8 @@ export async function refreshLines(id: string, ids: number[]): Promise<number> {
     const hi = Math.max(...loaded.map((u) => u.id!));
     const lo = Math.min(...loaded.map((u) => u.id!));
     const span = Math.min(100, list.filter((u) => u.id != null && u.id >= lo && u.id <= hi).length);
-    const r = await fetchRead(
-      `/api/history?station=${encodeURIComponent(id)}&before_id=${hi + 1}&limit=${span}`,
-    );
-    if (!r.ok) break;
-    const fresh: Utterance[] = await r.json();
-    if (!Array.isArray(fresh) || !fresh.length) break;
+    const fresh = await windowOf(id, { before_id: hi + 1 }, span).catch(() => []);
+    if (!fresh.length) break;
     const cur = S.utts[id] || [];
     for (const u of fresh) {
       if (u.id == null || !want.has(u.id)) continue;
@@ -403,19 +424,19 @@ function showConn() {
 let shared: Shared | null = null;
 
 /** The lines around one stored segment, for showing a line that is no longer loaded; null where
- * the server doesn't serve them (an older one ignores around_id and sends the newest instead). */
+ * that line isn't among them (no longer kept, or not given to this reader) or none can be read. */
 export async function linesAround(
   id: string,
   seg: number,
   limit = 60,
 ): Promise<Utterance[] | null> {
-  const r = await fetchRead(
-    `/api/history?station=${encodeURIComponent(id)}&around_id=${seg}&limit=${limit}`,
-  );
-  if (!r.ok) return null;
-  const list: Utterance[] = await r.json();
-  return Array.isArray(list) && list.some((u) => u.id === seg) ? list : null;
+  const list = await windowOf(id, { around_id: seg }, limit).catch(() => null);
+  return list?.some((u) => u.id === seg) ? list : null;
 }
+
+/** One station's lines about a moment (seconds since 1970), oldest first: Read → Earlier. */
+export const linesAt = (id: string, at: number, limit: number): Promise<Utterance[]> =>
+  windowOf(id, { at }, limit);
 
 /** One live event, from this tab's stream or passed on by the tab that holds it. */
 export function takeEvent(name: string, data: string) {
@@ -457,16 +478,17 @@ export function connect() {
 
 /** Starts a station in its own mode: one started only to play is written down from now on. */
 export async function startStation(id: string) {
-  if (await postAction(`/api/stations/${id}/start`)) await stationsChanged().catch(() => {});
+  if (await pressStart(id)) await stationsChanged().catch(() => {});
 }
 
 /** Whether all listening is paused on this Wavescribe. */
 export const paused = () => !!S.status?.paused;
 
-/** Pauses all listening on this machine, or resumes it (POST /api/pause, /api/resume). The
+/** Pauses all listening on this machine, or resumes it (POST /api/v1/pause, /resume). The
  * status that follows says so too; this shows it at once. */
 export async function setPaused(on: boolean) {
-  if (!(await postAction(on ? "/api/pause" : "/api/resume")) || !S.status) return;
+  const asked = () => (on ? v1("POST", "/api/v1/pause") : v1("POST", "/api/v1/resume"));
+  if (!(await done(asked)) || !S.status) return;
   S.status = {
     ...S.status,
     paused: on,
@@ -481,14 +503,14 @@ export async function setPaused(on: boolean) {
  * then started, as Start was pressed for. */
 export async function switchOnAndStart(id: string) {
   setNotice("");
-  if (await postAction(`/api/manage/stations/${encodeURIComponent(id)}`, { disabled: null }))
-    await startStation(id);
+  const on = () =>
+    v1("POST", "/api/v1/stations/{id}", { params: { id }, body: { disabled: false } });
+  if (await done(on)) await startStation(id);
 }
 
 /** Start, pressed in a station list on a station its receiver doesn't hear where it is tuned:
  * the move that brings it back (MoveThere, in its column, which the caller opens) is pressed
- * there, where the server's question fits when the move leaves other stations out. Only this
- * machine's page moves a receiver: the reading route refuses such a start. */
+ * there, where the server's question fits when the move leaves other stations out. */
 export function startThere(id: string) {
   S.startThere = id;
   emit("startThere");

@@ -1,3 +1,5 @@
 # Data files stay exactly as the scripts and tests that write them leave them.
 *.json
 public/
+# Made by scripts/openapi_types.py, and held to its output by the commit checks.
+src/lib/api-types.ts

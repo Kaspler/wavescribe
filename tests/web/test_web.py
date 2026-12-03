@@ -63,6 +63,8 @@ def request(
 
 
 def test_page_state_start_station_and_live_events() -> None:
+    import pytest
+
     audio = np.concatenate([silence(0.5), tone(2), silence(1), tone(2), silence(1)])
     server, hub, pipeline = start_server(audio)
     try:
@@ -82,9 +84,10 @@ def test_page_state_start_station_and_live_events() -> None:
         assert events.status == 200
 
         # A cross-site form can't set the header, so a POST without it is refused.
-        assert request(server, "POST", "/api/stations/a/start", headers={})[0] == 403
-        assert request(server, "POST", "/api/stations/a/start") == (200, b'{"ok": true}')
-        assert request(server, "POST", "/api/stations/b/start")[0] == 409
+        assert request(server, "POST", "/api/pause", headers={})[0] == 403
+        hub.start_station("a")
+        with pytest.raises(ValueError, match="no asr model"):
+            hub.start_station("b")
 
         seen: list[dict] = []
         event = None
@@ -152,7 +155,7 @@ def test_store_backs_history_search_and_replay(tmp_path: Path) -> None:
     store = Store(tmp_path / "w.db", archive=archive)
     server, hub, pipeline = start_server(audio, store)
     try:
-        assert request(server, "POST", "/api/stations/a/start")[0] == 200
+        hub.start_station("a")
         finals = wait_for_finals(hub, 2)
         assert [u["text"] for u in finals] == ["2s", "3s"]
         assert all(u["key"] == f"a:{u['id']}" for u in finals)  # live keys match stored ones
@@ -180,7 +183,7 @@ def test_lan_viewers_are_read_only(monkeypatch) -> None:
     monkeypatch.setattr(Handler, "_is_local", lambda _self: False)
     try:
         assert json.loads(request(server, "GET", "/api/state")[1])["can_control"] is False
-        status, body = request(server, "POST", "/api/stations/a/start")
+        status, body = request(server, "POST", "/api/pause")
         assert status == 403 and b"read-only" in body
         assert hub.status()["stations"] == {}
     finally:
@@ -542,7 +545,7 @@ def test_why_a_model_did_not_load_stays_on_this_machine(monkeypatch) -> None:
     audio = np.concatenate([silence(0.5), tone(2), silence(1)])
     server, hub, pipeline = start_server(audio, transcriber=unloadable)
     try:
-        assert request(server, "POST", "/api/stations/a/start")[0] == 200
+        hub.start_station("a")
         wait_for(lambda: hub.status()["models"]["errors"], 15)
         here = json.loads(request(server, "GET", "/api/state")[1])["status"]["models"]["errors"]
         [(model, why)] = here.items()

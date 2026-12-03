@@ -33,7 +33,7 @@ def since(text: str, *, now: datetime | None = None) -> float:
 
 
 def body(args: argparse.Namespace) -> dict[str, Any]:
-    """The request ``POST /api/digest`` takes, from the command's options."""
+    """The request ``POST /api/v1/digest`` takes, from the command's options."""
     out: dict[str, Any] = {"kind": "now" if args.now else "digest"}
     if args.stations:
         out["stations"] = [s.strip() for s in args.stations.split(",") if s.strip()]

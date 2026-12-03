@@ -27,7 +27,11 @@ or of its translation. It shows nothing of routes, answers or forms it doesn't t
   the feed gives them to another machine (``read_along``).
 
 The line, said on the tuned station (private radio, kept here) with its translation, is kept
-before the first walk and heard again live for the events stream and the agent's wait.
+before the first walk and heard again live for the events stream and the agent's wait. An alert
+rule matches it by a word of it, and a line of the broadcast station on A after it: one alert,
+first heard on private radio, which each alert a line's hit names (``hits_named``) opens for
+the same caller, the walking token and the reader. Each alert read says of its delivery only
+whether each action worked, and where its words matched only where its words are given.
 
 Then the barred token alone (``refused_alike``): each verb aimed at private radio (Hear it, its
 scan and lockout, a tune, the hand tuner, its scan and lockout, adding a station, a look at a
@@ -83,6 +87,7 @@ from tests.support.v1 import Unlimited, call, token
 from tests.support.wait import wait_for
 from tests.support.withheld import (
     DEVICES,
+    LONG,
     NOTED_HZ,
     RECEIVER_HZ,
     SAVED_HZ,
@@ -92,6 +97,7 @@ from tests.support.withheld import (
     UNHEARD,
     Withheld,
     edges,
+    figures,
     world,
     written,
 )
@@ -124,6 +130,10 @@ GIVEN = frozenset({"broadcast", "amateur"})  # the kinds the barred token is giv
 SAID = "Am Leuchtturm der Nordmole wartet die Fähre, sagt sie auf MHz"
 TRANSLATION = "The ferry waits at the lighthouse on the north breakwater, it says"
 SAID_WORDS = ("leuchtturm", "nordmole", "lighthouse", "breakwater")
+# An alert rule the line said matches by a word of it that isn't one of those, and a line of the
+# broadcast station on A after it that matches it too: one alert, first heard on private radio.
+RULE = {"id": "ferry", "terms": {"de": ["Fähre"]}, "severity": "high"}
+ALSO = "Die Fähre fährt heute nicht"
 
 QUERIES: dict[str, str] = {  # what each GET route that needs a query is given
     "GET /search": "q=MHz",
@@ -285,7 +295,6 @@ LEFT_OUT: dict[str, str] = {
 REFUSED = {
     "GET /catalog/models /catalog/models": 400,  # the model hub is online: not reached here
     "GET /digests/{id} /digests/1": 404,  # no digest is made here
-    "GET /alerts/{id} /alerts/1": 404,  # nor is an alert raised
     "GET /hear/{id} /hear/trial.00000000": 404,  # no address is heard here
     "POST /receivers/{id}/move /receivers/b/move [pinned]": 409,  # code pinned
 }
@@ -327,21 +336,23 @@ def words_in(text: str) -> list[tuple[str, int, int]]:
 def found(
     text: str, hz: dict[str, tuple[int, ...]], forms: dict[str, tuple[str, ...]]
 ) -> list[str]:
-    """Each place ``text`` says, with the words around it: any number within 2 Hz of one of its
-    frequencies, or, of a place that spans (a receiver's window, a range swept), any number to
-    four figures inside that span where the kind of radio isn't one the barred token is given
-    (a midpoint, an edge rounded), read as Hz, kHz or MHz; or one of its written ``forms`` (as
-    a view rounds it, as an id carries it). A fraction's trailing zeros are no figures: 400.0,
-    a band's edge in the band plan, says no more than 400."""
+    """Each place ``text`` says, with the words around it: of the numbers written to ``LONG``
+    figures or more (a shorter one a measure, a time or a count holds by chance), read as Hz,
+    kHz or MHz, any within 2 Hz of one of its frequencies or, of a place that spans (a
+    receiver's window, a range swept), any inside that span where the kind of radio isn't one
+    the barred token is given (a midpoint, an edge rounded); or one of its written ``forms`` (as
+    a view rounds it, as an id carries it). Zeros that lead or trail are no figures: 400.0, a
+    band's edge in the band plan, says no more than 400."""
     at: set[tuple[str, int, int]] = set()
     spans = {place: (min(v), max(v)) for place, v in hz.items() if len(v) > 1}
     for m in NUMBER.finditer(text):
-        written_as = m.group().rstrip("0").rstrip(".") if "." in m.group() else m.group()
-        x, figures = float(m.group()), len(re.sub(r"\D", "", written_as).lstrip("0"))
+        if figures(m.group()) < LONG:
+            continue
+        x = float(m.group())
         read = (x, x * 1e3, x * 1e6)
         for place, values in hz.items():
             lo, hi = spans.get(place, (math.inf, -math.inf))
-            inside = figures >= 4 and any(
+            inside = any(
                 lo - 2 <= f <= hi + 2 and bandplan.privacy_of(f, "cept") not in GIVEN for f in read
             )
             if inside or any(min(abs(f - v) for f in read) <= 2 for v in values):
@@ -364,6 +375,7 @@ class Walk:
         self.bodies: dict[str, tuple[str, int, Any]] = {}
         self.sent: dict[str, Any] = {}  # each request's body, by label
         self.reader: Walk | None = None  # the reader's answers, beside it (``read_along``)
+        self.named: dict[int, int] = {}  # each alert its lines' hits name -> its status to it
         stations = self.by("GET", "/stations")["stations"]
         self.name = next(s["name"] for s in stations if s["id"] == w.station)
         self.covered_name = next(s["name"] for s in stations if s["id"] == w.covered)
@@ -409,7 +421,7 @@ class Walk:
             return [{"id": self.w.station}]
         given = {
             "GET /digests/{id}": "1",  # no digest is made here
-            "GET /alerts/{id}": "1",  # nor is an alert raised
+            "GET /alerts/{id}": "1",  # the alert the line said raised
             "GET /hear/{id}": "trial.00000000",  # no address is heard here
             "GET /models/{id}/remove": "m",  # the one model of the stand-in registry
         }
@@ -475,17 +487,59 @@ class Walk:
 
 
 def say(w: Withheld) -> None:
-    """``SAID`` heard on the tuned station, with ``TRANSLATION``: kept, and sent to the live
-    events, as the running app does with a line it hears."""
-    st, t = w.node.app.config.get(w.station), time.time() - 30
-    samples = np.zeros(16000, dtype=np.float32)
-    u = Utterance(st.id, 1, samples, t_start=t, t_end=t + 1, ready_at=t + 1.5)
-    r = Result(st, u, Transcript(SAID, "de-DE", "fake-asr"), timings={"asr_ms": 12.0})
-    r.translations["en"], r.translations_model = TRANSLATION, "fake-mt"
-    hub = w.node.app.hub
-    hub.store_transcript(r)
-    hub.store.add_translations(r)
-    hub.on_result(r)
+    """``SAID`` heard on the tuned station, with ``TRANSLATION``, then ``ALSO`` on the broadcast
+    station on A: kept, read by the rules (``RULE``: one alert, first heard on the tuned
+    station), and sent to the live events, as the running app does with a line it hears."""
+    app, t = w.node.app, time.time() - 30
+    if all(r["id"] != RULE["id"] for r in call(w.node, "GET", "/rules", w.every)[1]["rules"]):
+        assert call(w.node, "POST", "/rules", token(w.node, "admin"), body=RULE)[0] == 200
+    valley = next(s for s in app.config.stations if s.name == UNHEARD)
+    for i, (st, said, english) in enumerate(
+        ((app.config.get(w.station), SAID, TRANSLATION), (valley, ALSO, "The ferry isn't running"))
+    ):
+        samples = np.zeros(16000, dtype=np.float32)
+        u = Utterance(st.id, 1, samples, t_start=t + i, t_end=t + i + 1, ready_at=t + i + 1.5)
+        r = Result(st, u, Transcript(said, "de-DE", "fake-asr"), timings={"asr_ms": 12.0})
+        r.translations["en"], r.translations_model = english, "fake-mt"
+        app.hub.store_transcript(r)
+        assert app.alerter is not None
+        app.alerter.on_transcript(r)
+        app.hub.store.add_translations(r)
+        app.hub.on_result(r)
+    wait_for(lambda: [len(a["stations"]) for a in app.store.alerts()] == [2])
+
+
+def alerts_read(k: Walk) -> list[dict[str, Any]]:
+    """The alerts ``GET /alerts`` and ``GET /alerts/{id}`` gave the walk."""
+    out = []
+    for key, status, data in k.bodies.values():
+        if key == "GET /alerts" and status == 200:
+            out += data["alerts"]
+        elif key == "GET /alerts/{id}" and status == 200:
+            out.append(data)
+    return out
+
+
+def hits_named(w: Withheld, k: Walk) -> dict[int, int]:
+    """Each alert a hit of a line in the walk's answers names, and how ``GET /alerts/{id}``
+    answers it to the same caller: 200 for each, or a hit points at an alert it isn't given."""
+    named: set[int] = set()
+
+    def look(x: Any) -> None:
+        if isinstance(x, dict):
+            hits = x.get("hits")
+            if isinstance(hits, list):
+                named.update(h["alert"] for h in hits if isinstance(h, dict) and "alert" in h)
+            for v in x.values():
+                look(v)
+        elif isinstance(x, list):
+            for v in x:
+                look(v)
+
+    for key, _, data in k.bodies.values():
+        if key != "GET /openapi.json":  # its examples name none here
+            look(data)
+    return {a: call(w.node, "GET", f"/alerts/{a}", k.who)[0] for a in sorted(named)}
 
 
 def said_in(k: Walk) -> list[str]:
@@ -601,6 +655,7 @@ def walk(w: Withheld, who: str, admin: str) -> tuple[Walk, int]:
     k.gets()
     k.agent()  # the agent tools, while the line said is kept
     k.reader = read_along(w, k)  # and the reader, with no token
+    k.named, k.reader.named = hits_named(w, k), hits_named(w, k.reader)
 
     k.by("POST", "/radio/policy/private", {"text_days": "never"}, tok=token(w.node, "admin"))
     assert bandplan.POLICIES["private"].text_days == 0  # from here, no place in the log
@@ -670,36 +725,31 @@ def walk(w: Withheld, who: str, admin: str) -> tuple[Walk, int]:
 
 def told(k: Walk) -> dict[str, list[str]]:
     """The places each answer of the walk says, by label; a not_given refusal's frequency,
-    the request's own, apart (``refused_alike`` holds every such refusal to one sentence)."""
+    the request's own, apart (``refused_alike`` holds every such refusal to one sentence), and
+    each size read as the size it is (``sizes_apart``)."""
     out: dict[str, list[str]] = {}
-    for label, (key, status, data) in k.bodies.items():
-        data = machine_apart(key, own_frequency_apart(status, data, k.sent.get(label)))
+    for label, (_, status, data) in k.bodies.items():
+        data = sizes_apart(own_frequency_apart(status, data, k.sent.get(label)))
         hits = found(json.dumps(data, ensure_ascii=False), k.hz, k.forms)
         if hits:
             out[label] = hits
     return out
 
 
-# Where this machine's measures of itself are given: the resource monitor's reading
-# (``system``: load, memory, disk, use, power, the network), Wavescribe's memory from it
-# (``memory``) and its last hour of readings (``history``), in ``GET /health`` (app.py
-# ``status_view``). Never a place whatever their value, though any of them can fall inside the
-# world's windows: a load of 164.39 inside a receiver's (162.3 to 164.7 MHz), a process of 400
-# to 413 MB inside those around 400 to 413 MHz.
-MACHINE = {"GET /health": ("system", "memory", "history")}
-
-
-def machine_apart(key: str, data: Any) -> Any:
-    """Route ``key``'s answer without the blocks that hold this machine's measures of itself
-    (``MACHINE``), each as a whole; any other answer as it is."""
-    if not isinstance(data, dict) or key not in MACHINE:
-        return data
-    return {f: v for f, v in data.items() if f not in MACHINE[key]}
-
-
-def told_of(key: str, data: Any, k: Walk) -> list[str]:
-    """The places route ``key``'s answer ``data`` says as ``told`` reads it."""
-    return found(json.dumps(machine_apart(key, data), ensure_ascii=False), k.hz, k.forms)
+def sizes_apart(x: Any) -> Any:
+    """``x`` without its sizes, at any depth: a whole number under a key that counts bytes
+    (``db_bytes``, ``audio_bytes``). A size is no place, though a count of bytes has as many
+    figures as a place may and can land in a window read as kHz or Hz (the store's 167936 bytes
+    as 167.936 MHz, inside receiver B's); a place said under such a key is no size, and stays."""
+    if isinstance(x, dict):
+        return {
+            k: sizes_apart(v)
+            for k, v in x.items()
+            if not (str(k).endswith("_bytes") and isinstance(v, int) and not isinstance(v, bool))
+        }
+    if isinstance(x, list):
+        return [sizes_apart(v) for v in x]
+    return x
 
 
 def own_frequency_apart(status: int, data: Any, sent: Any) -> Any:
@@ -724,31 +774,38 @@ def every_form(hz: int) -> tuple[str, ...]:
 
 
 def detector_checked(k: Walk) -> None:
-    """The detector hides no leak in this world: every place is precise (four figures or more
-    in MHz, never a whole or round one, whose leak could read as a band's edge), each is flagged
-    in every form (``every_form``) and, of a place that spans, a number near each edge inside it
-    where the kind there isn't given; a band plan's own edge is not, nor a log line's measure
-    (``unmeasured``)."""
-    # A load, a process and memory whose figures fall inside the world's windows: the detector
-    # reads them as places, so the walk leaves this machine's measures out of what it reads
-    # (``told``), and only those.
+    """The detector hides no leak in this world: every place is precise (``LONG`` figures or
+    more in MHz, never a whole or round one, whose leak could read as a band's edge), each is
+    flagged in every form that long (``every_form``) and, of a place that spans, a number near
+    each edge inside it where the kind there isn't given; a band plan's own edge is not, nor a
+    log line's measure (``unmeasured``), nor this machine's measures of itself, which hold fewer
+    figures, wherever their values fall, nor a size in bytes as the walk reads it
+    (``sizes_apart``)."""
+    # A load, a process and memory inside the world's windows (a receiver's around 163.5 MHz,
+    # those around 400 to 413 MHz): too short to be a place, and a place beside them still is.
     measures = {
         "system": {"load_1m": 164.39, "process": {"rss_mb": round(TUNED_HZ / 1e6, 1)}},
         "memory": {"wavescribe_gb": 164.39},
-        "history": [{"t": 1.0, "cpu": 164.39}],
+        "history": [{"t": 1.0, "cpu": 164.39, "footprint_mb": 405.8}],
     }
-    for block, measure in measures.items():
-        assert found(json.dumps({block: measure}), k.hz, k.forms), block
-    place = {"problem": f"{mhz_text(TUNED_HZ / 1e6)} MHz"}  # beside them, a place
+    assert found(json.dumps(measures), k.hz, k.forms) == [], measures
+    place = {"problem": f"{mhz_text(TUNED_HZ / 1e6)} MHz"}
     said = {h.split(":")[0] for h in found(json.dumps(place), k.hz, k.forms)}
-    raw = {h.split(":")[0] for h in found(json.dumps({**measures, **place}), k.hz, k.forms)}
-    assert said and raw > said, (raw, said)
-    assert {h.split(":")[0] for h in told_of("GET /health", {**measures, **place}, k)} == said
+    beside = {h.split(":")[0] for h in found(json.dumps({**measures, **place}), k.hz, k.forms)}
+    assert "tuned" in said and beside == said, (beside, said)
+    # The store's size in bytes, as many figures as a place, inside receiver B's window read as
+    # kHz: read as the size it is (``told``), and a place under such a key still a place.
+    store = {"store": {"db_bytes": 167_936, "audio_bytes": 0}}
+    assert found(json.dumps(store), k.hz, k.forms), store
+    assert found(json.dumps(sizes_apart(store)), k.hz, k.forms) == [], store
+    named = {"db_bytes": f"{mhz_text(TUNED_HZ / 1e6)} MHz"}
+    assert found(json.dumps(sizes_apart(named)), k.hz, k.forms), named
     for place, values in k.hz.items():
         for v in values:
-            assert len(mhz_text(v / 1e6).replace(".", "").strip("0")) >= 4, (place, v)
+            assert figures(mhz_text(v / 1e6)) >= LONG, (place, v)
             for text in every_form(v):
-                assert any(h.startswith(f"{place}: ") for h in found(text, k.hz, k.forms)), text
+                hits = [h for h in found(text, k.hz, k.forms) if h.startswith(f"{place}: ")]
+                assert bool(hits) == (figures(text) >= LONG), text
         if len(values) > 1:
             lo, hi = min(values), max(values)
             for f in (lo + 1_234, (lo + hi) // 2 + 777, hi - 1_234):
@@ -943,10 +1000,12 @@ def test_a_place_is_found_however_it_is_written() -> None:
     hz = {"a": edges(163_481_700, 2_400_000)}
     forms = {"a": tuple(f for x in hz["a"] for f in written(x))}
     said = ("163.48170000000002", '"lo_hz": 162281700', "164681.7 kHz", "[162.2817, 164.6817]")
-    inside = ("163.4917", "162.29", "[162.9, 164.1]", "163000000", "163.4817123")  # a midpoint
+    inside = ("163.4917", "162.291", "[162.901, 164.123]", "163000100", "163.4817123")
     for text in (*said, *inside, "163.482 MHz", "163-4817-mhz"):
         assert found(text, hz, forms), text
-    for text in ("1163.4817", "164", "161.9", "165.2"):  # outside, or too few figures
+    outside = ("1163.4817", "161.9012", "165.2345")
+    short = ("164", "162.29", "[162.9, 164.1]", "163000000", "164.39", "163.48")  # a load's
+    for text in (*outside, *short):
         assert found(text, hz, forms) == [], text
 
 
@@ -1034,6 +1093,21 @@ def test_no_answer_places_a_kind_of_radio_the_token_is_not_given(
     assert told(barred.reader) == {} and hidden_named(barred.reader) == {}
     assert said_in(barred.reader) == []
     assert "GET /search /search?q=MHz [on the network]" in said_in(every.reader)
+    # Each alert a line's hit names opens for the same caller: in the barred world too, where
+    # the alert, first heard on private radio, is given as heard on broadcast radio.
+    for k in (barred, barred.reader, every, every.reader):
+        assert k.named and set(k.named.values()) == {200}, k.named
+    # How an alert's delivery went, to a token that doesn't read everything kept here: whether
+    # each action worked, never why; where its words matched, only where its words are given:
+    # never to the barred token, which is given the alert as heard on broadcast radio.
+    for k in (barred, barred.reader, every, every.reader):
+        for a in alerts_read(k) or pytest.fail(f"no alert read by {k.who!r}"):
+            outcomes = {o for x, o in a["actions"].items() if x != "covered_by"}
+            assert outcomes <= {"ok", "failed", "not shown"}, a["actions"]
+            assert ("spans" in a) == ("exact_words" in a) == bool(a["text"]), a
+    assert not any("spans" in a for k in (barred, barred.reader) for a in alerts_read(k))
+    for k in (every, every.reader):  # while its words are kept, which they aren't after
+        assert any(a.get("spans") for a in alerts_read(k)), alerts_read(k)
     assert hidden_named(every)  # the every-kind walk names them: the search finds them
     every_told = told(every)
     shown = {h.split(":")[0] for hits in every_told.values() for h in hits}

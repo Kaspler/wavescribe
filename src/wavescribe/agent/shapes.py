@@ -1,5 +1,5 @@
 # SPDX-License-Identifier: Apache-2.0
-"""A digest as ``wavescribe digest --json`` prints it: what ``POST /api/digest`` gives, with its
+"""A digest as ``wavescribe digest --json`` prints it: what ``POST /api/v1/digest`` gives, with its
 utterances and alerts in the feed's shapes (``events``), as everywhere else."""
 
 from __future__ import annotations

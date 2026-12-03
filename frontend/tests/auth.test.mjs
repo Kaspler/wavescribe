@@ -8,18 +8,22 @@ import { test } from "node:test";
 function server({ needs = true, tokens = ["good"] } = {}) {
   const log = [];
   let n = 0;
-  const refuse = () =>
-    new Response(JSON.stringify({ error: "a feed token is needed", token_required: true }), {
-      status: 401,
-    });
+  // the reading page's refusal, and /api/v1's: no token, or one it doesn't take
+  const refuse = (url, token) =>
+    url.startsWith("/api/v1")
+      ? Response.json(
+          { error: "a token is needed", code: token ? "bad_token" : "token_required" },
+          { status: 401 },
+        )
+      : Response.json({ error: "a feed token is needed", token_required: true }, { status: 401 });
   globalThis.fetch = async (url, init = {}) => {
     const auth = new Headers(init.headers).get("Authorization");
     const token = auth?.startsWith("Bearer ") ? auth.slice(7) : null;
     log.push(`${init.method || "GET"} ${url} ${token || "-"}`);
     const ok = tokens.includes(token);
     if (url === "/feed/v1/ticket")
-      return ok ? Response.json({ ticket: `wsk_${++n}`, expires_in: 60 }) : refuse();
-    if (needs && !ok) return refuse();
+      return ok ? Response.json({ ticket: `wsk_${++n}`, expires_in: 60 }) : refuse(url, token);
+    if (needs && !ok) return refuse(url, token);
     return Response.json([]);
   };
   return log;
@@ -60,8 +64,8 @@ test("a token that is accepted is kept, sent with reads, and traded for a ticket
   assert.equal(box.get("wavescribe.token"), "good");
   assert.equal(auth.wanted(), null);
 
-  await auth.fetchRead("/api/history?station=x", { cache: "no-store" });
-  assert.equal(log.at(-1), "GET /api/history?station=x good");
+  await auth.fetchRead("/api/segments/7/audio.pcm", { cache: "no-store" });
+  assert.equal(log.at(-1), "GET /api/segments/7/audio.pcm good");
   assert.equal(await auth.ticketed("/api/events"), "/api/events?ticket=wsk_1");
   assert.equal(
     await auth.ticketed("/api/events?since_id=7"),
@@ -83,7 +87,7 @@ test("a kept token that was revoked is forgotten, and the screen says it isn't a
   assert.equal(await auth.streamWantsToken(), true);
   assert.equal(auth.wanted(), "refused");
   assert.equal(told(), 1);
-  assert.equal(log.at(-1), "GET /api/alerts -");
+  assert.equal(log.at(-1), "GET /api/v1/ -");
 });
 
 test("a read refused with a kept token goes to the screen too", async () => {

@@ -83,7 +83,7 @@ hear?** and offers two doors:
 
 [Section 4](#4-choose-your-stations) says more about each. Later, **Add a station**, below the
 station list, asks the same: "From the internet or from the radio?". A station you add starts at
-once (untick **Start now** to add it stopped), and **Start** beside a stopped one starts it.
+once (on Internet, untick **Start now** to add it stopped), and **Start** beside a stopped one starts it.
 Start alone plays no sound: to hear the station, press **Hear it** at the head of its column.
 Until the models are downloaded (next step) a station has no text yet, and its text starts by
 itself once they are.
@@ -133,8 +133,8 @@ skipping it (`uv run wavescribe setup skip`) changes nothing: the defaults stay.
   ([RADIO.md](RADIO.md#band-plans-and-regions)), named under it once chosen (*Radio bands as
   used in …*). Wavescribe has no notes of its own for any country:
   the general ones apply ([The law where you are](RADIO.md#the-law-where-you-are)).
-- **The languages**: those on the air, and those you read in. Your Mac's preferred languages
-  are listed first, as a suggestion of order; none is chosen for you. "I don't know yet" is an
+- **The languages**: those on the air, and those you read in. Your own languages (the
+  browser's; in the Mac app, the Mac's) are listed first, as a suggestion of order; none is chosen for you. "I don't know yet" is an
   answer: each line's language is then told apart by itself, and choosing the languages later
   makes it faster and more accurate.
 - **The models** (`uv run wavescribe setup ready`): one card per model, with its size and what
@@ -148,8 +148,9 @@ skipping it (`uv run wavescribe setup skip`) changes nothing: the defaults stay.
   (`uv run wavescribe models fetch ID`), wants again the jobs that model does. **Other
   models** offers another model for all of a card's jobs, or a choice for each. The speech jobs
   can't be switched off.
-- **The kinds of radio** (`uv run wavescribe setup kinds`): each kind in plain words, its bands
-  where you are, whether it is open, asks you first or can't be read, and what is kept of it.
+- **The kinds of radio** (`uv run wavescribe setup kinds`): each kind in plain words, whether it
+  is open, asks you first or can't be read, and what is said of it in many countries (`--json`
+  adds its bands and what is kept).
   On the page, for a goal you chose whose radio asks first (aircraft and boats), the card offers
   its sentence to tick, unticked. Leaving it is fine: Wavescribe asks the first time you listen,
   on Radio. Ticked, it can be taken back later, in a band's guide on Radio or in Settings.
@@ -159,14 +160,15 @@ skipping it (`uv run wavescribe setup skip`) changes nothing: the defaults stay.
   (looking around, writing your stations, or both: one line, with **Change**); and **Check it**,
   from its USB cable to its antenna. Then the next. Each choice is saved as it is made, as in
   Radio → **My setup** ([RADIO.md](RADIO.md#my-setup)).
-- **Ready** (`uv run wavescribe setup ready`): one row per goal you chose, with a short state:
+- **Ready**: on the page, one row per goal you chose, with a short state:
   "ready", "needs the internet" (internet stations always do), "downloading · 2.5 GB of 5.5 GB"
   with a thin bar, "waiting to download", "same download as …" when two goals wait for one file,
   or what is missing (a receiver, a choice, a download that failed or stopped). The heading says
   **Ready.** when everything you chose works; **Ready to start** while downloads still come,
   with what they bring; **Ready, without …** for what won't come by itself (switched off by
   you, or what this Mac can't run, included), with what to press; **Nothing chosen yet** when
-  you chose no goal, with **Back to What for** to choose one. You can start while the
+  you chose no goal, with **Back to What for** to choose one. `uv run wavescribe setup ready`
+  says the same per goal in a sentence, with the download order. You can start while the
   downloads run: they come in the order that makes something work soonest, and
   `uv run wavescribe setup download` fetches them one after another while you go on. Keep the
   internet on until they finish; after that, everything works with no internet except internet
@@ -212,16 +214,16 @@ download: the same page offers it on a line of its own, as optional, since it al
 summaries, answers questions and reads the alert rules you describe in your own words. Choose a
 language later and it joins **Download what's missing** then.
 
-- **Before you click,** each model that isn't downloaded shows its size and the free space on its
-  disk. When it won't fit, the page says how much there is to download and how much is free, and
+- **Before you click,** each model that isn't downloaded shows its size, and under **Details** the
+  free space on its disk. When it won't fit, the page says how much there is to download and how much is free, and
   its Download button stays off until you make room.
-- **While it downloads,** its row and **Downloads** show how much has come, the speed, and about
-  how long is left once the speed is measured. Reading's notice shows the same, and a download
+- **While it downloads,** its row shows how far it is; **Downloads** shows how much has come, the
+  speed, and about how long is left once the speed is measured. Reading's notice shows the same, and a download
   that failed there with its reason and **Retry**.
 - **Stop** ends a download and keeps what came. The model's row says how much, as "2.1 of 5.5 GB
   downloaded", also after Wavescribe was quit or the Mac lost power, and **Continue** goes on
-  from there; its size is what's left. A file that was cut off and can't be continued is named
-  in the row, and downloads again from its beginning.
+  from there; its size is what's left. A file that was cut off and can't be continued is
+  mentioned in the row, with its size, and downloads again from its beginning.
 - **A model whose files were damaged since** (a file missing or cut short, its download folder
   moved or partly deleted) counts as not downloaded: its row says it isn't whole on this Mac and
   which file, and **Download again** fetches again only what is damaged or missing. In the Terminal, `uv run wavescribe models list` says which and what.
@@ -238,8 +240,8 @@ language later and it joins **Download what's missing** then.
 - **Listen again to lines heard as another language**, under speech recognition: a second
   speech model hears a line marked *heard as …* again and writes it again when it hears the
   station's language. Fewer misheard lines, at the cost of that model's memory while stations
-  run ([MODELS.md](MODELS.md)). So a Whisper model offered beside the speech model your stations
-  use counts the two together, and says when they don't fit this Mac and how to have only one.
+  run ([MODELS.md](MODELS.md)). So, at the first start and in `models plan`, a Whisper model offered
+  beside the speech model your stations use counts the two together, and says when they don't fit this Mac and how to have only one.
 - **Find more models**, under its fold, searches speech and translation models on Hugging
   Face, and goes online only when you search. Models with no licence,
   or one that excludes the EU, are never offered, nor are models that ask to run a program of
@@ -254,8 +256,8 @@ uv run wavescribe models fetch
 
 Not sure which models suit your Mac? `uv run wavescribe models plan --want translate
 --languages es-ES --into en` says, job by job, the model it recommends, a stronger one where
-your Mac has room for it, and the others, with why, the size and the memory each needs, and
-whether we tested it. It downloads nothing.
+your Mac has room for it, and the others, with why and the size of each, the memory the
+recommended ones need together (each model's own with `--json`), and whether we tested it. It downloads nothing.
 
 That's about 8 GB: about four minutes on a fast fibre line, half an hour at 35 Mbit/s and an
 hour at 20 Mbit/s. It says the total first and checks that the disk has room before it
@@ -368,7 +370,7 @@ listed stopped: start the ones you want.
 
 **From a file:** copy `config/stations.example.toml` to `config/stations.toml` and edit it. It
 holds one public broadcaster from each of five countries, each in its own language, and its
-comments describe every field a station takes. One country's lists are beside it, and are added
+comments describe the common fields. One country's lists are beside it, and are added
 like the world list: `--list ch` (Switzerland), `es` (Spain) and `pt` (Portugal).
 What you change on the page is saved separately, in `config/ui.toml`, so your file is never
 rewritten. A file's stations are listed stopped the first time: press **Start**, or name them
@@ -380,7 +382,8 @@ Wavescribe stops start again.
 - **The station list** (left) shows each station's state with a lamp. **Start** starts a
   stopped one.
   Choose a station to read only that one, or **All live** (key `0`) for the running stations
-  side by side: one column each, as many as fit, four at most. **Edit list** chooses which
+  side by side: one column each, as many as fit, four at most; when not all fit, **Show
+  all** lays every one out side by side, to scroll across. **Edit list** chooses which
   stations this device shows.
 - **A short menu** opens on a station, a line of the transcript, a caught alert or a row of
   Internet with a secondary click (or Ctrl-click, or Shift+F10 or the menu key from the
@@ -433,9 +436,9 @@ Wavescribe stops start again.
   speech since …* for silence or music without a voice, or that nothing was written down since
   a time while a voice is heard (singing and jingles are left out). The text goes on by itself
   when speech does. A station just added that starts with music says so, and that the text
-  starts when someone speaks: nothing is wrong. Its first spoken line shows *translating* while
-  the translation model loads, which can take a minute the first time. The lamp in the station
-  list says the same: a green ring.
+  starts when someone speaks: nothing is wrong. Its first spoken line stays grey, as heard, while
+  the translation model loads (hovering it says *Translating into …*), which can take a minute
+  the first time. While music plays or nobody speaks, the lamp in the station list is a ring.
 - **A stream that can't be reached** says so in its column (*This station's stream can't be
   reached. Wavescribe keeps trying.*) with when it was last heard; **Details** under it has
   the stream's own error and when the next try is. *Waiting for speech…* appears only while
@@ -482,7 +485,7 @@ Wavescribe stops start again.
 | `Shift` + `1`–`9` | Add it as a further column, or take its column away |
 | `0` | All live stations |
 | `A` | Show or hide the alerts |
-| `Esc` | Close the alerts, search, Ask or Settings |
+| `Esc` | Close search, Ask or Settings, and the alerts where they open over the page (`A` closes them on a wide window) |
 | `?` | The list of shortcuts |
 
 On Radio's map (section 9), while a receiver's window has the focus:
@@ -523,7 +526,8 @@ sound of speech are kept; on the Wavescribe machine, **Change it** beside it ope
   their severity's colour: pressing one goes to the moment it was raised.
 - **The columns:** each station in view, around that moment, as many as fit side by side; when
   not all fit, the buttons above them choose which comes first. A line's time in the margin
-  plays what was said, while its sound is kept.
+  plays what was said once its sound is written, a moment after the line comes, and while
+  it is kept.
 - **Kept from before**, beside the columns: the latest summaries (asked for, or on a schedule),
   each opening in the summary panel, and the latest alerts, each going to its moment. They are
   not only those of the moment shown. Below them, **Along the way** lists small milestones in
@@ -623,8 +627,8 @@ Written by the local model from 140 of 512 lines, spread evenly between 14:30 an
 …
 ```
 
-The local model writes it in the language you ask for (by default, the one your stations are
-translated into) from what was said, leaving out songs, station idents and repeats, and lines
+The local model writes it in the language you ask for (by default, the first of your
+languages) from what was said, leaving out songs, station idents and repeats, and lines
 heard through hiss on a weak FM station, which it counts ("12 weak-signal lines left out"). When
 there is more than it can take it reads an even sample of each station, from the start of the time
 to its end, and the second line says so ("140 of 512 lines, spread evenly", or "a sample: 252
@@ -724,12 +728,12 @@ its topics, and those you typed words in. A topic rule simply never matches a st
 language has no pack. While you make a rule, the form says which of your stations' languages
 it has no words for yet, so a station in that language won't match it. When none of the
 stations being written down is in a language with a word list for the topic rules that are
-on, the page says so, in the same words, in the empty alerts list (the bell) and above the
-rules under Settings → **Alerts**. (A warning is also logged, once, for a rule whose topic is
+on, the bell says so; above the rules, Settings → **Alerts** names each of your stations'
+languages that no keyword rule has words for, with **Add words in …**. (A warning is also logged, once, for a rule whose topic is
 in no pack at all.) To see where you stand:
 
 ```sh
-uv run wavescribe alerts check --language es "Hiervan el agua antes de beberla"
+uv run wavescribe alerts check --language sv "Koka vattnet innan du dricker det"
 ```
 
 says when no rule matches and that topic rules have no word list in that language;
@@ -767,8 +771,9 @@ starts, and `alerts check` says it without starting anything.
 
 **The simplest rule:** Settings → **Alerts** → **Words to listen for**. Type the
 **words and phrases** to watch for in your language (*evacuation*, *boil water*, *road
-closed*), and press **Suggest in each language**: the local model proposes the same terms in
-each station's language. Read them, fix any that are wrong, and save. The rule's **Name** is made
+closed*), and press **Suggest in each language**: the local model's proposals land in each
+language's list (*In Spanish*, …), which is what the rule listens for. Read them, fix any that
+are wrong, and save; with no model, type the words straight into those lists. The rule's **Name** is made
 from its first words; under **Advanced** you can give your own (lowercase letters, digits, dashes
 and underscores, such as `road-closed`) before it is first saved.
 
@@ -782,16 +787,17 @@ and underscores, such as `road-closed`) before it is first saved.
   be read, the model was busy, or the time ran out before it got there. The page says how many
   came back, and under a language that got none, why. When nothing at all
   comes back, the page says so and why, instead of adding anything; press it again later, or
-  type the words yourself. With a translator that isn't a language model (MADLAD), there are
+  type the words into each language's list yourself. With a translator that isn't a language model (MADLAD), there are
   no suggestions.
 
 - **Severity** decides what happens. By default *low* is shown on the page only (highlighted in
   the transcript, and in the bell under **All**); *medium* and above also show a notification on
   the Mac. You can change what each level does, under **What
-  happens on an alert**. Nothing is **spoken aloud** until you add a voice: there, under
-  **Advanced**, **Voices for spoken alerts** → **Add a language**, with the voice and a fixed
-  phrase read when no checked translation exists. A **Speak** column for that language then
-  appears beside each level; tick the levels it speaks. **Wait for translations (s)** and
+  happens on an alert**. Nothing is **spoken aloud** until you tick it: the example rules come
+  with an English voice (**Speak English** in the table); for another language, add it under
+  **Advanced** → **Voices for spoken alerts** (**Add a language**, the voice and a fixed phrase
+  read when no checked translation exists), press **Save alert settings**, then tick the levels
+  in its **Speak** column. **Wait for translations (s)** and
   **Cooldown (min)** sit beside the voices: how long an alert waits for its translations before
   it goes out in the language it was heard in, and how long repeats of a rule fold into one
   alert.
@@ -991,8 +997,8 @@ no more than one every two minutes and 20 a day by default, and the delivery log
 the node acknowledged it. An alert can still fail to arrive ([FEED.md](FEED.md#push-outputs)).
 
 **Short messages:** for an SMS gateway, a pager or another program that takes a short text, set
-a connection's **Format** (under *Advanced*) to **One line**: each alert is one line of at most
-200 bytes, the words as heard cut with "…" when they don't fit.
+a connection's **Format** (under *Advanced*) to **One line (alerts)**: each alert is one line, 200
+bytes by default (**Longest line (bytes)**), the words as heard cut with "…" when they don't fit.
 
 **Elsewhere:** Settings → **Connections** → **Webhooks and live pushes** sends alerts to your
 own automations, a chat bot or a home-automation system ([FEED.md](FEED.md)). For a chat
@@ -1081,10 +1087,12 @@ Radio → **My setup**) opens none, so a receiver another program is using is le
    with every free receiver and names FM stations from their own broadcast data (RDS) when the
    signal is good enough.
 4. **Click a station** (its mark, or its row in a band's *What's here*) and **Hear it** plays
-   it, on the receiver whose window holds it; it never moves a receiver. **Details**, under Hear
-   it, sets the kind of signal, the squelch and the step, and ← and → step the frequency. **Go
+   it, on the receiver whose window holds it, or else on a receiver lent to it while it plays;
+   no receiver's saved place changes. **Details**, under Hear it, sets the kind of signal and
+   the squelch (the channel width under its **Advanced**); the step is chosen in **Now
+   playing**, and ← and → step the frequency. **Go
    to** shows any frequency you type. Nothing you hear this way is written down.
-5. **Add as a station** beside it makes it one of your stations: it runs all the time, written down, translated and
+5. **Add as a station…** beside it makes it one of your stations: it runs all the time, written down, translated and
    watched by your alerts, like any other station.
 
 Click a band on the scale to read what it is and what was heard on it
@@ -1189,23 +1197,23 @@ Settings → **Storage and privacy** holds what Wavescribe keeps, from top to bo
 
 - **How long it's kept**, for broadcast and internet stations, with how much is kept now:
   **Keep speech audio (days)** (or **Never**: the sound of speech is not recorded), **Keep text
-  (days)** (or **No age limit**) and **Audio cap (GB)** (above it, the oldest sound goes first),
-  then **Save**, and the last day's text as a file (**Last 24 h as CSV**; NDJSON under
-  **Advanced**). A Wavescribe started from Terminal with nothing kept says *Nothing is kept*
+  (days)** (or **No age limit**), then **Save**, and the last day's text as a file (**Last 24 h
+  as CSV**); under **Advanced**, **Audio cap (GB)** (above it, the oldest sound goes first) and
+  **Last 24 h as NDJSON**. A Wavescribe started from Terminal with nothing kept says *Nothing is kept*
   here instead, with how to start it with everything kept. One started from Terminal with recording off (`--audio-days never` or `--audio-max-gb 0`) says
   so beside **Keep speech audio**, with how to start it with recording on; the Mac app never
   starts it that way.
 - **What's kept of each kind of radio** that isn't broadcast: how long it is kept (its words; for
   digital radio, the frequency and time of each find; each row says which under its choice, and
   how long the frequency and time of that kind's finds are kept), its sound where there is any to hear, and whether it may leave this machine, over cautious
-  defaults (**Back to the cautious defaults** returns to
-  them). Keeping a kind's words longer than its default (radio amateurs' never ask), or its
+  defaults (once you change one, **Defaults**, then **Back to
+  the cautious defaults**, returns to them). Keeping a kind's words longer than its default (radio amateurs' never ask), or its
   sound, or letting it leave, shows its sentence to tick first, unticked, and a confirmation given can be taken back there
   ([RADIO.md](RADIO.md#you-decide-what-is-kept)). The band plan of where you are, which decides what
   kind of radio a frequency counts as, is changed in Radio → **My setup** → **Where you
   are**.
 - **Heard on the air**: the frequencies heard here, with their names, so Radio can show them
-  again. **Forget everything heard** clears that list only; your stations, everything they wrote
+  again. **Forget all** (then **Forget everything heard**) clears that list only; your stations, everything they wrote
   down, what was caught on the air and each receiver's own signals stay. Nothing on the page
   deletes what was written down: for that, stop Wavescribe and delete the `data` folder.
 - **Remove Wavescribe**: what it keeps on this Mac and where, with the room each takes, and the
@@ -1316,13 +1324,15 @@ Settings → **Health**, from top to bottom (the parts with nothing to say are l
   confirmations and the terms, or the licences) is asked again: the row says what, each leading
   there, and the terms, the first start, a confirmation's tick or a licence's accept says, where
   it asks, that it asks again for that reason. Everything else started as usual.
+- **Notifications are off**, when they are turned off for Wavescribe in System Settings: alerts
+  still show here and in the alerts list.
+- *https certificates aren't checked*: the ffmpeg that plays internet stations here plays an
+  https station even when its certificate isn't valid; ffmpeg 9 and later check it.
 - **Waiting for your answer**: what you chose for radio that isn't broadcast and that waits for
   its confirmation, such as text kept longer than the default after an upgrade. **Confirm…**
   shows the sentence to tick, and **Back to** the kind's default (3 days for aircraft and ship
   radio) answers it the other way. Nothing kept is deleted while it waits
   ([RADIO.md](RADIO.md#what-wavescribe-asks-you-once-per-kind)).
-- *https certificates aren't checked*: the ffmpeg that plays internet stations here plays an
-  https station even when its certificate isn't valid; ffmpeg 9 and later check it.
 - **Stations**: each running station's state, its signal (radio only), and how far behind it
   is: from the end of what was said to its text and to its translation, the usual time (p50)
   and the slow one (p95) over the last 10 minutes, with its count of lines. On speech that runs
@@ -1387,7 +1397,7 @@ safe to run while Wavescribe is running. The one exception is asked for by name:
 | A receiver hears nothing, or not much | Press [**Check Receiver A**](#check-a-receivers-setup) (under *Check it*) beside it in Radio → **My setup**: it says what is wrong and what to try. |
 | A scan finds few stations | Extend the antenna to about 75 cm, stand it upright near a window and away from the Mac. |
 | A scan finds stations everywhere, or they sound distorted | The gain is too high: lower it under the receiver's Details in Radio → **My setup**. |
-| Too many alerts | Raise the rule's severity threshold, turn on **Let the model confirm**, or use more specific phrases. `uv run wavescribe alerts replay` shows what a draft rule would have announced on everything kept so far. |
+| Too many alerts | Lower the rule's **Severity** (low is only shown on the page), set **Mentions before alerting** to 2, turn on **Let the model confirm**, or use more specific phrases. `uv run wavescribe alerts replay` shows what a draft rule would have announced on everything kept so far. |
 | No notifications | Check System Settings → Notifications for Script Editor or your terminal app (Wavescribe's notifications come through it), then run `uv run wavescribe alerts test`. |
 | Internet stations keep stopping | They need the internet; Wavescribe reconnects by itself when it comes back. |
 | Wavescribe stops at once, saying its data *was written by a newer Wavescribe* | A newer version opened this data folder and upgraded it, and this one can't read it. Use the version it names, or a newer one; or choose another folder for Wavescribe's data (`--home`, or `WAVESCRIBE_HOME`). Nothing in the folder was changed. The newer version kept a copy of the data as it was before, `data/wavescribe.schema-<N>.db`: to go back to this version with it (without what was heard since), stop Wavescribe, move `data/wavescribe.db` (with its `-wal` and `-shm` files) into another folder, and rename the copy `data/wavescribe.db`. |

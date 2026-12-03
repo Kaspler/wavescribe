@@ -9,7 +9,7 @@ import { ActButton, Button, Check, LangChips, ListPick, toast } from "../compone
 import { go } from "../lib/router";
 import { offerLanguages } from "../lib/offer";
 import { langNameEn } from "../lib/lang";
-import { type Any, del, get, post } from "../lib/http";
+import { type Any, v1 } from "../lib/http";
 import { usePoll } from "../lib/poll";
 import { VIDEOS, fetching, keepVideos, loadVideos, mbWords, toGet } from "../lib/guideVideos";
 import { GB, MB } from "../lib/words";
@@ -102,15 +102,17 @@ export default function Journey() {
   const sizes = useRef<Record<string, number | null>>({});
   const main = useRef<HTMLElement>(null);
   const load = useCallback(async () => {
-    const v = await get<JourneyView>("/setup");
+    const v = (await v1("GET", "/api/v1/setup")) as unknown as JourneyView;
     setJ(v);
     setAt((a) => (a == null ? startAt(v) : a));
     return v;
   }, []);
   const loadReady = useCallback(async () => {
     const [r, q] = await Promise.all([
-      get<Ready>("/setup/ready"),
-      get<Queue>("/setup/downloads").catch(() => null),
+      v1("GET", "/api/v1/setup/ready") as Promise<unknown> as Promise<Ready>,
+      (v1("GET", "/api/v1/setup/downloads") as Promise<unknown> as Promise<Queue>).catch(
+        () => null,
+      ),
     ]);
     setReady(r);
     setQueue(q);
@@ -144,7 +146,8 @@ export default function Journey() {
   const last = i === pages.length - 1;
   const p = progress(queue, sizes.current, (ready?.order || []) as OrderItem[]);
   const mark = async (state: "done" | "skipped") => {
-    for (const id of stepsOf(j, page)) await post(`/setup/steps/${id}`, { state });
+    for (const id of stepsOf(j, page))
+      await v1("POST", "/api/v1/setup/steps/{id}", { params: { id }, body: { state } });
   };
   const show = (n: number) => {
     setAt(n);
@@ -152,7 +155,9 @@ export default function Journey() {
     main.current?.focus({ preventScroll: true });
   };
   const leave = async (hash: string) => {
-    const v = await get<JourneyView>("/setup").catch(() => null);
+    const v = await (v1("GET", "/api/v1/setup") as Promise<unknown> as Promise<JourneyView>).catch(
+      () => null,
+    );
     leaveJourney(v);
     go(hash);
   };
@@ -170,7 +175,7 @@ export default function Journey() {
     show(Math.min(i + 1, pagesFor(v).length - 1));
   };
   const skipAll = async () => {
-    await post("/setup/skip");
+    await v1("POST", "/api/v1/setup/skip");
     await leave("#/");
   };
   return (
@@ -281,7 +286,7 @@ export default function Journey() {
         onSkip={skip}
         onNext={next}
         onDownload={async (ids) => {
-          setQueue(await post<Queue>("/setup/downloads", { ids }));
+          setQueue((await v1("POST", "/api/v1/setup/downloads", { body: { ids } })) as Queue);
         }}
       />
     </div>
@@ -340,7 +345,7 @@ function Foot({
         // The videos' refusal (no room, say) is said, and the first start carries on without them.
         // Refused for the terms, it stays here: the panel asks, and the person presses again themselves.
         if (videosMb)
-          await post("/guides/videos/download")
+          await v1("POST", "/api/v1/guides/videos/download")
             .then(keepVideos)
             .catch((e: Error) => {
               if (waitsForTerms(e)) throw e;
@@ -399,7 +404,9 @@ function ForPage({ j, onChange }: { j: JourneyView; onChange: (j: JourneyView) =
   const toggle = async (id: string) => {
     const on = j.goals.filter((g) => (g.id === id ? !g.chosen : g.chosen)).map((g) => g.id);
     onChange({ ...j, goals: j.goals.map((g) => ({ ...g, chosen: on.includes(g.id) })) });
-    onChange(await post<JourneyView>("/setup/goals", { goals: on }));
+    onChange(
+      (await v1("POST", "/api/v1/setup/goals", { body: { goals: on } })) as unknown as JourneyView,
+    );
   };
   const listen = j.goals.filter(listening),
     doing = j.goals.filter((g) => !listening(g));
@@ -443,16 +450,16 @@ function YouPage({ j, reload }: { j: JourneyView; reload: () => Promise<JourneyV
     setRead(choiceOf(home));
   }, [home]);
   useEffect(() => {
-    get("/setup/where").then(setWhere);
-    get("/setup/languages").then(setLangs);
+    v1("GET", "/api/v1/setup/where").then(setWhere);
+    v1("GET", "/api/v1/setup/languages").then(setLangs);
   }, []);
   const setCountry = async (c: string | null) => {
-    setWhere(await post("/setup/where", { country: c }));
+    setWhere(await v1("POST", "/api/v1/setup/where", { body: { country: c } }));
     await reload();
   };
   const setOnAir = async (v: string[] | "detect" | null) => {
-    await post("/setup/languages", { on_air: v });
-    setLangs(await get("/setup/languages"));
+    await v1("POST", "/api/v1/setup/languages", { body: { on_air: v } });
+    setLangs(await v1("GET", "/api/v1/setup/languages"));
     await reload();
   };
   const reads = j.goals.some(
@@ -605,7 +612,11 @@ function GetPage({
     });
     const left = (j: Job) => (picks[j.id] || []).some((x) => x !== id);
     const flips = only.filter((j) => j.declinable && (on ? j.declined : !j.declined && !left(j)));
-    for (const j of flips) await post(`/setup/jobs/${j.id}`, { declined: !on });
+    for (const j of flips)
+      await v1("POST", "/api/v1/setup/jobs/{job}", {
+        params: { job: j.id },
+        body: { declined: !on },
+      });
     if (flips.length) await reload();
   };
   // Another model for every job of a card (only those all of them can use).
@@ -616,12 +627,16 @@ function GetPage({
       return n;
     });
     const back = c.jobs.filter((j) => j.declinable && j.declined);
-    for (const j of back) await post(`/setup/jobs/${j.id}`, { declined: false });
+    for (const j of back)
+      await v1("POST", "/api/v1/setup/jobs/{job}", {
+        params: { job: j.id },
+        body: { declined: false },
+      });
     if (back.length) await reload();
   };
   const [apart, setApart] = useState<Record<string, boolean>>({});
   const stop = async () => {
-    onQueue(await del<Queue>("/setup/downloads"));
+    onQueue((await v1("DELETE", "/api/v1/setup/downloads")) as Queue);
   };
   return (
     <>
@@ -717,7 +732,7 @@ function GetPage({
   );
 }
 
-const readVideos = () => get("/guides/videos");
+const readVideos = (): Promise<Any> => v1("GET", "/api/v1/guides/videos");
 
 const VIDEO_WORDS = {
   title: "Short videos of each screen",
@@ -981,11 +996,15 @@ function RadioPage({ one, goals }: { one: boolean; goals: Goal[] }) {
   const [kinds, setKinds] = useState<Any | null>(null);
   const [confs, setConfs] = useState<Confirmations | null>(null);
   const loadConfs = useCallback(
-    () => get<Confirmations>("/radio/confirmations").then(setConfs, () => setConfs(null)),
+    () =>
+      (v1("GET", "/api/v1/radio/confirmations") as Promise<unknown> as Promise<Confirmations>).then(
+        setConfs,
+        () => setConfs(null),
+      ),
     [],
   );
   useEffect(() => {
-    get("/setup/kinds").then(setKinds, () => setKinds(null));
+    v1("GET", "/api/v1/setup/kinds").then(setKinds, () => setKinds(null));
     loadConfs();
   }, [loadConfs]);
   // The tick for listening to a kind, offered only for a goal chosen that asks it (never for one

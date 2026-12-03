@@ -1107,8 +1107,9 @@ code 0.
 | `--token-file FILE` | the file that holds the token (default: `$WAVESCRIBE_TOKEN_FILE`), as `token make --out FILE` writes one; goes before the operation. The token is never taken from the command line, where other users' `ps` would show it; a file other users can read is used with a warning |
 | `--json` | the answer, or the refusal, as one line of JSON on stdout; with no operation, the list as JSON lines |
 
-Its own exit codes: 0 done; 1 nothing found (404), or Wavescribe failed; 2 the request doesn't
-fit the route (400), or no such operation; 3 no Wavescribe answers; 4 Wavescribe refuses as
+Its own exit codes: 0 done; 1 nothing found (404), Wavescribe failed, or a redirect; 2 the
+request doesn't fit the route (400, 405, 413), no such operation, a `--body` that isn't a JSON
+object, or a token file that can't be read or is empty; 3 no Wavescribe answers; 4 Wavescribe refuses as
 things stand (409, or a limit: 429); 5 the token isn't allowed (none, a wrong one, or without
 the scope).
 
@@ -1240,6 +1241,7 @@ this machine.
 | 2 | a command or an option it doesn't take, or a value it refuses; also a `--home` that can't be made or isn't a folder; `serve`: a `--config` that names no file, an alerts file whose rules are wrong, or a station named that isn't one (a file that can't be read at all doesn't stop it: what it holds is left out, and said); `listen`: no station at all |
 | 3 | `serve`, `listen`, `radio tune` and `radio watch`: another of them is running with this home (the message names its pid, and its page's address when it has one); `service status`: the service isn't running |
 | 4 | `serve`: another program listens on its `--port` (the message names it when it can) |
-| 3, 4, 5 | `api`: see [`wavescribe api`](#wavescribe-api) |
-| 130 | stopped with Ctrl-C (SIGINT) |
+| 5 | a command that reads this home's data, written by a newer Wavescribe that this one can't read (the message names that version) |
+| 2, 3, 4, 5 | `api` and `mcp`: see [`wavescribe api`](#wavescribe-api) and [`wavescribe mcp`](#wavescribe-mcp) |
+| 130 | stopped with Ctrl-C (SIGINT); `api` then exits 0, and `stations translate` cancels the request and exits 1 |
 | 143 | stopped with SIGTERM (`kill`, or the background service stopping) |

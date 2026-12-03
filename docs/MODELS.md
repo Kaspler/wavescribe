@@ -10,7 +10,7 @@ This page explains the defaults.
 2. The registry (`registry.py`) picks the **first model in the ASR chain** below that supports that language and is installed.
 3. Keyword matching folds case and accents the same way for every script, and stems with Snowball where it has the language; scripts written without spaces match as substrings ([ARCHITECTURE.md](ARCHITECTURE.md), *Alerts*).
 4. Keyword packs come from `config/keywords/<lang>.toml`. Examples are shipped for nine languages (`de`, `en`, `es`, `fr`, `he`, `it`, `pl`, `pt`, `uk`), each `<lang>.example.toml`, not yet for every language of the example station lists; a pack of your own for a language takes its place. A language without a pack gets no topic rules; it still gets rules with their own words in that language, and the LLM rules, which are language-agnostic ([GETTING_STARTED.md](GETTING_STARTED.md#7-get-alerts)).
-5. Translation goes to the primary language continuously and to secondary languages for alerts.
+5. Translation goes continuously to each `translate_to` language (the first is primary), and alerts also into `alert_languages`.
 6. TTS uses the voice configured for each target language.
 
 ## Speech recognition chain (default order)
@@ -37,8 +37,8 @@ they agree, and the word error rate once a speaker of the language has corrected
 file it writes.
 
 **Language identification:** Whisper's built-in language ID identifies a new stream's language
-when a station is added by its address, if **Also identify the language** is ticked beside
-**Check** (it listens for 20 seconds; off by default). It also gives a second opinion on lines the ASR checks
+when a program checks a station's address with `detect: true` (`POST /api/v1/probe`; it listens
+for 20 seconds). It also gives a second opinion on lines the ASR checks
 flagged as another language than the station's (`asr/recheck.py`): Parakeet can't be told the
 language and sometimes renders the station's speech in English. Whisper's language ID (one
 encoder pass and one decoder step, `MlxAudioTranscriber.identify_language`) listens to the
@@ -131,7 +131,6 @@ Hebrew), and cut a note out of 8 more.
 | Option | Licence | Notes |
 |---|---|---|
 | macOS `say` | Apple macOS licence | Default on macOS. Voices for many languages (download them ahead of time). **Local playback only**: never record or rebroadcast it. Voices include Daniel (en-GB), Anna (de-DE) and Mónica (es-ES). `say -v <missing voice>` silently falls back to the default voice, so Wavescribe checks the voice list first. |
-| Piper | GPL-3.0 (subprocess only) | Cross-platform. **Check each voice's licence.** Some voices are research-only. |
 
 ## Opt-in and restricted models
 
@@ -342,8 +341,8 @@ and by default that is broadcast radio's words:
   station runs on the built-in model, or not at all when there is none.
 
 Each answer keeps where it was made, as it was then: an answer to a question, a summary (its
-foot says "Written by … on another computer of yours", "… online", or "… in a model program on
-this Mac"), and an alert a model raised or checked. Changing where the assistant runs later
+foot says "answered on another computer of yours by …", "answered online by …" or "answered in a
+model program on this Mac by …"), and an alert a model raised or checked. Changing where the assistant runs later
 doesn't rewrite them. For programs they carry `place` (`built_in`, `this_mac`, `own_computer`
 or `online`), `place_words` and `leaves`, never an address.
 

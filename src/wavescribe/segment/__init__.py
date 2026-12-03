@@ -22,10 +22,13 @@ class Utterance:
     freq_hz: int | None = None  # a watch's: the frequency it was caught on
     # Wide FM: how hissy its audio is (radio/weak.py), measured once it passed the gate
     hiss_db: float | None = None
+    # A line from another machine comes without its sound: how long it lasted, as its sender
+    # said (remote.py)
+    sent_s: float | None = None
 
     @property
     def duration(self) -> float:
-        return len(self.samples) / SAMPLE_RATE
+        return self.sent_s if self.sent_s is not None else len(self.samples) / SAMPLE_RATE
 
 
 class Segmenter(Protocol):

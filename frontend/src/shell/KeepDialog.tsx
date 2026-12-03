@@ -25,7 +25,8 @@ import {
 } from "../components/ui";
 import { Icon } from "../components/Icon";
 import { needAt } from "../lib/needs";
-import { type Any, ApiError, get, post } from "../lib/http";
+import type { ConfirmRadioKind } from "../lib/api-types";
+import { type Any, ApiError, get, v1 } from "../lib/http";
 import { knownLangs, readerLang, refreshPage } from "../manage/api";
 import { Refusal } from "../manage/Refusal";
 import { refused } from "../manage/refusals";
@@ -119,6 +120,7 @@ function Opening({ req }: { req: KeepRequest }) {
   const [pre, setPre] = useState<Pre | null>(null);
   const [trouble, setTrouble] = useState<{ text: string; why?: string; anyway?: Pre } | null>(null);
   const s = req.source;
+  // The stations' defaults (the language a new one is in) are in the page's own view only.
   useEffect(() => {
     get("/stations")
       .then(setView)
@@ -143,13 +145,13 @@ function Opening({ req }: { req: KeepRequest }) {
         line: `Text from ${f.node}; no audio crosses. This machine's rules and translations apply.`,
       });
     } else if ("trial" in s) {
-      get(`/hear/${encodeURIComponent(s.trial)}`)
+      v1("GET", "/api/v1/hear/{id}", { params: { id: s.trial } })
         .then((r) =>
           setPre({
             name: r.trial.name || "",
             language: byDefault,
-            url: r.trial.url,
-            line: r.trial.url,
+            url: r.trial.url ?? "",
+            line: r.trial.url ?? "",
           }),
         )
         .catch((e) =>
@@ -167,8 +169,8 @@ function Opening({ req }: { req: KeepRequest }) {
       };
       if (s.checked) setPre(known);
       else {
-        post("/probe", { url, detect: false })
-          .then((r) => {
+        v1("POST", "/api/v1/probe", { body: { url, detect: false } })
+          .then((r: Any) => {
             const p = r.probe;
             if (!p.ok) {
               setTrouble({
@@ -301,6 +303,17 @@ function KeepForm({ pre, view, req }: { pre: Pre; view: Any; req: KeepRequest })
   // carries it or as the server names it when it asks
   const [says, setSays] = useState<string | null>(mark?.asks ?? null),
     tick = !!says;
+  // the kind it asks about: the one the server named when it asked, else the mark's own
+  const [asksKind, setAsksKind] = useState<string | null>(null);
+  /** The tick given: its kind is confirmed for listening by its own call, before the station
+   * is made (making one never confirms a kind). */
+  const confirmTicked = async () => {
+    if (!mark || !tick || !ok) return;
+    const kind = (asksKind ?? mark.privacy) as ConfirmRadioKind["params"]["kind"];
+    await v1("POST", "/api/v1/radio/confirmations/{kind}/{act}", {
+      params: { kind, act: "listen" },
+    });
+  };
   // What it would download first to be written down, from the server's own list and sizes.
   const [models, setModels] = useState<ModelsView | null>(null);
   // The server's question (a receiver's move would leave stations out: their names) or its
@@ -335,8 +348,8 @@ function KeepForm({ pre, view, req }: { pre: Pre; view: Any; req: KeepRequest })
   // Wavescribe's station is written down there, so nothing is downloaded for it here.
   useEffect(() => {
     if (!follow)
-      get<ModelsView>("/models")
-        .then(setModels)
+      v1("GET", "/api/v1/models")
+        .then((m) => setModels(m as unknown as ModelsView))
         .catch(() => {});
   }, []);
   const writes = !follow && does !== "listen";
@@ -371,13 +384,14 @@ function KeepForm({ pre, view, req }: { pre: Pre; view: Any; req: KeepRequest })
    * Languages instead. Never stands in the way of the keep. */
   const startNeeded = async (language: string) => {
     try {
-      const m = await get<ModelsView>("/models");
+      const m = (await v1("GET", "/api/v1/models")) as unknown as ModelsView;
       const go = keepNeeds(m, language, does === "translate").missing.filter(
         (e) => !needsLicence(e),
       );
       if (!roomForAll(go)[0]) return;
       for (const e of go)
-        if (m.downloads?.[e.id]?.state !== "running") await post(`/models/${e.id}/fetch`);
+        if (m.downloads?.[e.id]?.state !== "running")
+          await v1("POST", "/api/v1/models/{id}/fetch", { params: { id: e.id } });
     } catch {
       /* Read's notice says what waits, with Retry */
     }
@@ -396,44 +410,43 @@ function KeepForm({ pre, view, req }: { pre: Pre; view: Any; req: KeepRequest })
         ...newStationFields(home, does as Does, { langs: targets, none }),
       };
       let made: KeptStation, said: { text: string; bad: boolean };
+      await confirmTicked();
       if (mark?.live) {
         // What is tuned by hand there, as it is tuned. Its kind's tick was given when it was
         // tuned; a station made wider may be of another kind, which the server then asks to
-        // confirm (`acknowledge`), and the tick given here goes with the next try.
-        made = await post(`/live/${encodeURIComponent(mark.live)}/station`, {
-          ...keepFields(home, does as Does, { langs: targets, none }),
-          ...(langShown || lang.trim() ? spokenFields(lang, langs) : {}),
-          name: name.trim() || undefined,
-          acknowledge: tick && ok,
-          retune,
-        });
+        // confirm (`acknowledge`), and the tick given here confirms it before the next try.
+        made = (await v1("POST", "/api/v1/radio/hand/{id}/station", {
+          params: { id: mark.live },
+          body: {
+            ...keepFields(home, does as Does, { langs: targets, none }),
+            ...(langShown || lang.trim() ? spokenFields(lang, langs) : {}),
+            name: name.trim() || undefined,
+            retune,
+          },
+        })) as unknown as KeptStation;
         said = addedToast(made, keptOnAir(made, does === "listen"));
       } else if (mark) {
         const chosen = !wait && device === mark.device ? (mark.cover ?? null) : null;
         made = await keepVia(
-          (d) =>
-            post("/radio/tune", {
-              device: d,
-              mhz: mark.mhz,
-              mode: mode || mark.mode || undefined,
-              acknowledge: tick && ok,
-              name: name.trim() || undefined,
-              retune,
-              ...fields,
-            }),
+          async (d) =>
+            (await v1("POST", "/api/v1/radio/tune", {
+              body: {
+                device: d,
+                mhz: mark.mhz,
+                mode: mode || mark.mode || undefined,
+                name: name.trim() || undefined,
+                retune,
+                ...fields,
+              },
+            })) as unknown as KeptStation,
           wait ? "any" : device,
           chosen,
         );
         said = addedToast(made, keptOnAir(made, does === "listen"));
       } else {
         const sound = pre.follow || streamFields(pre.url!, pre.hls ?? isHls(pre.url!));
-        made = await post("/stations", {
-          ...sound,
-          name: name.trim(),
-          priority: +prio,
-          start,
-          ...fields,
-        });
+        const station = { ...sound, name: name.trim(), priority: +prio, start, ...fields };
+        made = (await v1("POST", "/api/v1/stations", { body: station })) as unknown as KeptStation;
         said = addedToast(made, `${made.name} added${start ? " and starting" : ""}`);
       }
       // Closed first, so the caller's own focus (onKept) wins over the opener's.
@@ -449,6 +462,9 @@ function KeepForm({ pre, view, req }: { pre: Pre; view: Any; req: KeepRequest })
       setAsk(null);
       if (no.code === "retune" && !retune) setAsk({ question: no.text, stops: no.stops });
       else if (no.code === "acknowledge") {
+        const d = e instanceof ApiError ? (e.data as Any) : null;
+        const kind = d?.kind ?? d?.privacy;
+        setAsksKind(typeof kind === "string" ? kind : null);
         setSays(no.says ?? says);
         setOk(false);
         setTrouble(no.text);

@@ -51,10 +51,9 @@ def test_no_model_running_is_said_as_the_page_says_it() -> None:
 
 
 def page_ask(node) -> tuple[int, dict]:
-    conn = http.client.HTTPConnection(*node.server.server_address, timeout=15)
-    conn.request("POST", "/api/ask", json.dumps({"question": "water?"}), LOCAL)
-    resp = conn.getresponse()
-    return resp.status, json.loads(resp.read())
+    """A question as the page asks it, with no token: (status, JSON)."""
+    status, data, _ = call(node, "POST", "/ask", body={"question": "water?"}, headers=LOCAL)
+    return status, data
 
 
 class Full:
@@ -69,7 +68,7 @@ def test_a_question_refused_for_now_says_which_limit(node, monkeypatch) -> None:
     monkeypatch.setattr(hub, "ask_unavailable", lambda: None)
     monkeypatch.setattr(hub, "asker", Full())
     status, data = page_ask(node)
-    assert (status, data["code"], data["limit"]) == (409, "busy", "model")
+    assert (status, data["code"], data["limit"]) == (429, "busy", "model")
     assert data["error"] == web_server.ASK_MODEL_FULL["error"] and "queue" not in data["error"]
     status, data, _ = call(node, "POST", "/ask", token(node), body={"question": "water?"})
     assert (status, data["code"], data["limit"]) == (429, "busy", "model")
@@ -87,20 +86,6 @@ def test_a_question_refused_for_now_says_which_limit(node, monkeypatch) -> None:
             hub.asks.release()
 
 
-def page_post(node, path: str, body: object = None) -> tuple[int, dict]:
-    conn = http.client.HTTPConnection(*node.server.server_address, timeout=15)
-    conn.request("POST", path, json.dumps(body or {}), LOCAL)
-    resp = conn.getresponse()
-    return resp.status, json.loads(resp.read())
-
-
-def page_get(node, path: str) -> tuple[int, dict]:
-    conn = http.client.HTTPConnection(*node.server.server_address, timeout=15)
-    conn.request("GET", path, headers=LOCAL)
-    resp = conn.getresponse()
-    return resp.status, json.loads(resp.read())
-
-
 def test_the_three_digests_not_found_say_which(node) -> None:
     rid = "a1b2c3d4-unknown"
     status, data, _ = call(node, "POST", f"/digest/{rid}/cancel", token(node))
@@ -110,9 +95,6 @@ def test_the_three_digests_not_found_say_which(node) -> None:
     assert (status, data["code"], data["missing"]) == (404, "not_found", "summary")
     status, data, _ = call(node, "POST", "/digest/speak", token(node, "control"), body={"id": rid})
     assert (status, data["code"]) == (404, "not_found") and data["missing"] == "kept"
-    assert page_post(node, f"/api/digest/{rid}/cancel")[1]["missing"] == "making"
-    assert page_get(node, "/api/digest/past/987654")[1]["missing"] == "summary"
-    assert page_post(node, "/api/digest/speak", {"id": rid})[1]["missing"] == "kept"
 
 
 def test_cancelling_one_made_already_says_there_is_nothing_to_cancel(node, monkeypatch) -> None:
@@ -122,8 +104,6 @@ def test_cancelling_one_made_already_says_there_is_nothing_to_cancel(node, monke
     monkeypatch.setattr(hub.digester, "cancel", lambda *_a, **_k: "finished")
     rid = "a1b2c3d4-finished"
     status, data, _ = call(node, "POST", f"/digest/{rid}/cancel", token(node))
-    assert (status, data["code"], data["error"]) == (409, "finished", page_digest.FINISHED)
-    status, data = page_post(node, f"/api/digest/{rid}/cancel")
     assert (status, data["code"], data["error"]) == (409, "finished", page_digest.FINISHED)
     assert "nothing to cancel" in page_digest.FINISHED
 
@@ -160,13 +140,14 @@ def test_a_question_waiting_for_the_model_to_load_is_told_so(
 
     monkeypatch.setattr(hub, "asker", Waiting())
     conn = http.client.HTTPConnection(*node.server.server_address, timeout=15)
-    conn.request("POST", "/api/ask", json.dumps({"question": "water?"}), LOCAL)
+    asked = {**LOCAL, "Accept": "text/event-stream"}  # as the page asks: the answer as written
+    conn.request("POST", "/api/v1/ask", json.dumps({"question": "water?"}), asked)
     resp = conn.getresponse()
     got = b""
     while b"event: waiting" not in got:
         got += resp.fp.readline()
     data = json.loads(resp.fp.readline().decode().removeprefix("data: "))
-    assert data == {"says": says}
+    assert data == {"says": says, "untrusted": True}  # as every event of the API's answer
     began.set()
     rest = resp.read().decode()
     assert "event: done" in rest and rest.count("event: waiting") == 0  # said once

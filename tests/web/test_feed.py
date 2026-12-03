@@ -258,6 +258,7 @@ def test_through_a_proxy_the_pages_reads_need_a_token(tmp_path: Path, monkeypatc
 
 def test_asking_from_another_machine_is_off_unless_turned_on(tmp_path: Path, monkeypatch) -> None:
     from tests.support.app import Running, make_app
+    from tests.support.v1 import token
     from wavescribe.web.server import REMOTE_ASK_OFF, Handler
 
     node = Running(make_app(tmp_path))
@@ -269,19 +270,23 @@ def test_asking_from_another_machine_is_off_unless_turned_on(tmp_path: Path, mon
         state = node.call("GET", "/api/state")[1]
         assert state["ask"] is None and state["ask_code"] is None
         monkeypatch.setattr(Handler, "_is_local", lambda self: False)
-        status, answer = node.call("POST", "/api/ask", question)
-        assert status == 403 and "--allow-remote-ask" in answer["error"]
+        status, answer = node.call("POST", "/api/v1/ask", question, elsewhere=True)
+        assert (status, answer["code"]) == (401, "token_required")  # not even with the header
         state = node.call("GET", "/api/state")[1]
         assert state["ask"] == REMOTE_ASK_OFF and state["ask_code"] == "remote_off"  # and why
         assert node.call("GET", "/feed/v1/node")[1]["ask"] is False
+        read = {"Authorization": f"Bearer {token(node, 'read')}"}  # nor with a read token
+        status, answer = node.call("POST", "/api/v1/ask", question, read, elsewhere=True)
+        assert (status, answer["code"]) == (403, "remote_ask_off")
+        assert "--allow-remote-ask" in answer["error"]
         node.server.remote_ask = True  # serve --allow-remote-ask
         assert node.call("GET", "/api/state")[1]["ask"] is None
         node.app.hub.asks.acquire()  # every slot busy: past the gate, refused for that
         node.app.hub.asks.acquire()
         node.app.hub.asks.acquire()
-        assert node.call("POST", "/api/ask", question)[0] == 429
+        assert node.call("POST", "/api/v1/ask", question, elsewhere=True)[0] == 429
         node.server.behind_proxy = True  # through a proxy, an answer needs a read token too
-        assert node.call("POST", "/api/ask", question)[0] == 401
+        assert node.call("POST", "/api/v1/ask", question, elsewhere=True)[0] == 401
     finally:
         node.close()
 

@@ -1,5 +1,5 @@
 # SPDX-License-Identifier: Apache-2.0
-"""Trials: an internet address heard before anyone keeps it (``/api/manage/hear``).
+"""Trials: an internet address heard before anyone keeps it (``/api/v1/hear``).
 
 A trial decodes the address with an ffmpeg subprocess, by the same command and options as a
 station's (``StreamSource``, read once), and passes the audio on to the page's player through
@@ -107,7 +107,7 @@ class Trials:
     # -- from the page ------------------------------------------------------------------------
 
     def start(self, url: Any, name: Any = None) -> dict[str, Any]:
-        """``POST /api/manage/hear``: hear ``url``. ``{"trial": view, "replaced": id or None}``,
+        """``POST /api/v1/hear``: hear ``url``. ``{"trial": view, "replaced": id or None}``,
         ``replaced`` naming the trial it stopped to stay within ``MAX_TRIALS``. Refused as the
         probe refuses an address that isn't http(s), and with code ``paused`` while listening
         is paused."""
@@ -164,7 +164,7 @@ class Trials:
         return {"trial": view, "replaced": gone.id if gone is not None else None}
 
     def view(self, trial_id: str) -> dict[str, Any]:
-        """``GET /api/manage/hear/<id>``: what it plays, or why it stopped."""
+        """``GET /api/v1/hear/<id>``: what it plays, or why it stopped."""
         with self._lock:
             return self._view(self._get(trial_id))
 
@@ -174,7 +174,7 @@ class Trials:
             return [self._view(t) for t in self._trials.values()]
 
     def stop(self, trial_id: str) -> None:
-        """``DELETE /api/manage/hear/<id>``: it stops, if it runs, and is forgotten."""
+        """``DELETE /api/v1/hear/<id>``: it stops, if it runs, and is forgotten."""
         with self._lock:
             trial = self._get(trial_id)
             live = trial.stopped is None

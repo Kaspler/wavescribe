@@ -12,7 +12,7 @@ interface HitLike {
   spans: Span[];
 }
 
-/** What of an alert says where its words are (/api/alerts, live alert events, a summary's
+/** What of an alert says where its words are (GET /api/v1/alerts, live alert events, a summary's
  * alerts): `spans` in the quote, a keyword's or the exact words a rule in words relied on;
  * `exact_words` false when that model gave none that are in the line. A server from before
  * either sends neither. */

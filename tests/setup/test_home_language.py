@@ -150,10 +150,10 @@ def test_a_digest_in_no_language_is_asked_for_one(tmp_path: Path) -> None:
     store = stocked(tmp_path)
     web = Serving(store, home=lambda: None)
     try:
-        status, out = post(web.server, {"minutes": 60})
+        status, out = post(web.node, {"minutes": 60})
         assert status == 400 and (out["code"], out["field"]) == ("no_language", "language")
         assert web.llm.prompts == []
-        assert post(web.server, {"minutes": 60, "language": "uk"})[0] == 200
+        assert post(web.node, {"minutes": 60, "language": "uk"})[0] == 200
     finally:
         web.close()
         store.close()
@@ -204,17 +204,17 @@ def test_a_schedule_in_no_language_waits_for_one_and_says_so(tmp_path: Path, mon
     monkeypatch.setattr(harness, "ALERTS", SCHEDULE)
     r = Running(make_app(tmp_path, stations={}))
     try:
-        view = r.call("GET", "/api/manage/digest/schedule")[1]
+        view = r.call("GET", "/api/v1/digest/schedule")[1]
         assert view["needs_language"] and not view["running"] and view["language"] is None
         assert view["error_code"] == "no_language"
-        status, err = r.call("POST", "/api/manage/digest/schedule", {"every_minutes": 30})
-        assert status == 400 and (err["code"], err["field"]) == ("no_language", "language")
+        status, err = r.call("POST", "/api/v1/digest/schedule", {"every_minutes": 30})
+        assert status == 409 and (err["code"], err["field"]) == ("no_language", "language")
 
         r.call("POST", "/api/manage/home-language", {"translate_to": ["de"]})
-        view = r.call("GET", "/api/manage/digest/schedule")[1]
+        view = r.call("GET", "/api/v1/digest/schedule")[1]
         assert view["running"] and not view["needs_language"] and view["language"] == "de"
         assert view["error"] is None
-        status, view = r.call("POST", "/api/manage/digest/schedule", {"every_minutes": 30})
+        status, view = r.call("POST", "/api/v1/digest/schedule", {"every_minutes": 30})
         assert status == 200 and view["schedule"]["language"] == "de"
         wait_for(lambda: r.app.digests is not None)
     finally:

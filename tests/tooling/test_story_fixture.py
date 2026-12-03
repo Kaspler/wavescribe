@@ -92,12 +92,12 @@ def story(tmp_path: Path) -> Path:
     return path
 
 
-def call(url: str, body: Any = None) -> Any:
+def call(url: str, body: Any = None, accept: str = "application/json") -> Any:
     request = urllib.request.Request(
         url,
         method="GET" if body is None else "POST",
         data=None if body is None else json.dumps(body).encode(),
-        headers={"Content-Type": "application/json", "X-Wavescribe": "1"},
+        headers={"Content-Type": "application/json", "X-Wavescribe": "1", "Accept": accept},
     )
     with urllib.request.urlopen(request, timeout=60) as r:
         data = r.read().decode()
@@ -107,7 +107,7 @@ def call(url: str, body: Any = None) -> Any:
 def answer(url: str, question: str) -> str:
     """What Ask writes for ``question``: its text events joined, as the page shows them."""
     said, name = [], ""
-    for line in call(url + "api/ask", {"question": question}).splitlines():
+    for line in call(url + "api/v1/ask", {"question": question}, "text/event-stream").splitlines():
         if line.startswith("event: "):
             name = line.removeprefix("event: ")
         elif line.startswith("data: ") and name == "text":
@@ -153,7 +153,7 @@ def test_a_set_up_home_with_one_receiver_tells_the_story_on_its_clock(
         said = json.dumps(call(f.url + "api/state"), ensure_ascii=False)
         assert "Færgen sejler" in said and "Il mercato" in said
         assert wait_for_event(f.directory, "alert", rule="ferry")["line"] == "e-1"
-        past = call(f.url + "api/digest/past?limit=5")
+        past = call(f.url + "api/v1/digests?limit=5")["digests"]
         made = next(d for d in past if d["request_id"] == "story-fixture-summary")
         assert made["made_at"] == start - 300
         assert "The ferry sails an hour later this afternoon." in made["text"]

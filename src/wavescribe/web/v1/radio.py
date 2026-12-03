@@ -265,6 +265,8 @@ SCAN = nullable(
         total=i(),
         started=n(),
         error=nullable(s()),
+        watch_s=n("how long it sweeps again and again, in seconds; 0 for one sweep"),
+        learn_spurs=b("whether it learns the receiver's own signals"),
         signals=arr(obj(description="a signal found, as `radio heard` lists one")),
         description="the scan under way or last made in this run; null when there is none. "
         f"{given.SWEEP_WORDS}",
@@ -429,7 +431,10 @@ def _plain(call: Call) -> dict[str, Any]:
 
 
 def by_token(call: Call) -> str:
-    """Who gave a confirmation through this API, as it is recorded: the token's id."""
+    """Who gave a confirmation through this API, as it is recorded: the person at the page on
+    this machine (``page``, as the page's own tick is), else the token's id."""
+    if (call.token or {}).get("grant") == "page":
+        return "page"
     return f"token {(call.token or {}).get('id', '?')}"
 
 
@@ -933,7 +938,10 @@ def _scan(call: Call) -> Any:
         start_mhz=MHZ,
         stop_mhz=MHZ,
         gain_db=n(),
-        watch_minutes=n("sweep again and again for this long", minimum=0),
+        watch_minutes=n("sweep again and again for this long, 60 minutes at most", minimum=0),
+        rds=b("name the FM stations found from their RDS (true by default)"),
+        learn_spurs=b("learn the receiver's own signals (spurs), with no antenna"),
+        pause=b("pause the stations the receiver runs for the scan, instead of a refusal"),
     ),
     response=obj(["scan"], scan=SCAN),
     example={"scan": SCAN_EXAMPLE},
@@ -1152,9 +1160,10 @@ def _confirmations(call: Call) -> Any:
 )
 def _confirm(call: Call) -> Any:
     """A setting with legal weight: an admin token's own call, never a side effect of another,
-    named in the audit line (``act=confirm``) and kept with the token's id. The person is
-    responsible, as the sentence says (``says``); the built-in assistant never calls this for
-    them. Digital radio is never decoded, confirmed or not."""
+    named in the audit line (``act=confirm``) and kept with who gave it: the page on this
+    machine, or the token's id. The person is responsible, as the sentence says (``says``);
+    the built-in assistant never calls this for them. Digital radio is never decoded,
+    confirmed or not."""
     call.acts.append("confirm")
     return _asked(
         lambda: call.app.radio.confirm(call.path["kind"], call.path["act"], by_token(call))
@@ -1750,7 +1759,7 @@ LADDER = obj(
     name_from=nullable(
         s(
             "station: the name it sends (confirmed); you: the one you gave it",
-            enum=["station", "you", None],
+            enum=["station", "you"],
         )
     ),
     swept=b("only a sweep's pass saw its shape"),
@@ -2249,7 +2258,7 @@ REACH = arr(
         fit=nullable(
             s(
                 "what the antenna is at the band; null outside what the tuner tunes",
-                enum=["tuned", "near", "off", "deaf", "unknown", None],
+                enum=["tuned", "near", "off", "deaf", "unknown"],
             )
         ),
     ),

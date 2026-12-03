@@ -2,6 +2,7 @@
 // mark, once per run of such lines in a paragraph; Ask says how many it left out.
 import assert from "node:assert/strict";
 import { test } from "node:test";
+import { resultOf } from "../src/lib/heard.ts";
 import { weakSignal, weakStarts } from "../src/lib/weak.ts";
 import { T } from "../src/reading/strings.ts";
 
@@ -29,16 +30,38 @@ test("the mark starts each run of weak lines, and only there", () => {
 });
 
 test("a search result carries the line's flags, and the mark goes by them", () => {
-  const hit = {
+  // As GET /api/v1/search gives it: the line, and the text the words were found in.
+  const hit = resultOf({
+    utterance: {
+      type: "utterance",
+      id: 7,
+      station: { id: "valley", name: "Valley FM" },
+      time: "1970-01-01T00:16:40Z",
+      t_start: 1000,
+      language: "es",
+      text: "…",
+      translations: { en: "…" },
+      flags: ["weak"],
+      hits: [],
+      audio: false,
+    },
+    snippet: "…",
+    field: "translation",
+    field_lang: "en",
+  });
+  assert.deepEqual(hit, {
     id: 7,
     station: "valley",
-    field: "source",
+    t_start: 1000,
+    language: "es",
+    field: "translation",
+    field_lang: "en",
     snippet: "…",
     text: "…",
-    translations: {},
+    translations: { en: "…" },
     audio: false,
     flags: ["weak"],
-  };
+  });
   assert.equal(weakSignal(hit), true);
   assert.equal(
     weakSignal({ ...hit, flags: undefined }),

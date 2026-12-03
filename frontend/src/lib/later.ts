@@ -3,8 +3,8 @@
 // one station at a time (the status's `translation_paused` on that station: since, lines, message)
 // and says so in the load's reason; its words are still written down and alerts still work. Once it
 // has resumed, or for any line marked "no translation" because the Mac was busy or no model was
-// ready, the station's untranslated lines can be asked for (POST /api/manage/stations/<id>/
-// translate-later), and each request says how far it got (GET /api/manage/translate-later).
+// ready, the station's untranslated lines can be asked for (POST /api/v1/stations/<id>/
+// translate-later), and each request says how far it got (GET /api/v1/translate-later).
 // Plain functions, so they can be tested without a page; reading/later.ts keeps the state.
 
 export type LaterState = "queued" | "translating" | "held" | "done" | "cancelled" | "failed";

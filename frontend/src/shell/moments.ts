@@ -4,7 +4,7 @@
 // browser's own time zone, so they can be tested without a page.
 import { audioDaysOf, type Retention, textDaysOf } from "../lib/retention";
 
-/** A day a station has text on, as GET /api/history/days gives it: "YYYY-MM-DD" in the reader's
+/** A day a station has text on, as GET /api/v1/utterances/days gives it: "YYYY-MM-DD" in the reader's
  * time zone, and the first and last line's time that day (seconds since 1970). */
 export interface Day {
   date: string;

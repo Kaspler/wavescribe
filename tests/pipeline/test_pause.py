@@ -103,8 +103,8 @@ def test_pause_stops_every_station_keeps_what_is_saved_and_resume_starts_them_ag
     assert not any(s["running"] for s in state["stations"])
 
     # Changes while paused are saved, and take effect on resume.
-    assert node.call("POST", "/api/stations/c/start")[0] == 200
-    assert node.call("POST", "/api/stations/b/stop")[0] == 200
+    assert node.call("POST", "/api/v1/stations/c/start")[0] == 200
+    assert node.call("POST", "/api/v1/stations/b/stop")[0] == 200
     assert app.pipeline.status()["stations"] == {}
     assert saved_run(tmp_path) == ["a", "c"]
     assert node.call("GET", "/api/state")[1]["status"]["resumes"] == ["a", "c"]  # c in, b out

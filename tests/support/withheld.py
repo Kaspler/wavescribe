@@ -26,9 +26,10 @@ The world, all written through ``/api/v1`` as a person's program would, on the s
 - D's second scan, of another private range, still running (the stand-in rtl_power hangs, and
   the scan's stall limit is lifted, so it runs until serve ends).
 
-Each frequency has digits no body has by chance, and no plan lists it as a channel, so none
-of its ways of being written turns up anywhere else; a receiver's place is also where it takes
-in, its centre give or take half its sample rate, and where its look reaches (``edges``).
+Each frequency has digits no body has by chance, seven significant figures, and no plan
+lists it as a channel, so none of its ways of being written to six figures or more (``LONG``)
+turns up anywhere else; a receiver's place is also where it takes in, its centre give or take
+half its sample rate, and where its look reaches (``edges``).
 Private radio's finds are kept a few days (a catch is in the history only so), chosen last:
 the log up to then (``quiet``) says none of these places, though a line of private radio
 logged later may, as the person chose."""
@@ -38,6 +39,7 @@ from __future__ import annotations
 import json
 import logging
 import os
+import re
 import stat
 import sys
 import time
@@ -114,11 +116,24 @@ class Withheld:
     drawn: tuple[str, ...] = ()
 
 
+# How many significant figures a written number needs before it is read as a place: a shorter
+# one (164.6, 164.39, 401.8) a measure, a time or a count holds by chance, as a load, a process's
+# memory or a clock does. Every place of this world has more (``world`` checks it).
+LONG = 6
+
+
+def figures(text: str) -> int:
+    """The significant figures of a number as written: its digits without the zeros that lead or
+    trail (163481700 has seven, 400.0 one)."""
+    return len(re.sub(r"\D", "", text).strip("0"))
+
+
 def written(hz: int) -> tuple[str, ...]:
-    """Every way a frequency can be written: in Hz, kHz and MHz to the hertz, MHz rounded as a
-    view may round it, and as a station's id carries it (``slug``: "401-2689-mhz")."""
+    """Every way a frequency can be written to ``LONG`` figures or more: in Hz, kHz and MHz to
+    the hertz, MHz rounded as a view may round it, and as a station's id carries it (``slug``:
+    "401-2689-mhz"). Shorter, it says nothing a measure couldn't."""
     mhz = hz / 1e6
-    return (
+    forms = (
         str(hz),
         f"{hz / 1e3:.1f}",
         mhz_text(mhz),
@@ -129,6 +144,7 @@ def written(hz: int) -> tuple[str, ...]:
         f"{mhz:.1f}",
         slug(f"{mhz_text(mhz)} MHz").removesuffix("-mhz"),
     )
+    return tuple(dict.fromkeys(f for f in forms if figures(f) >= LONG))
 
 
 def edges(hz: int, rate: int) -> tuple[int, ...]:
@@ -295,6 +311,16 @@ def world(
             "covering": edges(cover, rate),  # where F sits, covering for E
             "covering_home": (HOME_HZ,),  # where F goes back to
         }
+        # Each place in LONG figures or more, written in full and to three decimals in MHz, as
+        # a view may round it: one under 100 MHz, or one that rounds to 163.5, would drop out of
+        # what a walk reads.
+        short = [
+            (p, x)
+            for p, xs in hz.items()
+            for x in xs
+            if min(figures(mhz_text(x / 1e6)), figures(f"{x / 1e6:.3f}")) < LONG
+        ]
+        assert not short, f"places written in fewer than {LONG} figures: {short}"
         forms = {place: tuple(f for x in xs for f in written(x)) for place, xs in hz.items()}
         barred = None if granted else token(node, "control")
         if granted:  # every kind sent out, each the ordinary way: a plain token has them all

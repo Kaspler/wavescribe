@@ -1,5 +1,5 @@
 // The Internet place: stations from around the world. Search the directory, hear one through
-// Wavescribe before anything is kept (a trial: POST /api/manage/hear, sound only, nothing written
+// Wavescribe before anything is kept (a trial: POST /api/v1/hear, sound only, nothing written
 // down), keep it with the one Keep; the chosen station on a card beside the list; Paste a link, an
 // address or a playlist told apart by itself; another Wavescribe under Other ways.
 import { useEffect, useId, useRef, useState } from "react";
@@ -16,7 +16,7 @@ import { trialById } from "../lib/trials";
 import { V } from "../lib/view";
 import { Icon } from "../components/Icon";
 import { ActButton, Button, Check, Input, LangPicker, Tag, act, cx } from "../components/ui";
-import { type Any, del, get, post } from "../lib/http";
+import { type Any, post, v1 } from "../lib/http";
 import { usePoll } from "../lib/poll";
 import { knownLangs } from "../manage/api";
 import { RemoteMode } from "../manage/Internet";
@@ -44,7 +44,7 @@ async function hear(url: string, name: string) {
   delete H.error[url];
   emit("hear");
   try {
-    const r = await post("/hear", { url, name: name || undefined });
+    const r = await v1("POST", "/api/v1/hear", { body: { url, name: name || undefined } });
     H.byUrl[url] = r.trial.id;
     H.asking = null;
     emit("hear");
@@ -60,7 +60,7 @@ async function hear(url: string, name: string) {
 function stopHearing(url: string) {
   stopAudio();
   const id = H.byUrl[url];
-  if (id) void del(`/hear/${id}`).catch(() => {});
+  if (id) void v1("DELETE", "/api/v1/hear/{id}", { params: { id } }).catch(() => {});
 }
 
 function useHear(url: string) {
@@ -131,8 +131,10 @@ export function InternetPage({
   onSub: (s: "" | "link") => void;
 }) {
   useTopics("narrow");
-  const { data: view, reload } = usePoll(() => get("/stations"), null);
-  const kept: Any[] = (view?.stations || []).filter((s: Any) => s.stream || s.stream_hls);
+  const { data: view, reload } = usePoll(() => v1("GET", "/api/v1/stations"), null);
+  const kept: Any[] = ((view?.stations || []) as Any[]).filter(
+    (s: Any) => s.stream || s.stream_hls,
+  );
   const [sel, setSel] = useState<DirStation | null>(null);
   const onKept = () => {
     void reload();
@@ -194,13 +196,14 @@ function Directory({
   const [info, setInfo] = useState("");
   const [rows, setRows] = useState<DirStation[] | null>(null);
   const search = async () => {
-    const qs = new URLSearchParams({
-      q,
-      language: lang,
-      country: country.toUpperCase(),
-      online: online ? "1" : "0",
+    const r: Any = await v1("GET", "/api/v1/catalog/stations", {
+      query: {
+        q,
+        language: lang || undefined,
+        country: country.toUpperCase() || undefined,
+        online,
+      },
     });
-    const r = await get(`/catalog/stations?${qs}`);
     setInfo(
       r.source === "none"
         ? "No offline copy of the directory yet: download it (about 10 MB), or search online."
@@ -214,7 +217,7 @@ function Directory({
   // locally, so Search goes online until the copy is downloaded or the box is cleared.
   useEffect(() => {
     act(async () => {
-      const r = await get("/catalog/stations?q=&online=0");
+      const r: Any = await v1("GET", "/api/v1/catalog/stations", { query: { online: false } });
       if (r.source === "none") {
         setOnline(true);
         setInfo(
@@ -227,11 +230,11 @@ function Directory({
     });
   }, []);
   const refresh = async () => {
-    let r = await post("/catalog/stations/refresh");
+    let r: Any = await v1("POST", "/api/v1/catalog/stations/refresh");
     setInfo("Downloading the Radio Browser directory…");
     while (r.refresh?.state === "running" || r.state === "running") {
       await new Promise((ok) => setTimeout(ok, 2000));
-      r = await get("/catalog/stations?q=");
+      r = await v1("GET", "/api/v1/catalog/stations");
     }
     const st = r.refresh || r;
     setInfo(
@@ -540,7 +543,11 @@ function PasteLink({
     try {
       if (k !== "address") {
         try {
-          const r = await post("/playlist", k === "text" ? { text: value } : { url: value.trim() });
+          // A playlist pasted whole stays on the page's own route: /api/v1 takes 12,000
+          // characters of one, and a long list is longer.
+          const r: Any = await (k === "text"
+            ? post("/playlist", { text: value })
+            : v1("POST", "/api/v1/playlist", { body: { url: value.trim() } }));
           setRes(
             r.entries?.length
               ? { kind: "list", entries: r.entries }
@@ -554,7 +561,7 @@ function PasteLink({
       const url = value.trim();
       let r: Any;
       try {
-        r = await post("/probe", { url, detect: false });
+        r = await v1("POST", "/api/v1/probe", { body: { url, detect: false } });
       } catch (e) {
         setRes({ kind: "trouble", text: `Couldn't check it: ${(e as Error).message}`, url });
         return;
@@ -564,9 +571,9 @@ function PasteLink({
         return;
       }
       // An address that doesn't play may be a playlist that doesn't end like one.
-      const list = await post("/playlist", { url }).catch(() => null);
+      const list = await v1("POST", "/api/v1/playlist", { body: { url } }).catch(() => null);
       if (list?.entries?.length) {
-        setRes({ kind: "list", entries: list.entries });
+        setRes({ kind: "list", entries: list.entries as Any[] });
         return;
       }
       setRes({

@@ -151,8 +151,9 @@ def test_until_accepted_nothing_receives_downloads_processes_or_sends(
         refused = (
             ("POST", "/api/manage/stations/b/start", {}),  # writes
             ("POST", "/api/manage/stations/b/start", {"listen_only": True}),  # plays
-            ("POST", "/api/stations/b/start", None),  # the page's older route, as Hear uses
-            ("POST", "/api/manage/hear", {"url": "http://example.org/a", "name": "A"}),
+            ("POST", "/api/v1/stations/b/start", None),  # the page's
+            ("POST", "/api/v1/stations/b/start", {"listen_only": True}),  # Hear it on the page
+            ("POST", "/api/v1/hear", {"url": "http://example.org/a", "name": "A"}),
             ("POST", "/api/manage/radio/scan", {}),  # receivers
             ("POST", "/api/manage/receivers/rx/move", {"center_mhz": 100}),
             ("POST", "/api/manage/receivers/rx/monitor", {"on": True}),
@@ -161,8 +162,8 @@ def test_until_accepted_nothing_receives_downloads_processes_or_sends(
             ("POST", "/api/manage/live/rx/scan", {}),
             ("POST", "/api/manage/models/m/fetch", {}),  # downloads
             ("POST", "/api/manage/setup/downloads", {}),
-            ("POST", "/api/ask", {"question": "What was said?"}),  # processing
-            ("POST", "/api/digest", {}),
+            ("POST", "/api/v1/ask", {"question": "What was said?"}),  # processing
+            ("POST", "/api/v1/digest", {}),
             ("POST", "/api/manage/stations/a/translate-later", {}),
             ("POST", "/api/manage/outputs/hook/test", {}),  # sending
         )
@@ -191,7 +192,7 @@ def test_until_accepted_nothing_receives_downloads_processes_or_sends(
             "/feed/v1/utterances",
         ):
             assert r.call("GET", path)[0] == 200, path
-        assert r.call("GET", "/api/manage/catalog/stations?q=x")[1].get("code") != "terms"
+        assert r.call("GET", "/api/v1/catalog/stations?q=x")[1].get("code") != "terms"
         # Skipping the first run accepts nothing.
         r.call("POST", "/api/manage/setup/skip", {})
         assert terms.terms_needed("station") is not None
@@ -203,7 +204,9 @@ def test_until_accepted_nothing_receives_downloads_processes_or_sends(
         wait_for(lambda: "a" in running(app))  # what was held starts
         assert all(terms.terms_needed(a) is None for a in terms.GATED)
         assert outputs._may_send() is True
-        assert r.call("POST", "/api/ask", {"question": "What was said?"})[1].get("code") != "terms"
+        assert (
+            r.call("POST", "/api/v1/ask", {"question": "What was said?"})[1].get("code") != "terms"
+        )
     finally:
         r.close()
 
@@ -419,8 +422,8 @@ def test_before_any_acceptance_nothing_goes_online_or_listens(
     try:
         app = r.app
         refused = (
-            ("GET", "/api/manage/catalog/stations?q=x&online=1", None),
-            ("POST", "/api/manage/catalog/stations/refresh", {}),
+            ("GET", "/api/v1/catalog/stations?q=x&online=true", None),  # as the page asks
+            ("POST", "/api/v1/catalog/stations/refresh", None),
             ("GET", "/api/manage/catalog/models?q=whisper", None),
             (
                 "POST",
@@ -428,7 +431,8 @@ def test_before_any_acceptance_nothing_goes_online_or_listens(
                 {"model": {"repo": "a/b", "sha": "0" * 40}, "capability": "asr"},
             ),
             ("POST", "/api/manage/playlist", {"url": "http://example.org/a.m3u"}),
-            ("POST", "/api/manage/probe", {"url": "http://example.org/a"}),
+            ("POST", "/api/v1/playlist", {"url": "http://example.org/a.m3u"}),
+            ("POST", "/api/v1/probe", {"url": "http://example.org/a"}),
             ("POST", "/api/manage/remote/probe", {"url": "http://example.org"}),
             ("POST", "/api/manage/ear", {"mhz": 156.8}),
             ("POST", "/api/manage/ear/scan", {"freqs_mhz": [446.00625]}),
@@ -466,7 +470,7 @@ def test_before_any_acceptance_nothing_goes_online_or_listens(
         status, out = r.call("POST", "/feed/v1/ingest", {"type": "batch", "events": []})
         assert (status, out["code"]) == (409, "terms")
         # Open: what stays on this Mac.
-        status, out = r.call("GET", "/api/manage/catalog/stations?q=x")
+        status, out = r.call("GET", "/api/v1/catalog/stations?q=x")
         assert status == 200 and out["source"] in ("snapshot", "none")
         status, out = r.call("POST", "/api/manage/playlist", {"text": "#EXTM3U\nhttp://a/b\n"})
         assert status == 200 and out["entries"][0]["url"] == "http://a/b"

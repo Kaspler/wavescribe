@@ -28,13 +28,16 @@
    A file the commit renames takes its entries with it under its new name, with nothing beside
    them. A fault that must stay is marked where it is instead: `# pyright: ignore[<rule>]` or
    `# noqa: <code>`, with its reason.
+7. **The page's API types match the API's description.** frontend/src/lib/api-types.ts is what
+   `scripts/openapi_types.py` makes of docs/openapi.json, never edited by hand. The build erases
+   types, so the file is no page source for check 1: a change of the API needs no page rebuild.
 
 Checks of your own (anything local to your clone) can go in `.git/hooks/pre-commit.local`: the
 installed hook runs it after these when it exists and is executable.
 
 Usage:
   commit_checks.py install        Install the pre-commit hook.
-  commit_checks.py check          Checks 1-6 on the staged commit (the pre-commit hook).
+  commit_checks.py check          Checks 1-7 on the staged commit (the pre-commit hook).
   commit_checks.py check --base REV
                                   The same on what is checked out, with check 2 on everything
                                   that changed since commit REV (CI: a pull request or a push).
@@ -45,6 +48,7 @@ Standard library only, so it runs on any Python 3.11+ without the project's envi
 
 from __future__ import annotations
 
+import importlib.util
 import json
 import re
 import subprocess
@@ -70,6 +74,9 @@ PACKAGE = "src/wavescribe"
 # every module that adds a command call `sub`. A command's own actions go on another name.
 ADD_COMMAND = re.compile(r"""(?<![\w.])sub\.add_parser\(\s*["']([a-z][a-z0-9_-]*)["']""")
 BUILD_COMMAND = f"npm --prefix {FRONTEND} run build"
+OPENAPI = "docs/openapi.json"
+API_TYPES = f"{FRONTEND}/src/lib/api-types.ts"
+TYPES_COMMAND = "python3 scripts/openapi_types.py"
 EMPTY_TREE = "4b825dc642cb6eb9a060e54bf8d69288fbee4904"
 HOOK_MARKER = "# installed by scripts/commit_checks.py"
 RUN = 'exec python3 -I "$(git rev-parse --show-toplevel)/scripts/commit_checks.py"'
@@ -218,7 +225,7 @@ def parse_sources(text: str | None) -> dict[str, str] | None:
 
 
 def page_source(path: str) -> bool:
-    return not path.startswith((f"{LINT}/", f"{FLOWS}/", f"{PAGE_TESTS}/"))
+    return not path.startswith((f"{LINT}/", f"{FLOWS}/", f"{PAGE_TESTS}/")) and path != API_TYPES
 
 
 def stamp(repo: Repo) -> Path:
@@ -266,6 +273,37 @@ def check_page(repo: Repo) -> list[str]:
             "Wavescribe never needs Node (CONTRIBUTING.md)."
         )
     return problems
+
+
+# ---- the page's API types ----
+
+
+def openapi_types():
+    """scripts/openapi_types.py, beside this file (the hook runs isolated: no import path)."""
+    path = Path(__file__).resolve().with_name("openapi_types.py")
+    spec = importlib.util.spec_from_file_location("openapi_types", path)
+    if spec is None or spec.loader is None:
+        raise ImportError(f"can't load {path}")
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    return module
+
+
+def check_api_types(repo: Repo) -> list[str]:
+    described = repo.read(OPENAPI)
+    if described is None or repo.read(f"{FRONTEND}/package.json") is None:
+        return []
+    try:
+        made = openapi_types().types_ts(json.loads(described))
+    except (ValueError, KeyError, TypeError) as e:
+        return [f"{OPENAPI} can't be read to make the page's API types ({e})."]
+    if repo.read(API_TYPES) == made:
+        return []
+    return [
+        f"{API_TYPES} doesn't match {OPENAPI}. Fix: run `{TYPES_COMMAND}`, then "
+        f"`git add {API_TYPES}`. The page's API types are made from the API's description, "
+        "never edited by hand (CONTRIBUTING.md)."
+    ]
 
 
 # ---- licences ----
@@ -752,6 +790,7 @@ def install(repo: Repo) -> list[str]:
 def run_checks(repo: Repo) -> list[str]:
     return (
         check_page(repo)
+        + check_api_types(repo)
         + check_licences(repo)
         + check_package_page(repo)
         + check_features(repo)

@@ -8,7 +8,7 @@ import { A } from "../lib/audio";
 import { CAUGHT, caughtFeed } from "../lib/caught";
 import { pick, shownLang } from "../lib/lang";
 import { placeRows } from "../lib/hold";
-import { S, paused, postAction, running, startStation, startThere } from "../lib/live";
+import { S, paused, pressStart, running, startStation, startThere } from "../lib/live";
 import { P, setPrefs, visible } from "../lib/prefs";
 import { MAX_COLS, go, parse, setCols, useHash } from "../lib/router";
 import { levelOf, noText, stateOf } from "../lib/station";
@@ -507,7 +507,7 @@ function OffStations({
                       aria-disabled={!ready() || undefined}
                       onClick={whenReady(() => {
                         hold(st.id);
-                        if (!there) postAction(`/api/stations/${st.id}/start`);
+                        if (!there) pressStart(st.id);
                         else {
                           startThere(st.id);
                           read(st.id, false);

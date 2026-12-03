@@ -44,7 +44,8 @@ the short version.
 - [Hear an internet station before adding it](GETTING_STARTED.md#4-choose-your-stations),
   without transcribing it.
 - [Ready-made station lists](GETTING_STARTED.md#4-choose-your-stations): news stations in eight
-  languages, and the public broadcasters of Portugal, Spain and Switzerland.
+  languages, the public broadcasters of Spain and Switzerland, and Portugal's national news
+  stations.
 - [Stations added from the Terminal](COMMANDS.md#wavescribe-stations-add) to the running
   Wavescribe, by stream address or a ready-made list, and listed: `wavescribe stations`.
 - [FM radio](GETTING_STARTED.md#9-use-a-radio-receiver-sdr) through a USB RTL-SDR receiver,
@@ -85,7 +86,7 @@ the short version.
 - [Any station played live](GETTING_STARTED.md#5-read-along-listen-translate) with **Hear
   it**, and any line played again from its time.
 - [Earlier](GETTING_STARTED.md#earlier): what the stations said before, by day and time, with
-  the summaries and alerts of that time.
+  the alerts of that day among the newest kept, and the newest summaries.
 - [Each station's card](GETTING_STARTED.md#5-read-along-listen-translate), under the ⋯ of its
   column: Hear it, what is kept, its languages, Edit and Stop.
 - [A short menu on what you point at](GETTING_STARTED.md#5-read-along-listen-translate), by
@@ -126,9 +127,9 @@ the short version.
 - ["What are they talking about now?"](GETTING_STARTED.md#6-search-and-ask) for one station
   *(experimental)*: `wavescribe digest --now`.
 - [Summaries on a schedule](GETTING_STARTED.md#7-get-alerts) *(experimental)*, as a quiet
-  notification, read aloud if you like.
+  notification, read aloud if you like, with quiet hours.
 - [Past summaries](FEED.md#past-summaries), the newest 200, each kept no longer than the text it
-  was made from: `/api/digest/past`.
+  was made from: `/api/v1/digests`.
 
 ## Get alerts
 
@@ -138,8 +139,8 @@ the short version.
   civil protection, in nine languages, to adapt; not yet checked by native speakers.
 - [The languages a rule matches](GETTING_STARTED.md#7-get-alerts): only those it has words for,
   and Settings → Alerts names the running stations no rule matches yet.
-- [A link in every alert](FEED.md#event-format-version-1) (`page_url`) that opens the page at
-  that moment.
+- [A link in each alert](FEED.md#event-format-version-1) (`page_url`), where the machine's
+  address is known, that opens the page at that moment.
 - [Words suggested by the local model](GETTING_STARTED.md#7-get-alerts) in each station's
   language, which can also confirm each match in context.
 - [Regular expressions](GETTING_STARTED.md#7-get-alerts) in a keyword rule, such as a road and
@@ -156,6 +157,9 @@ the short version.
   own macOS voice.
 - [One alert for a story repeated on air](GETTING_STARTED.md#7-get-alerts), with later mentions
   counted.
+- [Mentions before alerting](GETTING_STARTED.md#7-get-alerts): a first mention kept as low until
+  it is repeated; and **More severe near**, a match raised one level when a place is named with
+  it.
 - [Silence alert](GETTING_STARTED.md#7-get-alerts) when a station sends no audio for some
   minutes, and a notification when it is back.
 - [Traffic alert](GETTING_STARTED.md#7-get-alerts) when an FM station flags a traffic
@@ -182,7 +186,7 @@ the short version.
 - [Ask from other devices](GETTING_STARTED.md#8-read-along-on-your-phone) only when you allow
   it: `--allow-remote-ask`.
 - [Reading over the internet](FEED.md#who-can-read-what) through your own reverse proxy, with
-  access codes: `serve --behind-proxy`.
+  access codes, or open to anyone through it: `serve --behind-proxy`, `--public-read`.
 - [Transcripts of radio that isn't broadcast stay on the
   Mac](GETTING_STARTED.md#10-what-wavescribe-keeps-and-why) by default; an amateur alert reaches
   other devices without its words.
@@ -195,8 +199,9 @@ the short version.
   it has text on, and the lines around any moment.
 - [Access codes (feed tokens)](FEED.md#who-can-read-what) to read or to push, made on the page
   or with `wavescribe token`.
-- [An API for programs and agents](API.md), `/api/v1`, for everything the page does, with
-  tokens scoped to read, control or admin, limits and an audit log.
+- [An API for programs and agents](API.md), `/api/v1`, for everything the page does but
+  play sound and show its achievements, with tokens scoped to read, control or admin, limits and
+  an audit log.
 - [Every API route as a command](COMMANDS.md#wavescribe-api), with the same tokens, scopes and
   limits: `wavescribe api`.
 - [One central Wavescribe](FEED.md#many-places-one-central-server) that collects the text of
@@ -214,10 +219,11 @@ the short version.
 
 ## Find what's on the air
 
-- [Scan a band](RADIO.md#finding-stations) from the Terminal and list its signals, strongest
-  first: `wavescribe radio scan`.
+- [Scan a band](RADIO.md#finding-stations) from the Terminal and list its signals, lowest
+  frequency first with the strength of each, or sweep again and again to catch radio that talks
+  now and then: `wavescribe radio scan`, `--watch`.
 - [Look around](RADIO.md#looking-around) on Radio: the free receivers sweep the bands you
-  choose, without stopping your stations, and mark what they find.
+  choose, without stopping your stations, and mark what they find: `radio look`.
 - [Stations you can add from here](RADIO.md#stations-you-can-add-from-here): after a look
   around, a plan for your receivers, added in one step: `radio plan`.
 - [FM stations named from their RDS](RADIO.md#finding-stations); `radio rds` shows a station's
@@ -234,8 +240,8 @@ the short version.
   up to a name the station sends.
 - [A short listen to each find](RADIO.md#listening-for-a-moment) on a receiver that is already
   on, to tell speech from music, keeping nothing.
-- [A receiver's own signals (spurs)](RADIO.md#finding-stations), learnt with no antenna so
-  that scans leave them out: `radio spurs`.
+- [A receiver's own signals (spurs)](RADIO.md#finding-stations), learnt with no antenna, so
+  that scans mark them as its own and keep them out of what was heard: `radio spurs`.
 - [Found](RADIO.md#found), a tab on Radio: every place found or saved, and what is known of it:
   `wavescribe radio found`.
 
@@ -246,7 +252,7 @@ the short version.
 - [Point and hear](RADIO.md#the-radio-page): click a find, a lane or the scale to play it, on a
   receiver lent for it if none covers it.
 - [Drag a receiver](RADIO.md#the-radio-page) to look elsewhere, or step it band by band with
-  Page Up and Page Down.
+  Page Up and Page Down, and take a move back with Undo: `radio move`.
 - [What each look just found](RADIO.md#the-radio-page) is said under the receiver's lane: new,
   back on the air, or not seen just now.
 - [A menu per receiver](RADIO.md#the-radio-page): watch a band, look around with it alone, test
@@ -265,8 +271,9 @@ the short version.
   each band as likely, possible or unlikely with it.
 - [Each receiver's tuner](RADIO.md#my-setup) (R820T, R828D, E4000, FC0012, FC0013) is read when
   it first opens, with its own range and gain steps.
-- [Stations follow the receiver that hears them](RADIO.md#which-receiver-writes-a-station):
-  moving a receiver takes its stations along, and a station pinned to a receiver stays with it.
+- [Stations follow the receiver that hears them](RADIO.md#which-receiver-writes-a-station): a
+  receiver moved away hands its stations to another that hears them, or they wait, and a station
+  pinned to a receiver holds the move back unless you move it anyway.
 - [Achievements](RADIO.md#achievements): small firsts Wavescribe notes by itself, such as the
   first line transcribed from a receiver.
 
@@ -275,7 +282,9 @@ the short version.
 - [Hear whoever talks](RADIO.md#the-radio-page) on a band such as walkie-talkies: it plays
   whichever channel someone talks on, and keeps nothing.
 - [Listening by hand](RADIO.md#listening-by-hand): **Hear it** plays any frequency a receiver can
-  tune, borrowing a receiver while you listen; nothing is stored.
+  tune, borrowing a receiver while you listen; nothing is stored: `radio hear`.
+- [Whether hearing asks first](COMMANDS.md#wavescribe-radio-take) before it takes a receiver
+  from what it runs: `radio take`.
 - [Stepping as on a radio](RADIO.md#listening-by-hand): ← and → step by the band's raster or
   channel, and ⌥← and ⌥→ jump to the next signal.
 - [Any frequency added as a station](RADIO.md#adding-a-frequency-as-a-station), even one no
@@ -297,11 +306,15 @@ the short version.
   model program you run or on an online service with your own key; only broadcast radio's words
   go there unless you allow another kind: `wavescribe jobs`.
 - [How long text and speech audio are kept](GETTING_STARTED.md#storage-and-privacy) is yours to
-  set, and the last 24 hours download as CSV.
-- [What Wavescribe keeps, and where](GETTING_STARTED.md#storage-and-privacy), with the room each
-  takes, and **Forget everything heard** for the list of frequencies heard.
+  set, and the last 24 hours of what may leave this Mac (broadcast, by default) download as CSV
+  or NDJSON, up to 10,000 lines from the oldest.
+- [What Wavescribe keeps, and where](GETTING_STARTED.md#storage-and-privacy), with the room its
+  models and what it heard take, under **Remove Wavescribe**, and **Forget everything heard**
+  for the list of frequencies heard.
 - [What is kept of each kind of radio](RADIO.md#you-decide-what-is-kept) is yours to set; by
-  default, radio that isn't broadcast is kept a few days or not at all: `radio kept`.
+  default, the words of radio that isn't broadcast are kept a week or less, or not at all, and
+  digital radio, which gives none, keeps where and when it was found as long as broadcast's
+  words: `radio kept`.
 - [What is found of private radio](RADIO.md#what-is-found-of-private-radio) is shown while
   Wavescribe runs and, by default, never saved.
 - [Asked once per kind of radio](RADIO.md#what-wavescribe-asks-you-once-per-kind): before
@@ -315,7 +328,8 @@ the short version.
 ## Manage models
 
 - [Models downloaded once](GETTING_STARTED.md#3-download-the-models) from their publishers, only
-  what your choices need, on the page or with `wavescribe models fetch`.
+  what your choices need, on the page or with `wavescribe setup download`; `models fetch` takes
+  model ids, or downloads the default set.
 - [Models chosen for your Mac](MODELS.md#will-it-fit-settings--languages), job by job, that fit
   it together: `wavescribe models plan`.
 - [Downloads you can follow, stop and continue](GETTING_STARTED.md#3-download-the-models), also
@@ -332,7 +346,8 @@ the short version.
   accept them: `wavescribe models accept`.
 - [A model of your own](MODELS.md#bring-your-own-model) through `config/models.local.toml`.
 - [Speech models compared](MODELS.md#speech-recognition-chain-default-order) on a recording of
-  your own station: `wavescribe record`, then `scripts/bakeoff.py` from a source checkout.
+  one of your internet stations: `wavescribe record`, then `scripts/bakeoff.py` from a source
+  checkout.
 
 ## Keep it running
 
@@ -364,6 +379,7 @@ the short version.
 
 ## Limits
 
-It runs on macOS on Apple Silicon only. With an RTL-SDR receiver it tunes 24 to
-1766 MHz, which holds FM broadcast and the VHF and UHF bands, not medium wave or shortwave.
+It runs on macOS on Apple Silicon only. With an RTL-SDR receiver's usual tuner (R820T or
+R828D) it tunes 24 to 1766 MHz, which holds FM broadcast and the VHF and UHF bands, not medium
+wave and only the top of shortwave; other tuners tune their own range.
 Ideas and requests are welcome as [issues](https://github.com/Kaspler/wavescribe/issues).

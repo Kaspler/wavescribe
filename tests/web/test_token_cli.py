@@ -45,7 +45,7 @@ def test_behind_a_proxy_only_the_key_makes_a_request_this_machines(
         status, refused = node.call("GET", "/api/manage/outputs", headers=proxied)
         assert status == 403 and "through a proxy" in refused["error"]
         assert "LAN" not in refused["error"] and "wavescribe token" in refused["error"]
-        status, refused = node.call("POST", "/api/stations/x/start", {}, headers=proxied)
+        status, refused = node.call("POST", "/api/pause", {}, headers=proxied)
         assert status == 403 and "through a proxy" in refused["error"]
         assert (
             node.call("GET", "/api/manage/outputs", headers={**proxied, KEY_HEADER: key})[0] == 200

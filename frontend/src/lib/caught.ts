@@ -1,11 +1,11 @@
 // Caught on the air: what was caught of open radio without being added as a station (a watch run
 // from a terminal, one deleted since), read as one more feed beside the stations. Private and
 // digital radio never is. The server sends its newest lines as /api/state's `caught`, pages it as
-// /api/history's station `CAUGHT`, and marks a live line of it `caught` (web/server.py,
+// GET /api/v1/utterances' station `CAUGHT`, and marks a live line of it `caught` (web/server.py,
 // WebHub.caught). Plain functions, so they can be tested without a page.
 import type { Station, Utterance } from "./types";
 
-/** Its id, as a column's and as /api/history's station: a station's id has no dot. */
+/** Its id, as a column's and as GET /api/v1/utterances' station: a station's id has no dot. */
 export const CAUGHT = "caught.air";
 
 /** The feed a line is read in: Caught on the air, or its station's column. */

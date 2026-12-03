@@ -16,9 +16,19 @@ YIELD_S = 0.005
 # past it, the test fails, and says which thread and where, rather than go on unproven.
 SETTLE_S = 10.0
 
-# Where a thread waits on something other than the clock (an event, a condition, a queue, a
-# join): it has done what fell due, up to its next wait.
-_WAITS = frozenset({"wait", "_wait_for_tstate_lock"})
+# Where a thread waits on something other than the clock, by module and function: an event, a
+# condition, a queue or a join (threading); a pipe or another program (wavescribe.platform's
+# reads and waits); what a server or ``communicate`` watches (selectors); a socket read or
+# accept (socket); another program's end (subprocess). There it has done what fell due, up to
+# its next wait. A thread blocked anywhere else (a ``select`` or ``recv`` called from its own
+# code, say) reads as busy, and ``settle`` fails naming where it is.
+_WAITS: dict[str, frozenset[str]] = {
+    "threading": frozenset({"wait", "_wait_for_tstate_lock"}),
+    "wavescribe.platform": frozenset({"read", "readable", "wait_exit"}),
+    "selectors": frozenset({"select"}),
+    "socket": frozenset({"readinto", "accept"}),
+    "subprocess": frozenset({"_wait", "_try_wait"}),
+}
 
 
 class FakeClock(Clock):
@@ -58,9 +68,9 @@ class FakeClock(Clock):
     def settle(self, timeout: float | None = None) -> None:
         """Back once every thread that has slept on it has done what fell due when it last
         moved: it has woken since, seen the time, and sleeps on it again; or it waits on
-        something else (an event, a queue); or it has ended. One between two sleeps when the
-        clock moved is waited for too. The test fails if one hasn't within ``SETTLE_S``,
-        naming it and where it is."""
+        something else (an event, a queue, a pipe, a socket, another program: ``_WAITS``); or
+        it has ended. One between two sleeps when the clock moved is waited for too. The test
+        fails if one hasn't within ``SETTLE_S``, naming it and where it is."""
         end = time.monotonic() + (SETTLE_S if timeout is None else timeout)
         with self._turn:
             while awake := self._awake():
@@ -86,7 +96,7 @@ class FakeClock(Clock):
             frame = frames.get(thread.ident) if thread.ident is not None else None
             if frame is None:
                 continue
-            if frame.f_code.co_name in _WAITS and frame.f_globals.get("__name__") == "threading":
+            if frame.f_code.co_name in _WAITS.get(frame.f_globals.get("__name__"), ()):
                 continue  # waits on something else
             while frame.f_back is not None and frame.f_globals.get("__name__") == "threading":
                 frame = frame.f_back  # where in its own code

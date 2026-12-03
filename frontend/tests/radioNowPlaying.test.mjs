@@ -584,7 +584,7 @@ test("a recording over an address: Back to live while it waits; once it stopped,
 
 test("the bar ends an address at once on Stop, Close or Keep, and reads it from the status alone", () => {
   const src = readFileSync(new URL("../src/components/NowPlaying.tsx", import.meta.url), "utf8");
-  assert.match(src, /del\(`\/hear\/\$\{encodeURIComponent\(id\)\}`\)/);
+  assert.match(src, /v1\("DELETE", "\/api\/v1\/hear\/\{id\}", \{ params: \{ id \} \}\)/);
   assert.match(src, /if \(trial\) endTrial\(trial\);/);
   assert.match(src, /const close = \(\) => \(v\.trial \? endTrial\(v\.trial\)/);
   assert.match(src, /trialNow\(\s*S\.trials,\s+lastTrial\.current/);

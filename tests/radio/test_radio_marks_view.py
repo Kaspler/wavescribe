@@ -10,10 +10,10 @@ from __future__ import annotations
 import dataclasses
 import json
 import math
+import re
 import sqlite3
 import time
 from pathlib import Path
-from typing import Any
 
 import pytest
 
@@ -294,18 +294,12 @@ def test_a_voice_already_talking_when_the_window_lands_is_an_active_mark(
 
 
 GIVEN = frozenset({"broadcast", "amateur"})  # as the barred token is given
-# When a look was made or a mark seen: a clock's reading, never a place, though its digits can
-# hold one (a look at 1796259164.63 holds the place 164.6 MHz written to one decimal).
-TIMES = ("t", "first_seen", "last_seen", "last_active")
 
 
-def times_apart(x: Any) -> Any:
-    """``x`` without the times in it, at any depth: what can hold a place."""
-    if isinstance(x, dict):
-        return {k: times_apart(v) for k, v in x.items() if k not in TIMES}
-    if isinstance(x, list):
-        return [times_apart(v) for v in x]
-    return x
+def said_whole(form: str, text: str) -> bool:
+    """Whether ``text`` says ``form`` as a whole number or word, not inside a longer one (a
+    clock's 1796259164.62171 holds 164.6217's digits, and says no place)."""
+    return re.search(rf"(?<![\d.]){re.escape(form)}(?![\d])", text) is not None
 
 
 def test_the_marks_give_no_mark_and_no_place_of_a_kind_not_given(
@@ -331,12 +325,12 @@ def test_the_marks_give_no_mark_and_no_place_of_a_kind_not_given(
         assert not any({"lo_hz", "hi_hz"} & set(x) for x in barred["looks"])
         assert barred["wide_ignored"] <= every["wide_ignored"]
         assert barred["steady_ignored"] <= every["steady_ignored"]
-        text = json.dumps(times_apart(barred))
-        forms = [f for fs in w.forms.values() for f in fs]  # each way a place is written
-        assert [f for f in forms if f in text] == []
-        held = {"looks": [{"receiver": "c", "t": float(f"1796259{w.forms['receiver'][-2]}3")}]}
-        assert w.forms["receiver"][-2] in json.dumps(held)  # a time can hold a place's digits
-        assert not [f for f in forms if f in json.dumps(times_apart(held))]
+        text = json.dumps(barred)
+        forms = [f for fs in w.forms.values() for f in fs]  # each way, to six figures or more
+        assert [f for f in forms if said_whole(f, text)] == []
+        edge = w.forms["receiver"][-1].replace("-", ".")  # a look's edge, as a view writes it
+        assert said_whole(edge, json.dumps({"lo_mhz": float(edge)}))
+        assert not said_whole(edge, json.dumps({"t": float(f"1796259{edge}1")}))
         for rid in ("c", "f"):  # asked of one receiver whose place isn't told: nothing of it
             one = marks.view(0.0, math.inf, rid, kinds=GIVEN)
             assert (one["marks"], one["looks"], one["news"]) == ([], [], []), rid

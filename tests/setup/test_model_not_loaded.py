@@ -7,7 +7,6 @@ suggested words) says so at once, in plain words, never after its time ran out a
 from __future__ import annotations
 
 import dataclasses
-import http.client
 import json
 import time
 from pathlib import Path
@@ -15,12 +14,12 @@ from pathlib import Path
 import pytest
 
 from tests.alerts.test_digest import NOW, STATIONS, talk
-from tests.pipeline.test_ask import llm_server, post_question, stocked_store
+from tests.pipeline.test_ask import llm_node, post_question, stocked_store
 from tests.pipeline.test_pipeline import ENTRY, PLAN, fake_pipeline
 from tests.pipeline.test_store import result
 from tests.pipeline.test_translation_pause import held, started
 from tests.radio.test_unverified import rule as keyword_rule
-from tests.support.v1 import call, token
+from tests.support.v1 import Unlimited, call, token
 from tests.support.wait import wait_for
 from tests.web.test_api_v1 import node as node  # a fixture
 from tests.web.test_digest_web import LOCAL
@@ -79,7 +78,9 @@ def test_a_question_ends_at_once_saying_why_the_model_isnt_there(tmp_path: Path,
 
 def test_questions_the_model_couldnt_take_never_use_up_the_places_to_ask(tmp_path: Path) -> None:
     store = stocked_store(tmp_path)
-    server, hub, pipeline = llm_server(store)
+    node = llm_node(store)
+    node.server.api_limits = Unlimited()  # the places are tested here; the allowance elsewhere
+    hub = node.app.hub
 
     def no_model_at_all(run, no_model=None, **_):
         no_model(SAYS)  # as the pipeline tells it, from its thread
@@ -88,14 +89,12 @@ def test_questions_the_model_couldnt_take_never_use_up_the_places_to_ask(tmp_pat
     hub.asker = Asker(store, list(STATIONS), no_model_at_all)
     try:
         for _ in range(5):  # more than the questions that may wait at once
-            resp = post_question(server, {"X-Wavescribe": "1"})
+            resp = post_question(node, {"X-Wavescribe": "1"})
             assert resp.status == 200
             text = resp.read().decode()
             assert "event: error" in text and '"code": "no_model"' in text and SAYS[1:] in text
     finally:
-        hub.close()
-        pipeline.stop()
-        server.shutdown()
+        node.close()
         store.close()
 
 
@@ -197,8 +196,8 @@ def test_a_cause_wrapped_in_another_error_is_still_found() -> None:
 
 
 def test_the_page_and_the_api_answer_no_model_with_the_plain_words(node, monkeypatch) -> None:
-    """The page's /api/digest, and /api/v1's /ask and /digest: 409 ``no_model`` (not no_llm,
-    whose answer offers a download), with the sentence."""
+    """/api/v1's /ask and /digest, asked with a token and by the page: 409 ``no_model`` (not
+    no_llm, whose answer offers a download), with the sentence."""
     import wavescribe.web.digest as page_digest
 
     def tell(run, given_up=None, no_model=None, **_):
@@ -219,8 +218,5 @@ def test_the_page_and_the_api_answer_no_model_with_the_plain_words(node, monkeyp
         status, data, _ = call(node, "POST", path, control, body=body)
         assert (status, data["code"]) == (409, "no_model"), path
         assert SAYS[1:] in data["error"]
-    conn = http.client.HTTPConnection(*node.server.server_address, timeout=15)
-    conn.request("POST", "/api/digest", json.dumps({"minutes": 60}), LOCAL)
-    resp = conn.getresponse()
-    data = json.loads(resp.read())
-    assert (resp.status, data["code"]) == (409, "no_model") and SAYS[1:] in data["error"]
+    status, data, _ = call(node, "POST", "/digest", body={"minutes": 60}, headers=LOCAL)
+    assert (status, data["code"]) == (409, "no_model") and SAYS[1:] in data["error"]

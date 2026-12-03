@@ -10,6 +10,7 @@ import json
 import re
 import time
 from pathlib import Path
+from zoneinfo import ZoneInfo
 
 import pytest
 
@@ -153,17 +154,24 @@ def lan(node: Running, method: str, path: str, headers=None, body=None):
 
 
 def as_fed(line: dict) -> dict:
-    """A line as the feed gives it: without where it was heard and whether it was caught on
-    the air, which only the API's lines say (as the page's own history does)."""
-    return {
-        k: v for k, v in line.items() if k not in ("freq_hz", "label", "band", "channel", "caught")
-    }
+    """A line as the feed gives it: without where it was heard, whether it was caught on the
+    air, the rules it matched and whether its sound is kept, which only the API's lines say (as
+    the page's own history does)."""
+    only = ("freq_hz", "label", "band", "channel", "caught", "hits", "audio")
+    return {k: v for k, v in line.items() if k not in only}
+
+
+def alert_as_fed(alert: dict) -> dict:
+    """An alert as the feed gives it: without its delivery, where its words matched and where a
+    model judged it, which only the API's alerts say (as the page's own do)."""
+    only = ("delivered_at", "actions", "spans", "exact_words", "place", "place_words", "leaves")
+    return {k: v for k, v in alert.items() if k not in only}
 
 
 def test_reader_grant_reads_what_the_feed_gives(heard: Running) -> None:
     """A machine on the network with no token reads what was said as the feed gives it to the
     LAN, field for field: the lines, a search's lines, the alerts; and the days and the digests
-    as the page's own reads give them. Nothing of radio that stays here."""
+    as this machine gives them to another. Nothing of radio that stays here."""
     status, me = lan(heard, "GET", "/api/v1/")
     assert status == 200 and me["token"]["id"] == "reader" and me["grants"] == ["read"], me
     status, said = lan(heard, "GET", "/api/v1/utterances")
@@ -177,21 +185,23 @@ def test_reader_grant_reads_what_the_feed_gives(heard: Running) -> None:
     lines = [as_fed(x["utterance"]) for x in found["results"]]
     assert lines == [by_id[u["id"]] for u in lines]
     status, alerts = lan(heard, "GET", "/api/v1/alerts")
-    assert status == 200 and alerts["alerts"] == lan(heard, "GET", "/feed/v1/alerts")[1], alerts
+    fed = lan(heard, "GET", "/feed/v1/alerts")[1]
+    assert status == 200 and [alert_as_fed(a) for a in alerts["alerts"]] == fed, alerts
     assert alerts["alerts"]
     first = alerts["alerts"][0]
     status, one = lan(heard, "GET", f"/api/v1/alerts/{first['id']}")
     assert status == 200 and one == {**first, "untrusted": True}, one
+    store, leaving = heard.app.store, heard.app.hub.exports()
     status, days = lan(heard, "GET", "/api/v1/utterances/days?station=a&tz=UTC")
-    page_days = lan(heard, "GET", "/api/history/days?station=a&tz=UTC")[1]
-    assert status == 200 and days == page_days and days["days"], days
+    elsewhere = heard.app.hub.days("a", tz=ZoneInfo("UTC"), exports=leaving)
+    assert status == 200 and days == {"station": "a", "tz": "UTC", "days": elsewhere}, days
+    assert elsewhere
     status, kept = lan(heard, "GET", "/api/v1/digests")
-    assert status == 200 and kept["digests"] == lan(heard, "GET", "/api/digest/past")[1], kept
+    assert status == 200 and kept["digests"] == store.digests(limit=20, exports=leaving), kept
     assert [d["request_id"] for d in kept["digests"]] == ["open-0001"]
     one = kept["digests"][0]["id"]
     status, digest = lan(heard, "GET", f"/api/v1/digests/{one}")
-    page = lan(heard, "GET", f"/api/digest/past/{one}")[1]
-    assert status == 200 and {k: v for k, v in digest.items() if k != "untrusted"} == page
+    assert status == 200 and digest == {**store.digest(one, exports=leaving), "untrusted": True}
     hidden = next(d["id"] for d in heard.app.store.digests() if d["request_id"] == "kept-0001")
     assert lan(heard, "GET", f"/api/v1/digests/{hidden}")[0] == 404
 
@@ -256,3 +266,52 @@ def test_a_reader_reads_along_and_changes_nothing(heard: Running) -> None:
     assert status_of(heard, "/utterances", PROXIED) == 401
     heard.server.public_read = True  # serve --public-read
     assert status_of(heard, "/utterances", PROXIED) == 200
+
+
+def test_what_the_page_read_with_no_token_a_reader_reads_by_the_api_where_it_did(
+    heard: Running,
+) -> None:
+    """The page's own reads that are now the API's (the days a station has text on, the
+    summaries kept and one of them; a question, a summary, cancelling one) answer a request
+    with no token where the page's routes answered one: what was said from this machine and
+    from the network, and through a proxy only under ``--public-read``; what asks the model only
+    with the page's header and, from another machine, under ``--allow-remote-ask``. Reading
+    aloud stays the page's on this machine."""
+    kept = next(d["id"] for d in heard.app.store.digests() if d["request_id"] == "open-0001")
+    reads = ("/utterances/days?station=a&tz=UTC", "/digests", f"/digests/{kept}")
+    asks = (
+        ("/ask", {"question": "What was said about water?"}, (409, "no_llm")),
+        ("/digest", {"minutes": 60}, (409, "no_llm")),
+        ("/digest/abcdefgh/cancel", None, (404, "not_found")),
+    )
+
+    def answer(path: str, headers=None, body=None, *, here: bool = False) -> tuple[int, object]:
+        """A POST's status and code: from this machine with ``here``, else from the network."""
+        if here:
+            status, out, _ = call(heard, "POST", path, body=body, headers=headers)
+        else:
+            status, out = lan(heard, "POST", f"/api/v1{path}", headers, body)
+        return status, out.get("code") if isinstance(out, dict) else None
+
+    refused = (401, "token_required")
+    for path in reads:
+        assert call(heard, "GET", path)[0] == 200, path  # this machine, without the header
+        assert lan(heard, "GET", f"/api/v1{path}")[0] == 200, path  # the network
+        assert status_of(heard, path, PROXIED) == 401, path  # a proxy
+    for path, body, past in asks:  # past: the answer of a request let in (no model here)
+        assert answer(path, PAGE, body, here=True) == past, path  # the page here
+        assert answer(path, body=body, here=True) == refused, path  # another website's form
+        assert answer(path, PAGE, body) == refused, path  # the network, not allowed to ask
+        heard.server.remote_ask = True  # serve --allow-remote-ask
+        assert answer(path, PAGE, body) == past, path
+        assert answer(path, body=body) == refused, path
+        assert answer(path, {**PAGE, **PROXIED}, body, here=True) == refused, path
+        heard.server.public_read = True  # serve --public-read
+        assert answer(path, {**PAGE, **PROXIED}, body, here=True) == past, path
+        heard.server.remote_ask = heard.server.public_read = False
+    heard.server.public_read = True
+    for path in reads:
+        assert status_of(heard, path, PROXIED) == 200, path
+    for path, body in (("/digest/speak", {"id": "open-0001"}), ("/digest/speech/stop", None)):
+        assert answer(path, PAGE, body) == refused, path  # never another machine's
+        assert answer(path, PAGE, body, here=True)[0] in (200, 404), path  # 404: none made here

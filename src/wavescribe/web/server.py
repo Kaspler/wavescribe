@@ -39,12 +39,12 @@ from importlib import resources
 from typing import TYPE_CHECKING, Any
 from urllib.parse import parse_qs, urlsplit
 
-from wavescribe import damaged, jsonsafe, refusal, terms
+from wavescribe import damaged, jsonsafe
 from wavescribe.ask import GONE, TIME_UP
 from wavescribe.audio import SAMPLE_RATE, AudioChunk
 from wavescribe.config import EAR_ID, Station, StationsConfig, transcribed_languages
 from wavescribe.control import KEY_HEADER
-from wavescribe.events import to_json
+from wavescribe.events import to_json, utterance_view
 from wavescribe.invocation import typed
 from wavescribe.pipeline import Pipeline, Plan, Result
 from wavescribe.radio import kinds, offers
@@ -71,7 +71,7 @@ RECENT_PER_STATION = 300
 AROUND_DEFAULT = 50  # utterances in a /api/history?around_id= (or at=) window unless limit says
 MOMENT = re.compile(r"[0-9]{1,12}(\.[0-9]{1,9})?")  # /api/history?at=, in seconds since 1970
 AT_WRONG = "at must be a moment in seconds since 1970, e.g. 1772614800"
-# /api/history/days?tz=: an IANA time zone name, as a browser gives it
+# /api/v1/utterances/days?tz=: an IANA time zone name, as a browser gives it
 # (Intl.DateTimeFormat().resolvedOptions().timeZone).
 TZ_NAME = re.compile(r"[A-Za-z][A-Za-z0-9_+-]{0,30}(/[A-Za-z0-9_+-]{1,30}){0,2}")
 TZ_WRONG = "tz must be a time zone name this machine knows, e.g. Europe/Paris or UTC"
@@ -1105,29 +1105,27 @@ def _payload(result: Result, *, final: bool, mt: bool, audio: bool = False) -> d
     from wavescribe.radio.bandplan import class_of, policy_of
 
     u, st = result.utterance, result.station
-    targets = list(st.translation_targets)
     stored = result.segment_id is not None
     policy = policy_of(st)
-    return {
-        "id": result.segment_id,
-        # The same key as the store's rows, so live updates and history merge on the page.
-        "key": f"{st.id}:{result.segment_id}" if stored else f"{st.id}:s{u.seq}",
+    return utterance_view(
+        station=st.id,
+        segment_id=result.segment_id,
+        seq=u.seq,
+        privacy=class_of(st),
+        t_start=u.t_start,
+        duration=u.duration,
+        language=result.transcript.language,
+        text=result.transcript.text,
+        translations=result.translations,
+        flags=result.flags,
+        hits=[h.payload() for h in result.hits],
         # Archived only where its class keeps audio (Store.add_transcript), as a reload says.
-        "audio": audio and stored and (policy is None or policy.audio),
-        "flags": list(result.flags),
-        "hits": [h.payload() for h in result.hits],
-        "station": st.id,
-        "privacy": class_of(st),
-        "t_start": round(u.t_start, 2),
-        "duration": round(u.duration, 1),
-        "language": result.transcript.language,
-        "text": result.transcript.text,
-        "translations": dict(result.translations),
-        "pending": [] if final or not mt else targets,
-        "final": final,
-        "latency_ms": round(result.timings["total_ms"]) if "total_ms" in result.timings else None,
-        "freq_hz": result.freq_hz,  # where it was heard (radio); the hub adds its ``label``
-    }
+        audio=audio and stored and (policy is None or policy.audio),
+        freq_hz=result.freq_hz,
+        pending=() if final or not mt else st.translation_targets,
+        final=final,
+        latency_ms=result.timings.get("total_ms"),
+    )
 
 
 PAGE_TYPES = {
@@ -1301,8 +1299,6 @@ class Handler(BaseHTTPRequestHandler):
             self._events()
         elif path.startswith("/audio/") and path.endswith(".pcm"):
             self._audio(path[len("/audio/") : -len(".pcm")])
-        elif path == "/api/history/days":
-            self._days(query)
         elif path == "/api/history" and query.get("station"):
             before_id = _row_id(query.get("before_id", ""))
             around_id = _row_id(query.get("around_id", ""))
@@ -1338,14 +1334,6 @@ class Handler(BaseHTTPRequestHandler):
                 self._json(alert)
         elif path == "/api/catches":
             self._catches(query)
-        elif path == digest.PAST_PATH:
-            digest.past(
-                self,
-                limit=_row_id(query.get("limit", "")),
-                before_id=_row_id(query.get("before_id", "")),
-            )
-        elif (past := digest.past_id(path)) is not None:
-            digest.past_one(self, past)
         elif path.startswith("/api/alerts/") and path.endswith(".cap"):
             self._cap(path[len("/api/alerts/") : -len(".cap")])
         else:
@@ -1397,7 +1385,7 @@ class Handler(BaseHTTPRequestHandler):
         status, data = api.dispatch(hub.app, method, path, query, body)
         self._json(data, HTTPStatus(status))
 
-    def do_POST(self) -> None:  # noqa: C901 - one branch for each of the page's POST routes
+    def do_POST(self) -> None:
         if not self._admit() or self._api_v1("POST"):
             return
         url = urlsplit(self.path)
@@ -1407,41 +1395,11 @@ class Handler(BaseHTTPRequestHandler):
         if url.path.startswith("/api/manage/"):
             self._manage("POST", url.path, query)
             return
-        # From another machine only with --allow-remote-ask. A digest spends the model as a
-        # question does, so it passes the same gate, and so does cancelling one.
-        cancelled = digest.cancel_id(url.path)
-        if url.path in ("/api/ask", digest.PATH) or cancelled is not None:
-            if self.headers.get(CONTROL_HEADER) != "1":
-                self._json(NO_HEADER, HTTPStatus.FORBIDDEN)
-                return
-            if not self._is_local() and not getattr(self.server, "remote_ask", False):
-                self._json({"error": REMOTE_ASK_OFF}, HTTPStatus.FORBIDDEN)
-                return
-            if feed.page_grant(self, query) is None:  # an answer quotes what was said
-                self._unauthorised()
-                return
-            waiting = None if cancelled is not None else terms.terms_needed("assistant")
-            if waiting is not None:  # nothing is processed until the terms are accepted
-                self._json({"error": str(waiting), **refusal.fields(waiting)}, HTTPStatus.CONFLICT)
-                return
-            if cancelled is not None:
-                digest.cancel(self, cancelled)
-            elif url.path == digest.PATH:
-                digest.handle(self)
-            else:
-                self._ask()
-            return
         if not self._is_local():
             self._json({"error": self._controls_off()}, HTTPStatus.FORBIDDEN)
             return
         if self.headers.get(CONTROL_HEADER) != "1":
             self._json(NO_HEADER, HTTPStatus.FORBIDDEN)
-            return
-        if url.path == digest.SPEAK_PATH:  # the speakers are in this machine's room
-            digest.speak(self)
-            return
-        if url.path == digest.STOP_PATH:
-            digest.stop_speech(self)
             return
         if url.path.startswith("/api/notify/"):  # alerts/notify.py
             self._notify(url.path)
@@ -1453,22 +1411,7 @@ class Handler(BaseHTTPRequestHandler):
                 return
             self._json(app.pause() if url.path == "/api/pause" else app.resume())
             return
-        parts = self.path.strip("/").split("/")
-        if len(parts) == 4 and parts[:2] == ["api", "stations"] and parts[3] in ("start", "stop"):
-            try:
-                hub = self.server.hub
-                if parts[3] == "start":
-                    hub.start_station(parts[2])
-                elif hub.app is not None:  # remembers it for the next start
-                    hub.app.stop_station(parts[2])
-                else:
-                    hub.stop_station(parts[2])
-            except ValueError as e:  # with its code (terms, unconfirmed…), as api.dispatch's
-                self._json({"error": str(e), **refusal.fields(e)}, HTTPStatus.CONFLICT)
-                return
-            self._json({"ok": True})
-        else:
-            self._send(HTTPStatus.NOT_FOUND, b"not found", "text/plain")
+        self._send(HTTPStatus.NOT_FOUND, b"not found", "text/plain")
 
     def _notify(self, path: str) -> None:
         """A program on this machine that took the notifications over says what became of one:
@@ -1513,24 +1456,6 @@ class Handler(BaseHTTPRequestHandler):
         self.send_response(HTTPStatus.NO_CONTENT)
         self.send_header("Cache-Control", "no-store")
         self.end_headers()
-
-    def _days(self, query: dict[str, str]) -> None:
-        """``GET /api/history/days?station=&tz=``: the days a station has text on, as the page
-        shows days: in ``tz``, the reader's time zone by its name, else this machine's."""
-        station = query.get("station", "")
-        if not station or station == CAUGHT:
-            self._json(
-                {"error": "days are listed for one station: station=<id>", "code": "bad_station"},
-                HTTPStatus.BAD_REQUEST,
-            )
-            return
-        name = query.get("tz") or None
-        zone = _zone(name) if name is not None else None
-        if name is not None and zone is None:
-            self._json({"error": TZ_WRONG, "code": "bad_tz"}, HTTPStatus.BAD_REQUEST)
-            return
-        days = self.server.hub.days(station, tz=zone, exports=self._exports())
-        self._json({"station": station, "tz": name, "days": days})
 
     def _exports(self) -> Exports | None:
         """What this request may be given: everything (None) on this machine, and for another
@@ -1777,54 +1702,14 @@ class Handler(BaseHTTPRequestHandler):
             raise ValueError("request too large" if length > 0 else "bad Content-Length")
         return jsonsafe.loads(self.rfile.read(length) or b"{}")
 
-    def _ask(self) -> None:
-        """A question in, the answer out as Server-Sent Events while the LLM writes it."""
-        hub = self.server.hub
-        reason = hub.ask_unavailable()
-        if reason:  # with its code, as a digest's refusal: no_llm when no model writes here
-            code = ask_code(reason)
-            self._json({"error": reason, "code": code}, HTTPStatus.CONFLICT)
-            return
-        try:
-            body = self._read_json()
-            question = str(body.get("question", "")).strip()
-            history = [(str(q), str(a)) for q, a in body.get("history", [])][-4:]
-        except (ValueError, TypeError, AttributeError):
-            self._json({"error": "expected {question, history}"}, HTTPStatus.BAD_REQUEST)
-            return
-        if not question:
-            self._json({"error": "ask a question"}, HTTPStatus.BAD_REQUEST)
-            return
-        if not hub.asks.acquire(blocking=False):
-            self._json(ASK_WAITING, HTTPStatus.TOO_MANY_REQUESTS)
-            return
-        events: queue.Queue[tuple[str, dict[str, Any]]] = queue.Queue()
-        released = threading.Event()
-
-        def emit(name: str, data: dict[str, Any]) -> None:
-            events.put((name, data))
-            if name in ("done", "error") and not released.is_set():
-                released.set()
-                hub.asks.release()
-
-        assert hub.asker is not None
-        halt: list[str] = []  # why the question stops early: the page closed, or its time is up
-        stop = lambda: halt[0] if halt else None  # noqa: E731
-        if not hub.asker.ask(question, history, emit, exports=self._exports(), stop=stop):
-            released.set()
-            hub.asks.release()
-            self._json(ASK_MODEL_FULL, HTTPStatus.CONFLICT)
-            return
-        self.ask_stream(events, halt)
-
     def ask_stream(
         self,
         events: queue.Queue[tuple[str, dict[str, Any]]],
         halt: list[str],
         shown: Callable[[dict[str, Any]], dict[str, Any]] | None = None,
     ) -> None:
-        """A question's answer as Server-Sent Events while the model writes it (the page's,
-        and ``/api/v1/ask``'s when asked for them): ``waiting`` with what it waits for, when
+        """A question's answer as Server-Sent Events while the model writes it
+        (``/api/v1/ask``'s, when asked for them): ``waiting`` with what it waits for, when
         known, until it begins, then each event as the asker emits it (``plan``, ``sources``,
         the words as written in ``text``, then ``done`` or ``error``), each one's data as
         ``shown`` gives it. After ``ASK_TIMEOUT_S`` an ``error`` (code ``timeout``) ends it, and

@@ -84,7 +84,7 @@ test("the tick's sentence is the server's, as the mark carries it or the server 
   );
   assert.match(
     dialog,
-    /else if \(no\.code === "acknowledge"\) \{\s+setSays\(no\.says \?\? says\);\s+setOk\(false\);\s+setTrouble\(no\.text\);\s+\}/,
+    /else if \(no\.code === "acknowledge"\) \{[\s\S]*?setAsksKind\([^;]*\);\s+setSays\(no\.says \?\? says\);\s+setOk\(false\);\s+setTrouble\(no\.text\);\s+\}/,
   );
   assert.match(
     dialog,
@@ -269,7 +269,7 @@ test("Keep leads with the use; Priority, an enthusiast's setting, is folded unde
 // one, and the server refuses it with `acknowledge` while that kind isn't confirmed. The dialog
 // then shows the server's sentence to tick, and the next try carries the tick, as Keep on a
 // frequency does.
-test("from the hand tuner, refused for another kind: the sentence shows unticked, and ticked, the next try carries acknowledge", () => {
+test("from the hand tuner, refused for another kind: the sentence shows unticked, and ticked, that kind is confirmed by its own call before the next try", () => {
   const says = "I may receive this kind of radio here.";
   const no = refused("Confirm that kind first.", { code: "acknowledge", privacy: "utility", says });
   assert.equal(no.code, "acknowledge");
@@ -277,19 +277,26 @@ test("from the hand tuner, refused for another kind: the sentence shows unticked
   const src = readFileSync(new URL("../src/shell/KeepDialog.tsx", import.meta.url), "utf8");
   assert.match(
     src,
-    /else if \(no\.code === "acknowledge"\) \{\s*setSays\(no\.says \?\? says\);\s*setOk\(false\);/,
+    /else if \(no\.code === "acknowledge"\) \{[\s\S]*?const kind = d\?\.kind \?\? d\?\.privacy;\s*setAsksKind\(typeof kind === "string" \? kind : null\);\s*setSays\(no\.says \?\? says\);\s*setOk\(false\);/,
   );
   assert.match(src, /tick = !!says;/);
   assert.match(
     src,
     /\{mark && tick && \([\s\S]*?<ListenTick[\s\S]*?checked=\{ok\}\s*onChange=\{setOk\}/,
   );
-  const live = src.match(
-    /post\(`\/live\/\$\{encodeURIComponent\(mark\.live\)\}\/station`, \{([\s\S]*?)\}\);/,
+  // ticked: the kind the server named, else the mark's, is confirmed first; making the station
+  // never confirms it (no `acknowledge` in what is sent)
+  assert.match(
+    src,
+    /const kind = \(asksKind \?\? mark\.privacy\)[^;]*;\s*await v1\("POST", "\/api\/v1\/radio\/confirmations\/\{kind\}\/\{act\}", \{\s*params: \{ kind, act: "listen" \},/,
   );
-  assert.ok(live, "the hand tuner's branch posts its station");
-  assert.match(live[1], /acknowledge: tick && ok,/);
-  const tune = src.match(/post\("\/radio\/tune", \{([\s\S]*?)\}\)/);
-  assert.ok(tune, "Keep on a frequency posts to /radio/tune");
-  assert.match(tune[1], /acknowledge: tick && ok,/);
+  assert.match(src, /if \(!mark \|\| !tick \|\| !ok\) return;/);
+  assert.match(src, /await confirmTicked\(\);\s*if \(mark\?\.live\) \{/);
+  const live = src.match(
+    /v1\("POST", "\/api\/v1\/radio\/hand\/\{id\}\/station", \{([\s\S]*?)\}\)\)/,
+  );
+  assert.ok(live, "the hand tuner's branch makes its station");
+  const tune = src.match(/v1\("POST", "\/api\/v1\/radio\/tune", \{([\s\S]*?)\}\)\)/);
+  assert.ok(tune, "Keep on a frequency tunes through /api/v1/radio/tune");
+  assert.doesNotMatch(src, /acknowledge:/);
 });

@@ -55,7 +55,7 @@ test("only a 409 with code terms asks for the terms", () => {
 
 test("the panel names what the person tried, from the refused address", () => {
   assert.equal(whatFor("/api/manage/stations/rte1/start"), "hear or add a station");
-  assert.equal(whatFor("/api/stations/r%C3%A1dio/start"), "hear or add a station");
+  assert.equal(whatFor("/api/v1/stations/r%C3%A1dio/start"), "hear or add a station");
   assert.equal(whatFor("/api/manage/radio/look"), "look around with a receiver");
   assert.equal(whatFor("/api/manage/radio/scan"), "look around with a receiver");
   assert.equal(whatFor("/api/manage/live/a/scan"), "look around with a receiver");
@@ -63,11 +63,13 @@ test("the panel names what the person tried, from the refused address", () => {
   assert.equal(whatFor("/api/manage/live/a"), "listen with a receiver");
   assert.equal(whatFor("/api/manage/models/parakeet/fetch"), "download a model");
   assert.equal(whatFor("/api/manage/setup/downloads"), "download a model");
-  assert.equal(whatFor("/api/ask"), "ask about what was said");
-  assert.equal(whatFor("/api/digest?station=x"), "make a summary");
+  assert.equal(whatFor("/api/v1/ask"), "ask about what was said");
+  assert.equal(whatFor("/api/v1/digest?station=x"), "make a summary");
+  assert.equal(whatFor("/api/v1/digest/abcdefgh/cancel"), "make a summary");
   assert.equal(whatFor("/api/manage/outputs/hook/test"), "send a test");
   assert.equal(whatFor("http://127.0.0.1:8750/api/manage/models/x/fetch"), "download a model");
   assert.equal(whatFor("/api/manage/hear"), "hear a station");
+  assert.equal(whatFor("/api/v1/hear"), "hear a station");
   assert.equal(
     whatFor("/api/manage/stations/x/translate-later"),
     "translate what was already heard",
@@ -78,14 +80,18 @@ test("the panel names what the person tried, from the refused address", () => {
   assert.equal(whatFor("/api/manage/ear"), "listen with a receiver");
   assert.equal(whatFor("/api/manage/ear/scan"), "listen with a receiver");
   assert.equal(whatFor("/api/manage/catalog/stations/refresh"), "download the station directory");
+  assert.equal(whatFor("/api/v1/catalog/stations/refresh"), "download the station directory");
   assert.equal(
     whatFor("/api/manage/catalog/stations?q=x&online=1"),
     "search the station directory online",
   );
   assert.equal(whatFor("/api/manage/catalog/models?q=x"), "find a model online");
   assert.equal(whatFor("/api/manage/playlist"), "read a playlist from its address");
+  assert.equal(whatFor("/api/v1/playlist"), "read a playlist from its address");
   assert.equal(whatFor("/api/manage/remote/probe"), "reach another Wavescribe");
   assert.equal(whatFor("/api/manage/probe"), "check a stream address");
+  assert.equal(whatFor("/api/v1/probe"), "check a stream address");
+  assert.equal(whatFor("/api/v1/remote/probe"), "reach another Wavescribe");
   assert.equal(whatFor("/api/manage/rules/suggest"), "suggest words for a rule");
   assert.equal(whatFor("/api/manage/somewhere"), "do this");
   assert.equal(
@@ -197,7 +203,7 @@ test("every refusal with code terms reaches the one panel; a station start doesn
   const { TS, watchTerms } = await import("../src/terms/state.ts");
   const { ApiError, TERMS_WAIT, post } = await import("../src/lib/http.ts");
   const { fetchRead } = await import("../src/lib/auth.ts");
-  const { S, postAction } = await import("../src/lib/live.ts");
+  const { S, pressStart } = await import("../src/lib/live.ts");
   watchTerms();
   const TERMS = { error: "Run `terms accept` first.", code: "terms" };
 
@@ -210,20 +216,20 @@ test("every refusal with code terms reaches the one panel; a station start doesn
 
   TS.asked = null;
   answer(409, TERMS);
-  const r = await fetchRead("/api/ask", { method: "POST" });
+  const r = await fetchRead("/api/v1/ask", { method: "POST" });
   assert.equal(r.status, 409, "the answer goes on to its caller");
   assert.equal((await r.json()).code, "terms", "unread");
   assert.equal(TS.asked?.what, "ask about what was said");
 
   TS.asked = null;
   answer(409, TERMS);
-  assert.equal(await postAction("/api/stations/one/start"), false);
+  assert.equal(await pressStart("one"), false);
   assert.equal(S.notice, "", "the panel asks; the notice says nothing of it");
   assert.equal(TS.asked?.what, "hear or add a station");
 
   TS.asked = null;
   answer(409, { error: "The receiver is busy.", code: "busy" });
-  assert.equal(await postAction("/api/stations/one/start"), false);
+  assert.equal(await pressStart("one"), false);
   assert.equal(S.notice, "The receiver is busy.");
   assert.equal(TS.asked, null, "another refusal is said where it happened");
 });

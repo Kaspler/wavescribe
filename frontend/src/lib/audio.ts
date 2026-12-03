@@ -1,7 +1,7 @@
 // The server streams raw 16-bit mono PCM; it is scheduled on a Web Audio clock. This avoids the
 // browsers' media players, which treat endless streams differently (WebKit especially).
 import { fetchRead } from "./auth";
-import { S, postAction, setNotice, stationsChanged } from "./live";
+import { S, pressStart, setNotice, stationsChanged } from "./live";
 import { emit } from "./store";
 import { type Trial, trialById } from "./trials";
 
@@ -129,9 +129,7 @@ export async function startAndPlay(id: string) {
   stopAudio();
   const a = begin(id);
   const onlyPlay = S.manage && Object.hasOwn(S.byId[id] || {}, "listen_only_run");
-  const ok = onlyPlay
-    ? await postAction(`/api/manage/stations/${id}/start`, { listen_only: true })
-    : await postAction(`/api/stations/${id}/start`);
+  const ok = await pressStart(id, onlyPlay);
   if (!ok) {
     if (audio === a) stopAudio();
     return;

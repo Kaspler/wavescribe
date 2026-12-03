@@ -60,9 +60,11 @@ the maintainers can give one; this is a volunteer project, so there is no fixed 
   that sends the control key (`data/control.key`, which only its user can read) still counts as
   this machine's, so `wavescribe token` and the agent tools keep working. Set the proxy's public
   name as the *Public URL* (Settings → Connections → *For other programs*), and put TLS and
-  authentication on the proxy: Wavescribe has none of its own beyond its tokens. Requests that
-  carry `Forwarded`, `X-Forwarded-For`, `X-Real-IP` or `Via` are treated as another machine's
-  even without the option.
+  authentication on the proxy: Wavescribe has none of its own beyond its tokens. Have the proxy
+  drop the `Authorization: Basic` header its login adds before it passes a request on: `/api/v1`
+  answers 401 to an `Authorization` header that holds no `Bearer` token. Requests that carry
+  `Forwarded`, `X-Forwarded-For`, `X-Real-IP` or `Via` are treated as another machine's even
+  without the option.
 - **Another place for a model.** Every model runs on this machine unless the person chooses
   another place for the assistant (docs/MODELS.md, "Run a job somewhere else"). A key for it is
   kept in the macOS Keychain (or an owner-only file where there is none), for the host it was

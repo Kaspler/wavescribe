@@ -394,8 +394,8 @@ With one V4L and its whip indoors (gain 30 dB):
   networks show up and are listed as digital (Wavescribe has no digital decoder).
 - **Walkie-talkies and the amateur bands** are usually quiet in a single sweep: watch them for a
   while (`--watch`).
-- **With no antenna**, a receiver hears only its own spurs: `wavescribe radio spurs` learns them,
-  and later scans mark them.
+- **With no antenna**, a receiver hears only its own spurs: `wavescribe radio spurs a --learn`
+  learns them, and later scans mark them.
 
 ## Power
 

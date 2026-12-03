@@ -26,11 +26,11 @@ FIND = obj(
     mode=s(),
     name=nullable(s("the station's own name (RDS), or the one you gave it")),
     kind=nullable(
-        s("talk or music, from its programme type, where that says", enum=["talk", "music", None])
+        s("talk or music, from its programme type, where that says", enum=["talk", "music"])
     ),
     pty_name=nullable(s()),
     snr_db=nullable(n("how far over its noise it was heard")),
-    strength=nullable(s(enum=["strong", "fair", "weak", None])),
+    strength=nullable(s(enum=["strong", "fair", "weak"])),
     same_as=nullable(s("the find with the same programme, heard more strongly")),
     asks_first=b("its kind of radio needs your confirmation before it is added"),
     kept=nullable(obj(description="your station that has it already", station=s(), name=s())),

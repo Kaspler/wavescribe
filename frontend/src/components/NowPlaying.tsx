@@ -25,7 +25,7 @@ import { S } from "../lib/live";
 import { emit, useTopics } from "../lib/store";
 import { type Band, bandLabel } from "../manage/bands";
 import { bandAt } from "../manage/dial";
-import { api, del, get } from "../lib/http";
+import { api, v1 } from "../lib/http";
 import { waitsForTerms } from "../lib/waitsForTerms";
 import {
   EAR_SOURCE,
@@ -61,7 +61,7 @@ import "./nowPlaying.css";
 const ear = earClient(api);
 
 /** The band plan, what each kind of radio asks first and where the kept stations are, from the
- * Radio page's own answer: asked once, when the ear first plays here. */
+ * radio view (GET /api/v1/radio): asked once, when the ear first plays here. */
 type Info = {
   bands: Band[];
   policies: Policies;
@@ -70,7 +70,7 @@ type Info = {
 let info: Info | null = null;
 let asking: Promise<Info | null> | null = null;
 function radioInfo(): Promise<Info | null> {
-  asking ??= get<unknown>("/radio")
+  asking ??= (v1("GET", "/api/v1/radio") as Promise<unknown>)
     .then(
       (v) =>
         (info = {
@@ -96,7 +96,7 @@ async function lentHere(e: Pick<Ear, "receiver" | "loan">): Promise<string | nul
   if (!rx) return null;
   if (e.loan?.receiver === rx) return rx;
   try {
-    const v = await get<{ receivers?: { id?: unknown; loan?: unknown }[] }>("/radio");
+    const v = await v1("GET", "/api/v1/radio");
     return v.receivers?.some((r) => r.id === rx && r.loan) ? rx : null;
   } catch {
     return null; // "any" then: the receiver that covers it writes it
@@ -225,7 +225,7 @@ export function NowPlaying() {
   const endTrial = (id: string) => {
     if (A.playing === id) stopAudio();
     if (lastTrial.current === id) lastTrial.current = null;
-    del(`/hear/${encodeURIComponent(id)}`).catch(() => {});
+    v1("DELETE", "/api/v1/hear/{id}", { params: { id } }).catch(() => {});
     setClosed((n) => n + 1);
   };
 

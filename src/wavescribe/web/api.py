@@ -357,7 +357,6 @@ def _start_stop(app: App, m, q, b, *, kinds: Collection[str] | None = None) -> A
     return app.radio.start_station(m["id"], listen_only=listen_only, retune=retune, kinds=kinds)
 
 
-@route("POST", "/probe")
 def _probe(app: App, m, q, b) -> Any:
     b = _body(b)
     return admin.probe(app, str(b.get("url", "")).strip(), bool(b.get("detect", False)))
@@ -375,27 +374,23 @@ def _playlist(app: App, m, q, b) -> Any:
     return {"entries": admin.import_playlist(b.get("text"), b.get("url"))}
 
 
-@route("GET", "/catalog/stations")
 def _catalog_stations(app: App, m, q, b) -> Any:
     return admin.station_catalog(
         q.get("q", ""), q.get("language") or None, q.get("country") or None, q.get("online") == "1"
     )
 
 
-@route("POST", "/catalog/stations/refresh")
 def _catalog_refresh(app: App, m, q, b) -> Any:
     return admin.refresh_station_catalog()
 
 
-# -- hearing an internet address before keeping it (trials.py) -------------------------------
+# -- hearing an internet address before keeping it (trials.py; /api/v1/hear) -----------------
 
 
-@route("GET", "/hear")
 def _trials(app: App, m, q, b) -> Any:
     return {"trials": app.trials.views()}
 
 
-@route("POST", "/hear")
 def _hear(app: App, m, q, b) -> Any:
     """Hear ``url`` (named ``name``) on the page's player before keeping it: no station, nothing
     written. ``replaced`` names the trial it stopped to make room, or is null."""
@@ -404,12 +399,10 @@ def _hear(app: App, m, q, b) -> Any:
     return app.trials.start(b.get("url"), b.get("name"))
 
 
-@route("GET", "/hear/(?P<id>trial\\.[0-9a-f]{8})")
 def _trial(app: App, m, q, b) -> Any:
     return {"trial": app.trials.view(m["id"])}
 
 
-@route("DELETE", "/hear/(?P<id>trial\\.[0-9a-f]{8})")
 def _trial_stop(app: App, m, q, b) -> Any:
     app.trials.stop(m["id"])
     return {"trial": None}
@@ -611,14 +604,12 @@ def _alert_settings(app: App, m, q, b) -> Any:
     return app.rules_view()
 
 
-@route("GET", "/digest/schedule")
 def _digest_schedule(app: App, m, q, b) -> Any:
     """Digests on a schedule: what is set and where (``source``: ``page``, ``file`` or null),
     whether they run, when the next comes (``next_at``), and what they may be set to."""
     return app.digest_schedule_view()
 
 
-@route("POST", "/digest/schedule")
 def _set_digest_schedule(app: App, m, q, b) -> Any:
     """``{every_minutes, stations, language, speak, quiet_hours}`` as ``[digest]`` takes them,
     in place of alerts.toml's and at once; ``enabled: false`` switches them off. A refusal has
@@ -626,7 +617,6 @@ def _set_digest_schedule(app: App, m, q, b) -> Any:
     return app.set_digest_schedule(_body(b))
 
 
-@route("DELETE", "/digest/schedule")
 def _reset_digest_schedule(app: App, m, q, b) -> Any:
     """Forget the page's schedule: alerts.toml's ``[digest]``, if any, runs again."""
     return app.reset_digest_schedule()

@@ -1,6 +1,7 @@
 # SPDX-License-Identifier: Apache-2.0
-"""Going to a day and a time in a station's text: ``/api/history?at=`` and
-``/api/history/days``."""
+"""Going to a day and a time in a station's text: ``/api/history?at=``, and the days a station
+has text on as ``/api/v1/utterances/days`` gives them (``WebHub.days``; the route's own checks
+are tested with the API's, in test_v1_reading.py and test_v1_grants.py)."""
 
 import dataclasses
 import http.client
@@ -8,7 +9,6 @@ import json
 import threading
 from datetime import UTC, datetime
 from pathlib import Path
-from urllib.parse import quote
 
 import pytest
 
@@ -18,7 +18,7 @@ from tests.pipeline.test_store import result
 from wavescribe.config import StationsConfig
 from wavescribe.radio.bandplan import apply_policies
 from wavescribe.store import Store
-from wavescribe.web.server import CAUGHT, WebHub, WebServer
+from wavescribe.web.server import WebHub, WebServer, _zone
 
 ELSEWHERE = {"X-Forwarded-For": "192.168.1.20"}  # through a proxy: another machine's request
 
@@ -67,11 +67,13 @@ def ids(server: WebServer, query: str, headers: dict[str, str] | None = None) ->
     return [u["id"] for u in body]
 
 
-def days(server: WebServer, query: str, headers: dict[str, str] | None = None) -> list[str]:
-    status, body = get(server, f"/api/history/days?{query}", headers)
-    assert status == 200, body
-    assert isinstance(body, dict)
-    return [d["date"] for d in body["days"]]
+def days(hub: WebHub, station: str, tz: str | None = "UTC", *, elsewhere: bool = False):
+    """The days ``station`` has text on, as the API gives them: in the time zone ``tz`` names,
+    this machine's for None; ``elsewhere``, as another machine is given them."""
+    zone = _zone(tz) if tz is not None else None
+    assert tz is None or zone is not None, tz
+    leaving = hub.exports() if elsewhere else None
+    return [d["date"] for d in hub.days(station, tz=zone, exports=leaving)]
 
 
 def test_the_days_listed_are_those_a_station_has_text_on_in_the_readers_time_zone(
@@ -88,12 +90,9 @@ def test_the_days_listed_are_those_a_station_has_text_on_in_the_readers_time_zon
     said(store, "b", "outra estação", utc("2026-03-10T12:00"))  # another station's day
     server, hub = serving(store, station("a"), station("b"))
     try:
-        assert days(server, "station=a&tz=UTC") == ["2026-03-02", "2026-03-29", "2026-04-07"]
-        berlin = days(server, f"station=a&tz={quote('Europe/Berlin')}")
-        assert berlin == ["2026-03-02", "2026-03-30", "2026-04-07"]
-        status, body = get(server, "/api/history/days?station=a&tz=UTC")
-        assert isinstance(body, dict) and body["station"] == "a" and body["tz"] == "UTC"
-        [first, *_] = body["days"]
+        assert days(hub, "a") == ["2026-03-02", "2026-03-29", "2026-04-07"]
+        assert days(hub, "a", "Europe/Berlin") == ["2026-03-02", "2026-03-30", "2026-04-07"]
+        [first, *_] = hub.days("a", tz=_zone("UTC"))
         assert (first["first"], first["last"]) == (utc("2026-03-02T10:00"), utc("2026-03-02T18:00"))
         # A day's first line is where going to it starts.
         assert ids(server, f"station=a&at={first['first']}&limit=1") == [morning]
@@ -110,15 +109,11 @@ def test_the_days_listed_are_those_a_station_has_text_on_in_the_readers_time_zon
                 )
             }
         )
-        assert days(server, "station=a") == local
-        assert days(server, "station=b&tz=UTC") == ["2026-03-10"]
-        assert days(server, "station=gone&tz=UTC") == []
-        for wrong in ("Mars/Olympus", "../etc", "Europe/Berlin%00"):
-            status, body = get(server, f"/api/history/days?station=a&tz={wrong}")
-            assert status == 400 and isinstance(body, dict) and body["code"] == "bad_tz"
-        for station_id in ("", CAUGHT):
-            status, body = get(server, f"/api/history/days?station={station_id}")
-            assert status == 400 and isinstance(body, dict) and body["code"] == "bad_station"
+        assert days(hub, "a", None) == local
+        assert days(hub, "b") == ["2026-03-10"]
+        assert days(hub, "gone") == []
+        for wrong in ("Mars/Olympus", "../etc", "Europe/Berlin\x00", "Europe/" + "x" * 40):
+            assert _zone(wrong) is None, wrong  # the API's 400 bad_tz
     finally:
         hub.close()
         server.shutdown()
@@ -170,7 +165,7 @@ def test_a_moment_before_the_first_line_or_after_the_last_opens_at_that_end(
     server, hub = serving(None)
     try:
         assert ids(server, f"station=a&at={t0}") == []
-        assert days(server, "station=a&tz=UTC") == []
+        assert days(hub, "a") == []
     finally:
         hub.close()
         server.shutdown()
@@ -190,13 +185,13 @@ def test_a_class_that_stays_here_is_neither_gone_to_nor_listed_elsewhere(tmp_pat
     try:
         assert ids(server, f"station=a&at={moment}&limit=3") == [news, retuned, later]
         assert ids(server, f"station=ham&at={moment}") == [ham]
-        assert days(server, "station=a&tz=UTC") == ["2026-03-02", "2026-03-03", "2026-03-04"]
-        assert days(server, "station=ham&tz=UTC") == ["2026-03-03"]
+        assert days(hub, "a") == ["2026-03-02", "2026-03-03", "2026-03-04"]
+        assert days(hub, "ham") == ["2026-03-03"]
 
         assert ids(server, f"station=a&at={moment}&limit=3", ELSEWHERE) == [news, later]
         assert ids(server, f"station=ham&at={moment}", ELSEWHERE) == []
-        assert days(server, "station=a&tz=UTC", ELSEWHERE) == ["2026-03-02", "2026-03-04"]
-        assert days(server, "station=ham&tz=UTC", ELSEWHERE) == []
+        assert days(hub, "a", elsewhere=True) == ["2026-03-02", "2026-03-04"]
+        assert days(hub, "ham", elsewhere=True) == []
     finally:
         hub.close()
         server.shutdown()
@@ -218,14 +213,13 @@ def test_other_machines_read_along_only_as_they_read_history(tmp_path: Path) -> 
     server, hub = serving(store, station("a"), remote, public_read=False)
     try:
         assert get(server, f"/api/history?station=a&at={t}", ELSEWHERE)[0] == 401
-        assert get(server, "/api/history/days?station=a", ELSEWHERE)[0] == 401
         server.public_read = True
         assert ids(server, f"station=a&at={t}", ELSEWHERE) == [here]
         assert ids(server, f"station=north&at={t}", ELSEWHERE) == [followed]
-        assert days(server, "station=north&tz=UTC", ELSEWHERE) == ["2026-03-02"]
+        assert days(hub, "north", elsewhere=True) == ["2026-03-02"]
         assert ids(server, f"station=gone&at={t}", ELSEWHERE) == []
-        assert days(server, "station=gone&tz=UTC", ELSEWHERE) == []
-        assert days(server, "station=gone&tz=UTC") == ["2026-03-02"]  # this machine reads it
+        assert days(hub, "gone", elsewhere=True) == []
+        assert days(hub, "gone") == ["2026-03-02"]  # this machine reads it
     finally:
         hub.close()
         server.shutdown()

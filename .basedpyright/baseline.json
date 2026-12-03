@@ -1918,14 +1918,6 @@
                     "endColumn": 24,
                     "lineCount": 1
                 }
-            },
-            {
-                "code": "reportArgumentType",
-                "range": {
-                    "startColumn": 19,
-                    "endColumn": 73,
-                    "lineCount": 1
-                }
             }
         ],
         "./src/wavescribe/web/v1/journey.py": [

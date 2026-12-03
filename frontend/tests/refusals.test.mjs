@@ -113,3 +113,77 @@ test("every request: the answer, or a refusal carrying the server's code, status
   const away = await get("/radio").catch((x) => x);
   assert.ok(!(away instanceof ApiError), "not reached: no answer to read a code from");
 });
+
+test("a read token goes only where the server asks for one: never from this machine, then with every request", async () => {
+  const sent = [];
+  let reply;
+  globalThis.fetch = async (url, init) => {
+    sent.push(init.headers.Authorization ?? null);
+    return reply(init);
+  };
+  const { ApiError, readsWith, request } = await import("../src/lib/http.ts");
+  let kept = "tok-1";
+  let asked = 0;
+  readsWith(
+    () => kept,
+    () => {
+      asked++;
+      kept = null;
+    },
+  );
+  const refused = (code) => new Response(JSON.stringify({ error: "x", code }), { status: 401 });
+
+  reply = () => new Response("{}", { status: 200 });
+  await request("GET", "/api/v1/status");
+  assert.deepEqual(sent, [null], "this machine answers without one: none is sent, one kept or not");
+
+  reply = (init) =>
+    init.headers.Authorization ? new Response("{}", { status: 200 }) : refused("token_required");
+  await request("GET", "/api/v1/status");
+  await request("GET", "/api/v1/status");
+  assert.deepEqual(sent, [null, null, "Bearer tok-1", "Bearer tok-1"], "asked once, then always");
+  assert.equal(asked, 0);
+
+  reply = () => refused("bad_token");
+  const e = await request("GET", "/api/v1/status").catch((x) => x);
+  assert.ok(e instanceof ApiError && e.code === "bad_token");
+  assert.equal(asked, 1, "a token it no longer takes: the page asks for another");
+
+  reply = () =>
+    new Response(JSON.stringify({ error: "slow down", code: "slow_down" }), {
+      status: 429,
+      headers: { "Retry-After": "7" },
+    });
+  const late = await request("POST", "/api/v1/digest", {}).catch((x) => x);
+  assert.deepEqual([late.code, late.retryAfter], ["slow_down", "7"]);
+});
+
+test("an /api/v1 address: its path's parameters filled in, its query as the server reads one", async () => {
+  const { v1Url } = await import("../src/lib/http.ts");
+  assert.equal(v1Url("/api/v1/digests/{id}", { id: "12" }), "/api/v1/digests/12");
+  assert.equal(v1Url("/api/v1/stations/{id}", { id: "news one" }), "/api/v1/stations/news%20one");
+  assert.equal(
+    v1Url("/api/v1/utterances", {}, { stations: ["a", "b"], since: 0, tz: undefined, q: null }),
+    "/api/v1/utterances?stations=a%2Cb&since=0",
+    "a list joined with commas; nothing for what isn't given",
+  );
+});
+
+test("an answer read as it comes: asked for as Server-Sent Events, refused as every request is", async () => {
+  const sent = [];
+  let reply;
+  globalThis.fetch = async (url, init) => {
+    sent.push([url, init.headers.Accept, init.body]);
+    return reply();
+  };
+  const { ApiError, stream } = await import("../src/lib/http.ts");
+  reply = () => new Response("event: done\ndata: {}\n\n", { status: 200 });
+  const r = await stream("POST", "/api/v1/ask", { question: "what?" });
+  assert.equal(await r.text(), "event: done\ndata: {}\n\n", "the stream itself, not read for it");
+  assert.deepEqual(sent, [["/api/v1/ask", "text/event-stream", '{"question":"what?"}']]);
+  const off = { error: "only this machine", code: "remote_ask_off" };
+  reply = () => new Response(JSON.stringify(off), { status: 403 });
+  const e = await stream("POST", "/api/v1/ask", { question: "what?" }).catch((x) => x);
+  assert.ok(e instanceof ApiError);
+  assert.deepEqual([e.status, e.code, e.message], [403, "remote_ask_off", off.error]);
+});

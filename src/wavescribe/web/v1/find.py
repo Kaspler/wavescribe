@@ -12,7 +12,7 @@ from __future__ import annotations
 from typing import Any
 
 from wavescribe.web import api
-from wavescribe.web.v1.table import STARTS, Call, Param, arr, b, nullable, obj, route, s
+from wavescribe.web.v1.table import MAX_BODY, STARTS, Call, Param, arr, b, nullable, obj, route, s
 
 URL = s("http:// or https://", maxLength=2000)
 TRIAL_ID = {"type": "string", "pattern": "^trial\\.[0-9a-f]{8}$"}
@@ -46,7 +46,6 @@ TRIAL_EXAMPLE = {
     name="check_address",
     scope="control",
     tag="find",
-    covers=("POST /probe",),
     summary="Check an internet address: what it carries, and with detect its language",
     body=obj(
         ["url"],
@@ -95,7 +94,9 @@ def _remote_probe(call: Call) -> Any:
     body=obj(
         (),
         additional=False,
-        text=nullable(s("the playlist itself", maxLength=12000)),
+        text=nullable(
+            s(f"the playlist itself, as long as a request body allows ({MAX_BODY} bytes)")
+        ),
         url=nullable(URL),
     ),
     response=obj(["entries"], entries=arr(obj())),
@@ -112,7 +113,6 @@ def _playlist(call: Call) -> Any:
     name="search_station_catalog",
     scope="read",
     tag="find",
-    covers=("GET /catalog/stations",),
     summary="Search the station catalogue kept here (online: the directory online)",
     params=(
         Param("q", s(maxLength=200), "words to look for"),
@@ -142,7 +142,6 @@ def _catalog_stations(call: Call) -> Any:
     name="refresh_station_catalog",
     scope="control",
     tag="find",
-    covers=("POST /catalog/stations/refresh",),
     summary="Fetch the station catalogue again, in the background",
     response=obj(description=f"how the refresh stands, {LOOSE}"),
     example={"state": "running"},
@@ -158,7 +157,6 @@ def _catalog_refresh(call: Call) -> Any:
     name="list_trials",
     scope="read",
     tag="find",
-    covers=("GET /hear",),
     summary="The addresses being heard before anyone adds them",
     response=obj(["trials"], trials=arr(TRIAL)),
     example={"trials": [TRIAL_EXAMPLE]},
@@ -174,7 +172,6 @@ def _trials(call: Call) -> Any:
     gate="listen",
     scope="control",
     tag="find",
-    covers=("POST /hear",),
     summary="Hear an address before adding it: on the page's player, nothing written",
     body=obj(["url"], additional=False, url=URL, name=nullable(s(maxLength=120))),
     response=obj(["trial"], trial=TRIAL, replaced=nullable(s())),
@@ -192,7 +189,6 @@ def _hear(call: Call) -> Any:
     name="get_trial",
     scope="read",
     tag="find",
-    covers=("GET /hear/{id}",),
     path_params={"id": TRIAL_ID},
     summary="One address being heard, or why it stopped",
     response=obj(["trial"], trial=TRIAL),
@@ -208,7 +204,6 @@ def _trial(call: Call) -> Any:
     name="stop_trial",
     scope="control",
     tag="find",
-    covers=("DELETE /hear/{id}",),
     path_params={"id": TRIAL_ID},
     summary="Stop hearing an address",
     response=obj(["trial"], trial={"type": "null"}),

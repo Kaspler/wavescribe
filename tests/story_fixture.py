@@ -847,7 +847,7 @@ def earlier_summary(fixture: Fixture) -> None:
     stations = [s for s in fixture.story.stations]
     request_id = "story-fixture-summary"
     _call(
-        fixture.url + "api/digest",
+        fixture.url + "api/v1/digest",
         "POST",
         {"id": request_id, "stations": stations, "minutes": 60, "until": int(at)},
     )

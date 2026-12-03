@@ -3,6 +3,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { CAUGHT, caughtFeed, feedOf, readable } from "../src/lib/caught.ts";
+import { lineOf } from "../src/lib/heard.ts";
 import { pick, shownLang } from "../src/lib/lang.ts";
 import { placeWords } from "../src/manage/bands.ts";
 import { channelHeads, channelText } from "../src/reading/channels.ts";
@@ -35,6 +36,54 @@ test("a line caught on the air is read in that feed, any other in its station's 
     "a kept band's own line",
   );
   assert.equal(feedOf({ station: "valley" }), "valley", "a server that doesn't say");
+});
+
+test("a line read back from the API is held as its live line is, in the same feed", () => {
+  // The line above as GET /api/v1/utterances gives it: its station named, the rest as kept.
+  const given = {
+    type: "utterance",
+    id: 1,
+    station: { id: "watch", name: "Hills watch", language: "de", privacy: "amateur" },
+    time: "1970-01-01T00:16:40Z",
+    t_start: 1000,
+    duration: 2,
+    language: "de",
+    text: "Rufzeichen bitte",
+    translations: {},
+    flags: [],
+    rules: [],
+    hits: [],
+    audio: false,
+    freq_hz: 145337500,
+    label: "Amateur 2 m",
+    band: "2m",
+    channel: null,
+    caught: true,
+    untrusted: true,
+  };
+  assert.deepEqual(lineOf(given), line({ flags: [], hits: [] }));
+  assert.equal(feedOf(lineOf(given)), CAUGHT);
+  // A stream's line, with no length kept: nowhere on the air, its rules as the API names them.
+  const stream = lineOf({
+    ...given,
+    station: { id: "news", name: "News" },
+    duration: null,
+    freq_hz: null,
+    label: null,
+    band: null,
+    caught: false,
+    hits: [
+      { rule: "flood", severity: "high", spans: [[0, 10]], alert: 7 },
+      { rule: "roads", severity: "low", spans: [] },
+    ],
+  });
+  assert.equal(stream.key, "news:1", "replaces the live line news:1");
+  assert.equal(feedOf(stream), "news");
+  assert.equal(stream.duration, 0);
+  assert.deepEqual(stream.hits, [
+    { rule: "flood", severity: "high", spans: [[0, 10]], alert: 7 },
+    { rule: "roads", severity: "low", spans: [] },
+  ]);
 });
 
 test("its column can be shown once the page has loaded; a station's where the page has it", () => {

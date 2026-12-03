@@ -67,10 +67,12 @@ def make_app(
     stations=None,
     page=None,
     models=None,
+    store: Store | None = None,
 ) -> App:
     """``page``: what config/ui.toml holds before the app starts. ``models``: the registry,
     made from the app's folder (by default one model, "m", for every job). ``stations``: the
-    stations file's tables, {} for a home with none (by default BASE)."""
+    stations file's tables, {} for a home with none (by default BASE). ``store``: one the test
+    filled already, else a new one in the app's folder."""
     root = tmp_path / name
     root.mkdir()
     (root / "alerts.toml").write_text(ALERTS)
@@ -82,7 +84,7 @@ def make_app(
         parse_stations(BASE if stations is None else stations, root / "stations.toml"),
         settings,
         (models or registry)(root),
-        store=Store(root / "w.db"),
+        store=store if store is not None else Store(root / "w.db"),
         alerts_path=root / "alerts.toml",
         keywords_dir=pack(root),
         start=start if start is not None else [],

@@ -131,6 +131,51 @@ def station_ref(sid: str, stations: Mapping[str, Any]) -> dict[str, Any]:
     return {"id": s.id, "name": s.name, "language": language, "privacy": s.privacy}
 
 
+def utterance_view(
+    *,
+    station: str,
+    segment_id: int | None,
+    privacy: str | None,
+    t_start: float,
+    duration: float,
+    language: str | None,
+    text: str,
+    translations: Mapping[str, str],
+    flags: Iterable[str],
+    hits: Iterable[Mapping[str, Any]],
+    audio: bool,
+    freq_hz: int | None,
+    seq: int | None = None,
+    pending: Iterable[str] = (),
+    final: bool = True,
+    latency_ms: float | None = None,
+) -> dict[str, Any]:
+    """A line as the page takes it, live as it is heard (``web.server._payload``) and kept as
+    the store gives it back (``Store._payloads``), so the two read the same; ``utterance_event``
+    makes a feed event of it. ``seq``: a line not kept is known by its place among its
+    station's lines. ``hits``: each rule it matched, ``{rule, severity, spans}``, and the
+    ``alert`` it is in once that is kept."""
+    return {
+        "id": segment_id,
+        # The same key live and kept, so live updates and history merge on the page.
+        "key": f"{station}:{segment_id}" if segment_id is not None else f"{station}:s{seq}",
+        "station": station,
+        "privacy": privacy,
+        "t_start": round(t_start, 2),
+        "duration": round(duration, 1),
+        "language": language,
+        "text": text,
+        "translations": dict(translations),
+        "pending": list(pending),
+        "final": final,
+        "latency_ms": None if latency_ms is None else round(latency_ms),
+        "audio": audio,
+        "flags": list(flags),
+        "hits": list(hits),
+        "freq_hz": freq_hz,  # where it was heard (radio); the page's hub adds its ``label``
+    }
+
+
 def _langs(translations: Mapping[str, str], languages: Iterable[str]) -> dict[str, str]:
     wanted = list(languages)
     if not wanted:
@@ -146,7 +191,7 @@ def utterance_event(
     languages: Iterable[str] = (),
     via: Iterable[str] = (),
 ) -> dict[str, Any]:
-    """An utterance (the page's payload shape, live or stored) as a feed event. ``via``: the
+    """An utterance (``utterance_view``, live or kept) as a feed event. ``via``: the
     ids of the machines a line from another machine passed through before this one, the one
     that heard it first; this machine's id is the node's (``node.id``)."""
     base = node.get("url")

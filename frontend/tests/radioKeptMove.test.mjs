@@ -86,5 +86,5 @@ test("asked to stop a station to move the receiver, Add can still add it to wait
     s,
     /run=\{\(\) => keep\(false, true\)\}>\s*Add it to wait for a receiver\s*<\/ActButton>/,
   );
-  assert.match(s, /\}\),\s+wait \? "any" : device,\s+chosen,?\s*\);/);
+  assert.match(s, /as unknown as KeptStation,\s+wait \? "any" : device,\s+chosen,?\s*\);/);
 });

@@ -35,7 +35,7 @@ export function screenFor(v: TermsView | null, skipped: boolean): Screen {
 export function whatFor(url: string): string {
   const path = url.replace(/^[a-z]+:\/\/[^/]+/i, "").split(/[?#]/)[0];
   if (/\/stations\/[^/]+\/start$/.test(path)) return "hear or add a station";
-  if (/\/manage\/hear$/.test(path)) return "hear a station";
+  if (/\/(manage|v1)\/hear$/.test(path)) return "hear a station";
   if (/\/stations\/[^/]+\/translate-later$/.test(path)) return "translate what was already heard";
   if (/\/receivers\/[^/]+\/move$/.test(path)) return "move a receiver";
   if (/\/receivers\/[^/]+\/monitor$/.test(path)) return "listen with a receiver";
@@ -45,17 +45,17 @@ export function whatFor(url: string): string {
   if (/\/radio\/tune$/.test(path) || /\/live\/[^/]+$/.test(path)) return "listen with a receiver";
   if (/\/models\/[^/]+\/fetch$/.test(path) || /\/setup\/downloads$/.test(path))
     return "download a model";
-  if (/^\/api\/ask(\/|$)/.test(path)) return "ask about what was said";
-  if (/^\/api\/digest(\/|$)/.test(path)) return "make a summary";
+  if (/^\/api\/v1\/ask(\/|$)/.test(path)) return "ask about what was said";
+  if (/^\/api\/v1\/digest(\/|$)/.test(path)) return "make a summary";
   if (/\/outputs\/[^/]+\/test$/.test(path)) return "send a test";
   // what goes online, or listens, waits for the terms on a home that never accepted them
   if (/\/ear(\/scan)?$/.test(path)) return "listen with a receiver";
   if (/\/catalog\/stations\/refresh$/.test(path)) return "download the station directory";
   if (/\/catalog\/stations$/.test(path)) return "search the station directory online";
   if (/\/catalog\/models$/.test(path)) return "find a model online";
-  if (/\/manage\/playlist$/.test(path)) return "read a playlist from its address";
-  if (/\/manage\/remote\/probe$/.test(path)) return "reach another Wavescribe";
-  if (/\/manage\/probe$/.test(path)) return "check a stream address";
+  if (/\/(manage|v1)\/playlist$/.test(path)) return "read a playlist from its address";
+  if (/\/(manage|v1)\/remote\/probe$/.test(path)) return "reach another Wavescribe";
+  if (/\/(manage|v1)\/probe$/.test(path)) return "check a stream address";
   if (/\/rules\/suggest$/.test(path)) return "suggest words for a rule";
   return "do this";
 }

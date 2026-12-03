@@ -7,14 +7,14 @@ import { Suspense, lazy, useEffect, useState, type ReactNode } from "react";
 import { A, startAndPlay, stopAudio, toggleAudio } from "../lib/audio";
 import { copyText } from "../lib/copy";
 import { langNameEn, sameLang } from "../lib/lang";
-import { S, postAction, running, startStation } from "../lib/live";
+import { S, pressStart, pressStop, running, startStation } from "../lib/live";
 import { setCols } from "../lib/router";
 import { type Lamp as LampState, stateOf } from "../lib/station";
 import { emit, useTopics } from "../lib/store";
 import type { Station } from "../lib/types";
 import { Icon } from "../components/Icon";
 import { Button, ConfirmButton, Fold, Lamp, cx } from "../components/ui";
-import { type Any, get } from "../lib/http";
+import { type Any, v1 } from "../lib/http";
 import { spoken } from "../reading/Column";
 import { T } from "../reading/strings";
 import { ready, whenReady } from "../reading/ready";
@@ -33,14 +33,15 @@ const RegionGuard = lazy(() => settings().then((m) => ({ default: m.RegionNote }
 // receiver first (and asking when that leaves other stations out).
 const MoveThere = lazy(() => import("../manage/MoveThere"));
 
-/** On this machine, what the stations view says of every station (models, address, receiver,
- * where it was set), asked once while a card is open and again after an edit. */
+/** On this machine, what the stations list says of every station (models, address, receiver,
+ * where it was set), with the receivers set up, asked once while a card is open and again after
+ * an edit. */
 const M = { view: null as Any | null, loading: null as Promise<void> | null };
 function loadView(again = false): Promise<void> {
   if (M.loading && !again) return M.loading;
-  M.loading = get("/stations")
-    .then((v) => {
-      M.view = v;
+  M.loading = Promise.all([v1("GET", "/api/v1/stations"), v1("GET", "/api/v1/receivers")])
+    .then(([v, r]) => {
+      M.view = { stations: v.stations, devices: r.devices.map((d) => d.id) };
     })
     .catch(() => {})
     .finally(() => emit("cardview"));
@@ -231,7 +232,7 @@ export function StationCard({
             icon="power"
             aria-disabled={!ready() || undefined}
             title={ready() ? undefined : T.stillStarting}
-            onClick={whenReady(() => postAction(`/api/stations/${st.id}/start`))}
+            onClick={whenReady(() => pressStart(st.id))}
           >
             {T.start}
           </Button>
@@ -337,7 +338,7 @@ export function StationCard({
             icon="power"
             confirm={T.stopStationConfirm}
             onConfirm={async () => {
-              await postAction(`/api/stations/${st.id}/stop`);
+              await pressStop(st.id);
             }}
           >
             {T.stopStation}

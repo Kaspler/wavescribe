@@ -168,7 +168,7 @@ test("marking never splits a character made of two UTF-16 units, nor marks over 
 });
 
 test("a history line's hits mark the same way, a rule in words' exact words among them", () => {
-  // As GET /api/history gives a line: each hit with its spans in the line's text.
+  // As GET /api/v1/utterances gives a line: each hit with its spans in the line's text.
   const text = "🔔 Atención: se pide a los vecinos que abandonen sus casas.";
   const hits = [
     { rule: "leave-homes", severity: "high", spans: [at(text, "abandonen sus casas")] },

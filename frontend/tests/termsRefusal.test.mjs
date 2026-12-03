@@ -152,7 +152,11 @@ test("the first run: the panel asks there too, the terms open over the journey k
     src("components/ui.tsx"),
     /if \(!waitsForTerms\(e\)\) toast\(\(e as Error\)\.message, true\);/,
   );
-  assert.match(src("reading/Ask.tsx"), /isTermsRefusal\(r\.status, d\) \? TERMS_WAIT : d\.error/);
+  // Ask's stream is refused as every request is: an ApiError whose words are the page's own for the terms
+  assert.match(
+    src("reading/Ask.tsx"),
+    /if \(e instanceof ApiError\)\s+handle\("error", \{ error: e\.status === 403 \? T\.askOffHere : e\.message \}\)/,
+  );
   const j = src("journey/Journey.tsx");
   assert.match(
     j,

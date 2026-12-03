@@ -251,6 +251,19 @@ def test_tuning_a_kind_that_asks_first_waits_for_its_own_confirmation_by_an_admi
     assert status == 409 and data["code"] == "acknowledge"
 
 
+def test_a_confirmation_ticked_on_the_page_reads_back_as_the_persons(node: Running) -> None:
+    """The page confirms through this API with no token: kept as the page's (``page``, which
+    the page shows as given "here"), never as a program's token; a token's stays its own."""
+    page = {"X-Wavescribe": "1"}
+    status, data, _ = call(node, "POST", "/radio/confirmations/private/listen", headers=page)
+    assert status == 200 and data["kinds"]["private"]["acts"]["listen"]["by"] == "page", data
+    status, data, _ = call(node, "GET", "/radio/confirmations", headers=page)
+    assert data["kinds"]["private"]["acts"]["listen"]["by"] == "page", data
+    admin = token(node, "admin")
+    status, data, _ = call(node, "POST", "/radio/confirmations/utility/listen", admin)
+    assert status == 200 and data["kinds"]["utility"]["acts"]["listen"]["by"].startswith("token ")
+
+
 def test_digital_radio_asks_nothing_and_keeps_no_words(node: Running) -> None:
     """As on the page: a digital frequency may be tuned with nothing to confirm, since nothing
     decodes digital radio; it keeps no words, only the frequency and time of each find. A token
@@ -288,6 +301,18 @@ def test_hearing_waits_for_its_confirmation_and_looking_around_asks_nothing(
     assert call(node, "DELETE", "/radio/look_around/confirmed/utility", control)[0] == 404
     v = call(node, "GET", "/radio/confirmations", control)[1]
     assert v["kinds"]["utility"]["acts"]["listen"] is None
+
+
+def test_a_scan_sweeps_again_and_again_for_the_minutes_it_is_given(node: Running) -> None:
+    control = token(node, "control")
+    body = {"device": "c", "band": "fm", "watch_minutes": 2}
+    status, data, _ = call(node, "POST", "/radio/scan", control, body=body)
+    assert status == 200, data
+    try:
+        assert data["scan"]["watch_s"] == 120, data
+        assert call(node, "GET", "/radio/scan", control)[1]["scan"]["watch_s"] == 120
+    finally:
+        call(node, "DELETE", "/radio/scan", control)
 
 
 def test_receivers_are_listed_changed_and_their_spectrum_read(node: Running) -> None:

@@ -720,7 +720,7 @@ def tools_markdown(doc: dict[str, Any]) -> str:
             if o.scope == scope:
                 rows.append(f"| `{o.tool_name}` | {scope} | {o.summary.rstrip('.')} |")
     rows.append(
-        "| `list_operations` | read | every other operation the token may use, by group, "
+        "| `list_operations` | read | every operation the token may use, by group, "
         "and one's arguments |"
     )
     rows.append(

@@ -663,7 +663,9 @@ def test_web_pages_on_a_viewers_machine_cant_rebind_either(node: Running) -> Non
 
     status, why = state("evil.example:8765")
     assert status == 421 and b"public URL" in why
-    ask = node.call("POST", "/api/ask", {"question": "?"}, {"Host": "evil.example"}, elsewhere=True)
+    ask = node.call(
+        "POST", "/api/v1/ask", {"question": "?"}, {"Host": "evil.example"}, elsewhere=True
+    )
     assert ask[0] == 421
     evil = {"Host": "evil.example"}
     assert node.call("GET", "/feed/v1/utterances", headers=evil, elsewhere=True)[0] == 421

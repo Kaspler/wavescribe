@@ -11,6 +11,8 @@ import json
 import time
 from datetime import UTC, datetime
 from pathlib import Path
+from types import SimpleNamespace
+from urllib.parse import quote
 
 import pytest
 
@@ -148,6 +150,120 @@ def test_one_alert_by_its_number_as_the_list_gives_it(tmp_path: Path) -> None:
         read = token(r)
         assert call(r, "GET", "/alerts", read)[1]["alerts"] == []
         assert call(r, "GET", f"/alerts/{first['id']}", read)[0] == 404
+    finally:
+        r.close()
+
+
+def hits_of(lines: list[dict]) -> list[dict]:
+    return [h for line in lines for h in line["hits"]]
+
+
+def test_a_line_s_hits_and_whether_its_sound_is_kept(tmp_path: Path) -> None:
+    """Each line says the rules it matched (``hits``): the rule as saved, its severity, where
+    its words are in the line, and the alert it raised, where this caller is given that alert,
+    so a hit never points at an alert that answers 404; and whether its sound is kept
+    (``audio``), whether or not this machine has a URL to give it at. So do search's, and a
+    window's."""
+    r = Running(make_app(tmp_path, start=["a", "b"]))
+    try:
+        wait_for(lambda: (a := r.app.store.alerts()) and len(a[0]["stations"]) == 2)  # both said it
+        [alert] = r.app.store.alerts()
+        lines = call(r, "GET", "/utterances?stations=a", headers=PAGE)[1]["utterances"]
+        [hit, *_] = hits_of(lines)
+        [line] = [x for x in lines if hit in x["hits"]]
+        [[start, end], *_] = hit["spans"]
+        assert {**hit, "spans": []} == {
+            "rule": "water",
+            "severity": "high",
+            "alert": alert["id"],
+            "spans": [],
+        }, hit
+        assert "água" in line["text"][start:end].lower(), (line["text"], hit)
+        r.app.node = lambda: {"name": "node", "url": None}  # no URL to give its sound at
+        with r.app.store._tx() as db:  # as if its sound were kept, as an archive keeps it
+            db.execute("UPDATE segments SET audio_path = 'kept.flac' WHERE id = ?", (line["id"],))
+        found = call(r, "GET", f"/search?q={quote('água')}&station=a", headers=PAGE)[1]["results"]
+        assert hit in hits_of([f["utterance"] for f in found]), found
+        about = call(r, "GET", f"/utterances?stations=a&around_id={line['id']}", headers=PAGE)
+        assert hit in hits_of(about[1]["utterances"]), about
+        sound = {x["id"]: x["audio"] for x in about[1]["utterances"]}
+        assert sound.pop(line["id"]) is True and set(sound.values()) <= {False}, about
+        assert not any("audio_url" in x for x in about[1]["utterances"]), about
+        # Alerts that stay on this machine though the lines leave: no hit names one.
+        r.app.hub.exports = lambda: Exports(
+            frozenset({"a", "b"}), frozenset({"broadcast"}), silent=frozenset({"broadcast"})
+        )
+        for tok in (token(r), ""):  # a read token, and the reader
+            lines = call(r, "GET", "/utterances?stations=a,b", tok)[1]["utterances"]
+            assert hits_of(lines) and not any("alert" in h for h in hits_of(lines)), lines
+            assert call(r, "GET", f"/alerts/{alert['id']}", tok)[0] == 404
+        r.app.hub.exports = lambda: _only("a", "b")  # and where they leave, each a hit names
+        for tok in (token(r), ""):  # opens for the same caller
+            named = {
+                h["alert"] for h in hits_of(call(r, "GET", "/utterances", tok)[1]["utterances"])
+            }
+            assert named == {alert["id"]}, named
+            assert all(call(r, "GET", f"/alerts/{i}", tok)[0] == 200 for i in named)
+    finally:
+        r.close()
+
+
+def test_an_alert_s_delivery_its_words_and_where_a_model_judged_it(tmp_path: Path) -> None:
+    """An alert says how its delivery went (``actions``, ``delivered_at``): to the page, as it
+    shows it, why an action failed and who showed the notification; to any other caller, an
+    ``--all-kept`` one included, only whether each worked. ``covered_by`` names the alert it
+    was announced with only where that alert is given. Where the words that matched are
+    (``spans``, ``exact_words``) comes with its words, and is left out where they may not
+    leave; where a model judged it (``place``, ``place_words``, ``leaves``) comes as kept."""
+    r = Running(make_app(tmp_path, start=["a", "b"]))
+    try:
+        store = r.app.store
+        wait_for(lambda: (a := store.alerts()) and len(a[0]["stations"]) == 2 and a[0]["actions"])
+        [kept] = store.alerts()
+        aid, at = kept["id"], time.time()
+        why = "failed: no answer from /srv/hooks/run"
+        actions = {"notify": why, "speak:en": "not shown: turned off", "log": "ok"}
+        delivery = {"id": aid, "status": "partial", "delivered_at": at}
+        store.update_delivery(  # as a delivery would keep it
+            SimpleNamespace(
+                **delivery,
+                delivered_severity="high",
+                actions={**actions, "shown_by": "app", "covered_by": aid},
+            )
+        )
+        with store._tx() as db:  # as if a model online had checked it, quoting its words
+            db.execute("UPDATE alerts SET place = 'online', exact_words = 1 WHERE id = ?", (aid,))
+        spans = store.alert(aid)["spans"]
+        assert spans, kept
+        page = call(r, "GET", f"/alerts/{aid}", headers=PAGE)[1]
+        assert page == {
+            **call(r, "GET", "/alerts", headers=PAGE)[1]["alerts"][0],
+            "untrusted": True,
+        }
+        model = {"place": "online", "place_words": "online", "leaves": True}
+        assert {k: page.get(k) for k in ("delivered_at", "spans", "exact_words", *model)} == {
+            "delivered_at": at,
+            "spans": spans,
+            "exact_words": True,
+            **model,
+        }, page
+        assert page["actions"] == {**actions, "shown_by": "app", "covered_by": aid}, page
+        told = {"notify": "failed", "speak:en": "not shown", "log": "ok", "covered_by": aid}
+        for tok in (token(r), token(r, "read", all_kept=True), ""):  # and the reader
+            one = call(r, "GET", f"/alerts/{aid}", tok)[1]
+            assert one["actions"] == told and one["spans"] == spans, (tok, one)
+            assert {k: one.get(k) for k in model} == model, one
+        r.app.hub.exports = lambda: _only("b")  # as if station a's words stayed here
+        for tok in (token(r), ""):
+            one = call(r, "GET", f"/alerts/{aid}", tok)[1]
+            assert one["text"] == "" and not {"spans", "exact_words"} & set(one), one
+            assert {k: one.get(k) for k in model} == model and one["actions"] == told, one
+        store.update_delivery(  # announced with an alert that isn't kept: named to nobody
+            SimpleNamespace(
+                **delivery, delivered_severity="high", actions={**actions, "covered_by": 999999}
+            )
+        )
+        assert "covered_by" not in call(r, "GET", f"/alerts/{aid}", headers=PAGE)[1]["actions"]
     finally:
         r.close()
 

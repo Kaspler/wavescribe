@@ -1,4 +1,4 @@
-// Summaries on a schedule (GET/POST/DELETE /api/manage/digest/schedule): how often in words, the
+// Summaries on a schedule (GET/POST/DELETE /api/v1/digest/schedule): how often in words, the
 // table the page sends, and which field a refusal is about. Plain functions over the server's
 // JSON, so they can be tested without a page; SummarySchedule.tsx draws them.
 

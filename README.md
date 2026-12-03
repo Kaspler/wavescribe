@@ -127,7 +127,8 @@ the 25 European ones, stations, alerts, phones and a radio receiver.
 - **Internet radio** needs only the Mac.
 - **One RTL-SDR Blog V4 receiver and its antenna** (about €40–60) give a few FM stations that sit
   close together, and let you find stations and tune anything from 24 to 1766 MHz, which leaves
-  out medium wave and shortwave. Wavescribe is tested with the RTL-SDR Blog V4 family.
+  out medium wave and almost all shortwave. Wavescribe is tested with the RTL-SDR Blog V4
+  family.
 - **Three receivers behind one antenna and a splitter** (about €150–250) give more stations
   *(experimental)*.
 
@@ -190,9 +191,10 @@ based on Wavescribe is fine. Meshtastic® is a registered trademark of Meshtasti
 macOS are trademarks of Apple Inc., registered in the U.S. and other countries and regions. LoRa
 is a trademark of Semtech Corporation. Wavescribe is not affiliated with any of them.
 
-Models aren't part of Wavescribe and are never shipped with it: you download each one from its
-publisher, under its own licence ([docs/LICENSING.md](docs/LICENSING.md)). The built web page
-bundles React and Lucide icons; their notices are in
+Apart from the langid.py model bundled with py3langid, models aren't part of Wavescribe and are
+never shipped with it: you download each one from its publisher, under its own licence
+([docs/LICENSING.md](docs/LICENSING.md)). The built web page bundles React and Lucide icons; their
+notices are in
 [`src/wavescribe/web/dist/licenses.txt`](src/wavescribe/web/dist/licenses.txt). The Mac app also
 includes Python, its packages, FFmpeg and the receiver programs; their licences are in the app
 (Help → Licences), and the sources of its LGPL and GPL parts are attached to each release.

@@ -5,7 +5,7 @@
 // and proxies keep. Where no token is needed (this machine, the network at home) none is asked
 // for or sent. Plain functions over fetch and localStorage, so they can be tested without a page.
 
-import { noteTermsRefusal } from "./http";
+import { ApiError, noteTermsRefusal, readsWith, request, wantsToken } from "./http";
 
 const KEY = "wavescribe.token";
 
@@ -59,6 +59,10 @@ function asked() {
   }
 }
 
+// The page's requests (lib/http.ts) carry the kept token where the server asks for one, and go
+// to the token screen as these reads do.
+readsWith(() => token, asked);
+
 /** `init` with the kept token in the Authorization header; as it is without one. */
 export function withToken(init: RequestInit = {}): RequestInit {
   if (!token) return init;
@@ -67,14 +71,15 @@ export function withToken(init: RequestInit = {}): RequestInit {
   return { ...init, headers };
 }
 
-/** Whether an answer says a token is needed: 401 with `token_required`. */
+/** Whether an answer says a token is needed: 401 with `token_required`, or /api/v1's code for
+ * no token or one it doesn't take (lib/http.ts `wantsToken`). */
 export async function asksForToken(r: Response): Promise<boolean> {
   if (r.status !== 401) return false;
   const body = await r
     .clone()
     .json()
     .catch(() => null);
-  return !!body?.token_required;
+  return wantsToken(r.status, body);
 }
 
 /** Reads the page's data with the kept token. An answer asking for a token sends the page to the
@@ -116,16 +121,18 @@ export async function ticketed(url: string): Promise<string> {
  * page is on the token screen. A stream can't say why it was refused; a small read can. */
 export async function streamWantsToken(): Promise<boolean> {
   try {
-    await fetchRead("/api/alerts");
-  } catch {
-    return false; // not reached at all: the stream tries again
+    await request("GET", "/api/v1/"); // the smallest read: what the API is, and who asks
+  } catch (e) {
+    if (!(e instanceof ApiError)) return false; // not reached at all: the stream tries again
   }
   return want !== null;
 }
 
 /** Tries a token typed on the token screen; keeps it when the server accepts it. */
 export async function tryToken(t: string): Promise<boolean> {
-  const r = await fetch("/api/alerts", { headers: { Authorization: `Bearer ${t}` } });
+  const r = await fetch("/api/v1/", {
+    headers: { Authorization: `Bearer ${t}`, "X-Wavescribe": "1" },
+  });
   if (await asksForToken(r)) return false;
   if (!r.ok) throw new Error(`the server answered ${r.status}`);
   keepToken(t);

@@ -1008,7 +1008,7 @@ class Outputs:
     # -- inputs -----------------------------------------------------------------------------
 
     def on_utterance(self, payload: Mapping[str, Any]) -> None:
-        """A finished utterance in the page's payload shape (``web.server._payload``)."""
+        """A finished utterance as the page takes it (``events.utterance_view``)."""
         if not payload.get("text") or not _may_send():
             return
         from wavescribe.radio.bandplan import exports

@@ -1,12 +1,12 @@
 // Summaries: a few points the local model picks out of what some stations said, each with the
-// lines it rests on (POST /api/digest; reading/digest.ts reads it). The server and the command
+// lines it rests on (POST /api/v1/digest; reading/digest.ts reads it). The server and the command
 // line call it a digest; the page says "summary", the word its notifications and its voice use.
 // One summary at a time per tab: a second waits for the first to be cancelled, since the model
 // makes them one after the other anyway. The last one survives a reload of this tab. What a
 // station is talking about now is asked once at a time per station; beyond the two the server
 // makes at once, its own answer says to try again. Each request carries an id, by which Cancel
-// tells the server to stop making it (POST /api/digest/<id>/cancel).
-import { fetchRead } from "../lib/auth";
+// tells the server to stop making it (POST /api/v1/digest/<id>/cancel).
+import { ApiError, v1 } from "../lib/http";
 import { sameLang } from "../lib/lang";
 import { S } from "../lib/live";
 import { P, visible } from "../lib/prefs";
@@ -18,6 +18,7 @@ import {
   type Answer,
   type Choice,
   type Coverable,
+  type DigestAsk,
   type Failure,
   answerOf,
   coveredStations,
@@ -121,31 +122,29 @@ const waiting = new Set<string>();
 /** Sends `body` and fills `job` with the answer or why there is none: "cancelled" when the
  * server answers that it was (by its id), or `signal` stopped the wait. An answer that comes
  * while a cancel is on its way was made just before it. */
-async function fetchAnswer(job: Job | NowJob, body: Record<string, unknown>, signal: AbortSignal) {
+async function fetchAnswer(job: Job | NowJob, body: DigestAsk, signal: AbortSignal) {
   const cancelling = () => job.state === "cancelling";
   waiting.add(job.id);
   try {
-    const r = await fetchRead("/api/digest", {
-      method: "POST",
-      headers: { "X-Wavescribe": "1", "Content-Type": "application/json" },
-      body: JSON.stringify(body),
-      signal,
-    });
+    const data = await v1("POST", "/api/v1/digest", { body }, { signal });
     waiting.delete(job.id);
-    const data = await r.json().catch(() => null);
-    if (!r.ok && data?.code === "cancelled") {
-      job.state = "cancelled";
-      job.cancel ??= "stopped";
-    } else if (!r.ok) {
-      job.failure = failureOf(r.status, data, { retryAfter: r.headers.get("Retry-After") });
-      job.state = "failed";
-    } else {
-      job.answer = answerOf(data);
-      if (job.answer && cancelling()) job.cancel = "late";
-      job.state = job.answer ? "done" : "failed";
-      if (!job.answer) job.failure = failure("failed", T.answerUnreadable);
+    job.answer = answerOf(data);
+    if (job.answer && cancelling()) job.cancel = "late";
+    job.state = job.answer ? "done" : "failed";
+    if (!job.answer) job.failure = failure("failed", T.answerUnreadable);
+  } catch (e) {
+    if (e instanceof ApiError) {
+      waiting.delete(job.id);
+      if (e.code === "cancelled") {
+        job.state = "cancelled";
+        job.cancel ??= "stopped";
+      } else {
+        job.failure = failureOf(e.status, e.data, { retryAfter: e.retryAfter });
+        job.state = "failed";
+      }
+      job.took = Date.now() - job.asked;
+      return;
     }
-  } catch {
     // Leaving the page fails its requests before "pagehide" is told, so the id is kept a moment
     // for that to cancel it.
     setTimeout(() => waiting.delete(job.id), 1000);
@@ -169,16 +168,10 @@ const SETTLE_MS = 5000;
  * `keepalive` lets it go out while the page is being left. */
 async function tellCancel(id: string, keepalive = false): Promise<string | null> {
   try {
-    const r = await fetchRead(`/api/digest/${encodeURIComponent(id)}/cancel`, {
-      method: "POST",
-      headers: { "X-Wavescribe": "1" },
-      keepalive,
-    });
-    const data = await r.json().catch(() => null);
-    if (r.ok && data?.cancelled) return "cancelled";
-    return typeof data?.code === "string" ? data.code : null;
-  } catch {
-    return null;
+    const r = await v1("POST", "/api/v1/digest/{id}/cancel", { params: { id } }, { keepalive });
+    return r.cancelled ? "cancelled" : null;
+  } catch (e) {
+    return e instanceof ApiError ? (e.code ?? null) : null;
   }
 }
 

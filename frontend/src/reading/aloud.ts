@@ -1,9 +1,9 @@
 // Reading a summary aloud on the Wavescribe machine, as something any answer with points can
-// have done: asked with the summary (`speak`), or later by its id (POST /api/digest/speak), and
-// stopped (POST /api/digest/speech/stop). The machine reads one summary at a time, and an
+// have done: asked with the summary (`speak`), or later by its id (POST /api/v1/digest/speak),
+// and stopped (POST /api/v1/digest/speech/stop). The machine reads one summary at a time, and an
 // alert's voice cuts it short. Only this machine may: the speakers are in its room. The page
 // can't hear the reading end, so how long it takes is an estimate (digest.ts, spokenSeconds).
-import { fetchRead } from "../lib/auth";
+import { ApiError, v1 } from "../lib/http";
 import { emit } from "../lib/store";
 import { type Answer, type SpeakResult, speakResult, spokenSeconds } from "./digest";
 import { T } from "./strings";
@@ -37,19 +37,14 @@ export function heard(a: Answer, r: SpeakResult) {
   else set(a.id, { state: r.kind, code: r.code, text: r.text });
 }
 
+/** What a request came to: its status and answer, refused or not; null when not reached. */
 async function send(
-  url: string,
-  body?: unknown,
+  call: () => Promise<unknown>,
 ): Promise<{ status: number; data: unknown } | null> {
   try {
-    const r = await fetchRead(url, {
-      method: "POST",
-      headers: { "X-Wavescribe": "1", ...(body ? { "Content-Type": "application/json" } : {}) },
-      body: body ? JSON.stringify(body) : undefined,
-    });
-    return { status: r.status, data: await r.json().catch(() => null) };
-  } catch {
-    return null;
+    return { status: 200, data: await call() };
+  } catch (e) {
+    return e instanceof ApiError ? { status: e.status, data: e.data } : null;
   }
 }
 
@@ -58,7 +53,7 @@ export async function readAloud(a: Answer) {
   const id = a.id;
   if (!id || Aloud[id]?.state === "starting") return;
   set(id, { state: "starting" });
-  const r = await send("/api/digest/speak", { id });
+  const r = await send(() => v1("POST", "/api/v1/digest/speak", { body: { id } }));
   if (!r) return set(id, { state: "failed", text: T.cantReach });
   heard(a, speakResult(r.status, r.data));
 }
@@ -68,7 +63,7 @@ export async function readAloud(a: Answer) {
 export async function stopReading(id: string) {
   const other = Aloud[id]?.state === "refused";
   set(id, { ...Aloud[id], state: "stopping" });
-  const r = await send("/api/digest/speech/stop");
+  const r = await send(() => v1("POST", "/api/v1/digest/speech/stop"));
   if (!r || r.status !== 200)
     return set(id, { state: "failed", text: r ? speakResult(r.status, r.data).text : T.cantReach });
   const stopped = (r.data as { stopped?: unknown } | null)?.stopped === true;

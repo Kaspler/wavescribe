@@ -263,44 +263,6 @@ def _wait(check: Callable[[], bool], timeout: float, sleep: Callable[[float], No
         sleep(0.2)
 
 
-def install(
-    job: Job,
-    launchd: Launchd,
-    home: Path | None = None,
-    *,
-    sleep: Callable[[float], None] = time.sleep,
-) -> dict[str, Any]:
-    """Write the agent's plist and (re)load it; a loaded one is stopped first. Returns status."""
-    path = plist_path(home)
-    if launchd.print_service(LABEL) is not None:
-        launchd.bootout(LABEL)
-        if not _wait(lambda: launchd.print_service(LABEL) is None, 40, sleep):
-            raise ServiceError("the running service didn't stop within 40 s; try again")
-    job.log_path.parent.mkdir(parents=True, exist_ok=True)
-    _rotate_log(job.log_path)
-    _write_plist(path, build_plist(job))
-    launchd.enable(LABEL)
-    try:
-        launchd.bootstrap(path)
-    except ServiceError:
-        # launchd sometimes still holds the job it just booted out ("Input/output error").
-        sleep(1.0)
-        launchd.bootstrap(path)
-    _wait(lambda: status(launchd, home)["pid"] is not None, 3, sleep)
-    return status(launchd, home)
-
-
-def uninstall(launchd: Launchd, home: Path | None = None) -> dict[str, bool]:
-    """Stop the agent and remove its plist. The logs stay."""
-    path = plist_path(home)
-    loaded = launchd.print_service(LABEL) is not None
-    if loaded:
-        launchd.bootout(LABEL)
-    existed = path.exists()
-    path.unlink(missing_ok=True)
-    return {"was_loaded": loaded, "removed": existed}
-
-
 # -- status ----------------------------------------------------------------------------------
 
 
@@ -339,38 +301,6 @@ def serve_args_of(plist: dict[str, Any] | None) -> list[str] | None:
         if args[i] == "wavescribe" and args[i + 1] == "serve":
             return [str(a) for a in args[i + 2 :]]
     return None
-
-
-def status(launchd: Launchd, home: Path | None = None) -> dict[str, Any]:
-    path = plist_path(home)
-    plist = read_plist(home)
-    printed = launchd.print_service(LABEL)
-    job = parse_print(printed) if printed else {}
-    workdir = (plist or {}).get("WorkingDirectory")
-    log = (plist or {}).get("StandardErrorPath")
-    log_bytes = None
-    if log:
-        with contextlib.suppress(OSError):
-            log_bytes = Path(log).stat().st_size
-    return {
-        "label": LABEL,
-        "plist": str(path),
-        "installed": path.exists(),
-        "loaded": printed is not None,
-        "running": job.get("pid") is not None,
-        "pid": job.get("pid"),
-        "state": job.get("state"),
-        "runs": job.get("runs"),
-        "last_exit": job.get("last_exit"),
-        "last_signal": job.get("last_signal"),
-        "workdir": workdir,
-        "serve_args": serve_args_of(plist),
-        "keep_awake": bool(plist)
-        and (plist.get("ProgramArguments") or [None])[0] == mac.CAFFEINATE,
-        "log": log,
-        "log_bytes": log_bytes,
-        "full_log": str(Path(workdir) / LOG_DIR / "wavescribe.jsonl") if workdir else None,
-    }
 
 
 # -- serve's options -------------------------------------------------------------------------
@@ -430,13 +360,62 @@ class LaunchdService:
         return self._ctl().print_service(LABEL) is not None
 
     def install(self, job: Job) -> dict[str, Any]:
-        return install(job, self._ctl(), self.home, sleep=self._sleep)
+        launchd, path, sleep = self._ctl(), plist_path(self.home), self._sleep
+        if launchd.print_service(LABEL) is not None:
+            launchd.bootout(LABEL)
+            if not _wait(lambda: launchd.print_service(LABEL) is None, 40, sleep):
+                raise ServiceError("the running service didn't stop within 40 s; try again")
+        job.log_path.parent.mkdir(parents=True, exist_ok=True)
+        _rotate_log(job.log_path)
+        _write_plist(path, build_plist(job))
+        launchd.enable(LABEL)
+        try:
+            launchd.bootstrap(path)
+        except ServiceError:
+            # launchd sometimes still holds the job it just booted out ("Input/output error").
+            sleep(1.0)
+            launchd.bootstrap(path)
+        _wait(lambda: self.status()["pid"] is not None, 3, sleep)
+        return self.status()
 
     def uninstall(self) -> dict[str, bool]:
-        return uninstall(self._ctl(), self.home)
+        launchd, path = self._ctl(), plist_path(self.home)
+        loaded = launchd.print_service(LABEL) is not None
+        if loaded:
+            launchd.bootout(LABEL)
+        existed = path.exists()
+        path.unlink(missing_ok=True)
+        return {"was_loaded": loaded, "removed": existed}
 
     def status(self) -> dict[str, Any]:
-        return status(self._ctl(), self.home)
+        path, plist = plist_path(self.home), read_plist(self.home)
+        printed = self._ctl().print_service(LABEL)
+        job = parse_print(printed) if printed else {}
+        workdir = (plist or {}).get("WorkingDirectory")
+        log = (plist or {}).get("StandardErrorPath")
+        log_bytes = None
+        if log:
+            with contextlib.suppress(OSError):
+                log_bytes = Path(log).stat().st_size
+        return {
+            "label": LABEL,
+            "plist": str(path),
+            "installed": path.exists(),
+            "loaded": printed is not None,
+            "running": job.get("pid") is not None,
+            "pid": job.get("pid"),
+            "state": job.get("state"),
+            "runs": job.get("runs"),
+            "last_exit": job.get("last_exit"),
+            "last_signal": job.get("last_signal"),
+            "workdir": workdir,
+            "serve_args": serve_args_of(plist),
+            "keep_awake": bool(plist)
+            and (plist.get("ProgramArguments") or [None])[0] == mac.CAFFEINATE,
+            "log": log,
+            "log_bytes": log_bytes,
+            "full_log": str(Path(workdir) / LOG_DIR / "wavescribe.jsonl") if workdir else None,
+        }
 
     def installed(self) -> tuple[str | None, list[str] | None]:
         plist = read_plist(self.home)

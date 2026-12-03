@@ -44,6 +44,20 @@ SSE = "text/event-stream"  # Server-Sent Events, as Accept asks for them
 UNTRUSTED = b("always true: these words came from the air, another machine or a model")
 
 STATION_REF = obj(["id", "name"], id=s(), name=s(), language=nullable(s()), privacy=nullable(s()))
+HIT = obj(
+    ["rule", "severity", "spans"],
+    rule=s("the alert rule it matched, as saved (GET /rules)"),
+    severity=s("how serious the rule says it is, on this line"),
+    alert=i(
+        "the alert it raised or joined (GET /alerts/{id}); left out where none is kept for it "
+        "yet (a line just heard) and where this token isn't given that alert"
+    ),
+    spans=arr(
+        arr(i(), minItems=2, maxItems=2),
+        description="where the rule's words are in text: the first character and the one "
+        "after the last",
+    ),
+)
 UTTERANCE = obj(
     ["type", "id", "station", "time", "text"],
     type=s(const="utterance"),
@@ -59,7 +73,12 @@ UTTERANCE = obj(
     translations=obj(additional=s(), description="BCP-47 tag → text"),
     flags=arr(s()),
     rules=arr(s("the alert rules it matched")),
-    audio_url=s(),
+    hits=arr(HIT, description="each rule it matched, where and with which alert; always given"),
+    audio=b(
+        "whether its sound is kept here; always given, whether or not this machine has a URL "
+        "to give it at (audio_url)"
+    ),
+    audio_url=s("where its sound is, where it is kept and this machine has a URL"),
     via=arr(s()),
     freq_hz=nullable(
         i(
@@ -94,6 +113,8 @@ UTTERANCE_EXAMPLE = {
     "text": "Coupure d'eau demain matin",
     "flags": [],
     "rules": ["water"],
+    "hits": [{"rule": "water", "severity": "high", "alert": 77, "spans": [[0, 12]]}],
+    "audio": True,
     "translations": {"en": "Water cut tomorrow morning"},
     "freq_hz": None,
     "label": None,
@@ -123,6 +144,39 @@ ALERT = obj(
     translations=obj(additional=s()),
     context=arr(obj()),
     segment_id=nullable(i()),
+    delivered_at=nullable(
+        n("when a delivery last reached somebody, in seconds since 1970; null until one has")
+    ),
+    actions=obj(
+        additional=s(),
+        description="how each of its actions went (notify, speak:<language>, log), empty until "
+        "it is delivered: to an admin token that reads everything kept here (the page's own), "
+        "as the page says it, ok or why not; to any other, ok, failed or not shown (the "
+        "notification turned off). Outputs (webhooks and the like) aren't actions: no address "
+        "is here",
+        covered_by=i(
+            "the alert it was announced with; left out where this token isn't given that alert"
+        ),
+        shown_by=s("who showed its notification; given only where the actions say why one failed"),
+    ),
+    spans=arr(
+        arr(i(), minItems=2, maxItems=2),
+        description="where the words that made the first mention match are in text: the first "
+        "character and the one after the last; left out where text isn't given (its words "
+        "may not leave this machine)",
+    ),
+    exact_words=nullable(
+        b(
+            "a rule in words: true where spans mark the model's exact words, false where it "
+            "gave none that are in the line; null for other rules; left out as spans are"
+        )
+    ),
+    place=s(
+        "where the model that first made or checked the match answered (built_in, this_mac, "
+        "own_computer, online); left out where no model had a part in it"
+    ),
+    place_words=s("that place in words; left out as place is"),
+    leaves=b("whether that place is off this machine; left out as place is"),
     untrusted=b(),
 )
 ALERT_EXAMPLE = {
@@ -145,6 +199,10 @@ ALERT_EXAMPLE = {
     "translations": {},
     "context": [],
     "segment_id": 4182,
+    "delivered_at": 1764403206.0,
+    "actions": {"notify": "ok", "log": "ok"},
+    "spans": [[0, 12]],
+    "exact_words": None,
     "untrusted": True,
 }
 STATIONS = Param(
@@ -164,17 +222,23 @@ def _raw(call: Call) -> dict[str, str]:
 
 # Where a line was heard, as the band plan names it (``WebHub.labelled``).
 PLACE = ("freq_hz", "label", "band", "channel")
+# What a line from the list has and a live line does not: where it was heard, whether it was
+# caught on the air, the rules it matched and whether its sound is kept.
+LIST_ONLY = (*PLACE, "caught", "hits", "audio")
 
 
 def _lines(call: Call, rows: list[dict[str, Any]], langs: Iterable[str] = ()) -> list[Any]:
     """The lines as an answer gives them: as the feed does (``events.utterance_event``), with
     where each was heard (``PLACE``) where its kind of radio may be told to the request
-    (``given.told_at``), else null, and whether it was caught on the air rather than said on a
-    station here (``caught``)."""
+    (``given.told_at``), else null, whether it was caught on the air rather than said on a
+    station here (``caught``), the rules it matched (``hits``: each alert named only where the
+    request is given it, so none answers 404) and whether its sound is kept (``audio``)."""
     hub = call.hub
     stations_, node_ = feed._context(call.h)
     via = feed._via(call.h)
     classes, region = given.classes_of(call), call.app.radio.region()[0]
+    named = {h["alert"] for r in rows for h in r.get("hits") or () if h.get("alert") is not None}
+    shown = {a for a in named if _given_alert(call, hub.alert(a)) is not None}
     out = []
     for r in hub.labelled([dict(r) for r in rows]):  # copies: memory's rows are live
         line = utterance_event(r, stations_, node_, languages=langs, via=via(r["station"]))
@@ -182,8 +246,37 @@ def _lines(call: Call, rows: list[dict[str, Any]], langs: Iterable[str] = ()) ->
         told = hz is not None and given.told_at(classes, hz / 1e6, region)
         line.update({k: r.get(k) if told else None for k in PLACE})
         line["caught"] = bool(r.get("caught")) or hub.caught_line(r)
+        line["hits"] = [_hit(h, shown) for h in r.get("hits") or ()]
+        line["audio"] = bool(r.get("audio"))
         out.append(line)
     return out
+
+
+def _hit(hit: dict[str, Any], shown: set[int]) -> dict[str, Any]:
+    """A rule a line matched, as ``HIT`` gives it: its alert only where it is ``shown``."""
+    out = {
+        "rule": hit["rule"],
+        "severity": hit["severity"],
+        "spans": [list(span) for span in hit.get("spans") or ()],
+    }
+    if hit.get("alert") in shown:
+        out["alert"] = hit["alert"]
+    return out
+
+
+def _given_alert(call: Call, alert: dict[str, Any] | None) -> dict[str, Any] | None:
+    """An alert (as the store keeps it) as this request is given it, as it may leave this
+    machine; None where ``GET /alerts`` leaves it out: it stays on this machine, or was first
+    heard on a station of a kind not given, or there is none."""
+    if alert is None:
+        return None
+    leaving = call.exports()
+    out = alert if leaving is None else leaving.alert(alert)
+    if out is None:
+        return None
+    stations_, node_ = feed._context(call.h)
+    event = alert_event(out, stations_, node_)
+    return out if given.event_out(call.app, given.classes_of(call), event) is not None else None
 
 
 # Each reads a window of one station's lines, as Read's columns page and jump.
@@ -400,17 +493,57 @@ def _alerts(call: Call) -> Any:
     hub = call.hub
     leaving = call.exports()
     since = call.query.get("since") or 0
-    found = hub.alerts(leaving, feed.ALERTS_SINCE_MAX) if since else hub.alerts(leaving)
+    kept = hub.alerts(None, feed.ALERTS_SINCE_MAX) if since else hub.alerts()
     stations_, node_ = feed._context(call.h)
     langs = call.query.get("langs") or []
-    return {
-        "alerts": [
-            alert_event(a, stations_, node_, languages=langs, context=feed._before(hub, a, leaving))
-            for a in found
-            if (a.get("last_at") or 0) >= since
-        ],
-        "untrusted": True,
+    out = []
+    for alert in kept:
+        found = alert if leaving is None else leaving.alert(alert)
+        if found is None or (found.get("last_at") or 0) < since:
+            continue
+        context = feed._before(hub, found, leaving)
+        event = alert_event(found, stations_, node_, languages=langs, context=context)
+        out.append({**event, **_alert_more(call, alert, event)})
+    return {"alerts": out, "untrusted": True}
+
+
+# Where a model judged an alert (``outside.source.place_fields``), as kept with it.
+JUDGED = ("place", "place_words", "leaves")
+
+
+def _alert_more(call: Call, alert: dict[str, Any], event: dict[str, Any]) -> dict[str, Any]:
+    """What an answer adds to an alert's event (``alert`` as kept): how its delivery went
+    (``_actions``), where its matching words are where its words are given (``event``'s text),
+    and where a model judged it."""
+    out: dict[str, Any] = {
+        "delivered_at": alert.get("delivered_at"),
+        "actions": _actions(call, alert),
     }
+    if event.get("text"):
+        out["spans"] = [list(span) for span in alert.get("spans") or ()]
+        out["exact_words"] = alert.get("exact_words")
+    out.update({k: alert[k] for k in JUDGED if k in alert})
+    return out
+
+
+def _actions(call: Call, alert: dict[str, Any]) -> dict[str, Any]:
+    """An alert's actions as ``ALERT`` gives them: as kept to an admin token that reads all that
+    is kept here (the page's own); to any other, whether each worked; the alert it was
+    announced with only where that one is given."""
+    actions: dict[str, Any] = dict(alert.get("actions") or {})
+    lead = actions.pop("covered_by", None)
+    if not (call.exports() is None and call.may("admin")):
+        actions = {a: _outcome(o) for a, o in actions.items() if a != "shown_by"}
+    if isinstance(lead, int) and _given_alert(call, call.hub.alert(lead)) is not None:
+        actions["covered_by"] = lead
+    return actions
+
+
+def _outcome(said: Any) -> str:
+    """How an action went, without why (which can hold a local path): ok, not shown (the
+    notification turned off) or failed."""
+    text = str(said)
+    return "ok" if text == "ok" else "not shown" if text.startswith("not shown") else "failed"
 
 
 ALERT_ID = {"type": "string", "pattern": "^[0-9]{1,18}$"}
@@ -437,7 +570,8 @@ def _alert(call: Call) -> Any:
     alert has."""
     hub = call.hub
     leaving = call.exports()
-    found = hub.alert(int(call.path["id"]), leaving)
+    kept = hub.alert(int(call.path["id"]))
+    found = kept if kept is None or leaving is None else leaving.alert(kept)
     event = None
     if found is not None:
         stations_, node_ = feed._context(call.h)
@@ -449,9 +583,9 @@ def _alert(call: Call) -> Any:
             context=feed._before(hub, found, leaving),
         )
         event = given.event_out(call.app, given.classes_of(call), event)
-    if event is None:
+    if kept is None or event is None:
         raise Refused(404, "not_found", NO_ALERT)
-    return {**event, "untrusted": True}
+    return {**event, **_alert_more(call, kept, event), "untrusted": True}
 
 
 ASK_BODY = {
@@ -657,22 +791,27 @@ def _answered(
         cursor=s("resume after it, in NDJSON"),
         untrusted=b(),
     ),
-    example={"event": "utterance", "cursor": "4182", **UTTERANCE_EXAMPLE},
+    example={
+        "event": "utterance",
+        "cursor": "4182",
+        **{k: v for k, v in UTTERANCE_EXAMPLE.items() if k not in LIST_ONLY},
+    },
     refusals=("slow_down", "busy", "scope"),
 )
 def _events(call: Call) -> Any:
-    """Each event is a feed event (docs/FEED.md): `utterance` and `alert` as `/utterances` and
-    `/alerts` give them, `status` every 10 s and at once when listening is paused or resumed,
-    with each station and whether it runs, `rds` when a station's RDS changes (as
-    `/rds/changes` gives each change), `scan` (a control token) each time a scan or a look
-    around moves on, with `scan` and `look` as `/radio/scan` and `/radio/look` give them, finds
-    on radio that stays on this machine left out. An event of a station this token can't see
-    is left out, as an answer leaves it out (an alert first heard on one, as `/alerts` does), and
-    so is such a station from the lists of an event that comes. As SSE, each event's `id` is its
-    cursor (an
-    EventSource resumes with it by itself); as NDJSON, `cursor`. A comment (SSE) or an empty
-    line (NDJSON) comes after 15 s without one. A token may hold 4 streams open at once;
-    revoking it ends them."""
+    """Each event is a feed event (docs/FEED.md): `utterance` with the fields `/utterances` gives a
+    line except where it was heard (`freq_hz`, `label`, `band`, `channel`), `caught`, the rules it
+    matched with their alerts (`hits`) and whether its sound is kept (`audio`), which a later
+    `/utterances` read gives, `alert` as `/alerts` gives it, `status` every 10 s and at once when
+    listening is paused or resumed, with each station and whether it runs, `rds` when a station's
+    RDS changes (as `/rds/changes` gives each change), `scan` (a control token) each time a scan or
+    a look around moves on, with `scan` and `look` as `/radio/scan` and `/radio/look` give them,
+    finds on radio that stays on this machine left out. An event of a station this token can't see
+    is left out, as an answer leaves it out (an alert first heard on one, as `/alerts` does), and so
+    is such a station from the lists of an event that comes. As SSE, each event's `id` is its cursor
+    (an EventSource resumes with it by itself); as NDJSON, `cursor`. A comment (SSE) or an empty
+    line (NDJSON) comes after 15 s without one. A token may hold 4 streams open at once; revoking it
+    ends them."""
     from wavescribe.web.v1.table import _limiter
 
     assert call.token is not None

@@ -12,10 +12,11 @@ import pytest
 import tests.support.app
 from tests.alerts.test_alerts import FakeActions
 from tests.alerts.test_digest import MIN, NOW, FakeLlm, digester, kept, stocked
-from tests.support.app import make_app
+from tests.support.app import Running, make_app
+from tests.support.v1 import call
 from tests.support.wait import wait_for
 from tests.web.test_agent import url_of
-from tests.web.test_digest_web import FROM_LAN, Serving, call, post
+from tests.web.test_digest_web import FROM_LAN, LOCAL, Serving, post
 from wavescribe.alerts import Alert, Voice
 from wavescribe.alerts.actions import ActionError, LogOnlyActions, MacActions
 from wavescribe.cli import main
@@ -394,6 +395,13 @@ def test_a_digest_with_nothing_to_say_is_not_read(tmp_path: Path) -> None:
 # -- asking for it to be read aloud -------------------------------------------------------------
 
 
+def aloud(node: Running, path: str, body=None, headers: dict[str, str] = LOCAL):
+    """``POST /api/v1/digest/speak`` or ``…/speech/stop`` (``path``), as the page sends it
+    unless ``headers`` say otherwise: (status, JSON)."""
+    status, out, _ = call(node, "POST", f"/digest/{path}", body=body, headers=headers)
+    return status, out
+
+
 def speaking(store, llm=None) -> tuple[Serving, FakeActions]:
     web, actions = Serving(store, llm or FakeLlm(TWO_POINTS)), FakeActions()
     web.hub.speaker = Speaker(Speech(actions), lambda: VOICES, web.hub._closed)
@@ -404,28 +412,26 @@ def test_this_machine_can_have_a_digest_read_aloud(tmp_path: Path) -> None:
     store = stocked(tmp_path)
     web, actions = speaking(store)
     try:
-        status, out = post(web.server, {"language": "en", "speak": True})
+        status, out = post(web.node, {"language": "en", "speak": True})
         assert status == 200 and out["speech"] == {"started": True}
         wait_for(lambda: len(actions.calls) == 3)
         assert said(actions)[0].startswith("Wavescribe summary of a, b, ")
         assert said(actions)[1:] == ["a: Water is cut tomorrow.", "b: Heavy rain this afternoon."]
 
-        status, out = post(web.server, {"language": "en", "speak": True}, FROM_LAN)
-        assert (status, out["error"]) == (
-            403,
-            "only the Wavescribe machine itself can have a digest read aloud",
-        )
-        assert post(web.server, {"speak": "yes"}) == (400, {"error": "speak is true or false"})
+        status, out = post(web.node, {"language": "en", "speak": True}, FROM_LAN)
+        assert (status, out["code"]) == (403, "scope")  # a reader of what was said: no control
+        status, out = post(web.node, {"speak": "yes"})
+        assert (status, out["code"]) == (400, "bad_request")
         assert len(web.llm.prompts) == 1  # refused before the model was asked
 
         web.hub.speaker = None
-        status, out = post(web.server, {"language": "en", "speak": True})
+        status, out = post(web.node, {"language": "en", "speak": True})
         assert out["speech"] == {
             "started": False,
             "error": "reading aloud isn't set up in this run",
             "code": "no_speech",
         }
-        status, out = post(web.server, {"language": "en"})
+        status, out = post(web.node, {"language": "en"})
         assert "speech" not in out
     finally:
         web.close()
@@ -436,27 +442,26 @@ def test_a_digest_made_is_read_aloud_again_by_its_id_without_the_model(tmp_path:
     store = stocked(tmp_path)
     web, actions = speaking(store)
     try:
-        status, made = post(web.server, {"language": "en"})
+        status, made = post(web.node, {"language": "en"})
         assert status == 200 and said(actions) == []
-        status, out = call(web.server, "/api/digest/speak", {"id": made["id"]})
+        status, out = aloud(web.node, "speak", {"id": made["id"]})
         assert (status, out) == (200, {"id": made["id"], "speech": {"started": True}})
         wait_for(lambda: len(actions.calls) == 3)
         assert said(actions)[1:] == ["a: Water is cut tomorrow.", "b: Heavy rain this afternoon."]
         assert len(web.llm.prompts) == 1  # not made again
 
         # A control: this machine only.
-        status, out = call(web.server, "/api/digest/speak", {"id": made["id"]}, FROM_LAN)
-        assert status == 403
-        assert call(web.server, "/api/digest/speak", {"id": made["id"]}, {})[0] == 403
-        status, out = call(web.server, "/api/digest/speak", {"id": "nobody-made-it"})
-        assert (status, out["code"]) == (404, "not_found")
-        status, out = call(web.server, "/api/digest/speak", {})
-        assert (status, out["code"]) == (400, "bad_id")
-        status, now = post(web.server, {"kind": "now", "stations": ["b"], "language": "en"})
-        status, out = call(web.server, "/api/digest/speak", {"id": now["id"]})
+        assert aloud(web.node, "speak", {"id": made["id"]}, FROM_LAN)[0] == 401
+        assert aloud(web.node, "speak", {"id": made["id"]}, {})[0] == 401
+        status, out = aloud(web.node, "speak", {"id": "nobody-made-it"})
+        assert (status, out["code"], out["missing"]) == (404, "not_found", "kept")
+        status, out = aloud(web.node, "speak", {})
+        assert (status, out["code"]) == (400, "bad_request")
+        status, now = post(web.node, {"kind": "now", "stations": ["b"], "language": "en"})
+        status, out = aloud(web.node, "speak", {"id": now["id"]})
         assert (status, out["code"]) == (409, "nothing_to_read")
         web.hub.speaker = None
-        status, out = call(web.server, "/api/digest/speak", {"id": made["id"]})
+        status, out = aloud(web.node, "speak", {"id": made["id"]})
         assert (status, out["code"]) == (409, "no_speech")
     finally:
         web.close()
@@ -469,12 +474,12 @@ def test_the_page_stops_a_digest_being_read(tmp_path: Path) -> None:
     actions = LongSay()
     web.hub.speaker.speech.actions = actions
     try:
-        assert call(web.server, "/api/digest/speech/stop") == (200, {"stopped": False})
-        status, out = post(web.server, {"language": "en", "speak": True})
+        assert aloud(web.node, "speech/stop") == (200, {"stopped": False})
+        status, out = post(web.node, {"language": "en", "speak": True})
         assert status == 200 and out["speech"] == {"started": True}
         assert actions.speaking.wait(5)
-        assert call(web.server, "/api/digest/speech/stop", headers=FROM_LAN)[0] == 403
-        assert call(web.server, "/api/digest/speech/stop") == (200, {"stopped": True})
+        assert aloud(web.node, "speech/stop", headers=FROM_LAN)[0] == 401
+        assert aloud(web.node, "speech/stop") == (200, {"stopped": True})
         wait_for(lambda: web.hub.speaker.speech.claim())  # its turn was given back
         assert [c[0] for c in actions.calls] == ["cut"]
     finally:

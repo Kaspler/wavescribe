@@ -729,6 +729,33 @@
                     "type": "string",
                     "description": "an internet stream's URL"
                   },
+                  "stream_hls": {
+                    "type": "string",
+                    "description": "an internet stream's HLS address (.m3u8); with stream too, stream is heard"
+                  },
+                  "remote": {
+                    "type": "string",
+                    "description": "another Wavescribe's address, to follow one of its stations through its feed"
+                  },
+                  "remote_station": {
+                    "type": "string",
+                    "description": "with remote: that station's id over there"
+                  },
+                  "remote_token": {
+                    "type": "string",
+                    "description": "with remote: a feed token that Wavescribe gave, where it asks for one"
+                  },
+                  "privacy": {
+                    "type": "string",
+                    "description": "a remote station's kind of radio, as that Wavescribe says it",
+                    "enum": [
+                      "broadcast",
+                      "amateur",
+                      "utility",
+                      "private",
+                      "digital"
+                    ]
+                  },
                   "transcribe": {
                     "type": "boolean",
                     "description": "write down what is said (false: listen only)"
@@ -777,6 +804,44 @@
                     "type": "string",
                     "description": "nfm or am, for mhz"
                   },
+                  "channel_khz": {
+                    "type": "number",
+                    "description": "a narrowband channel's width in kHz"
+                  },
+                  "squelch_db": {
+                    "type": "number",
+                    "description": "a narrowband channel's squelch level in dBFS; left out, it is automatic"
+                  },
+                  "deemphasis_us": {
+                    "type": "number",
+                    "description": "broadcast FM's de-emphasis: 50 (most of the world) or 75 (the Americas)"
+                  },
+                  "mw_khz": {
+                    "type": "number",
+                    "description": "a medium-wave frequency in kHz, kept with the station; nothing here receives it"
+                  },
+                  "languages": {
+                    "type": "array",
+                    "items": {
+                      "type": "string"
+                    },
+                    "description": "with language auto: the languages it may be; empty: any"
+                  },
+                  "pin": {
+                    "type": "boolean",
+                    "description": "stay on its receiver: a move that would leave it unwritten is refused"
+                  },
+                  "privacy_floor": {
+                    "type": "string",
+                    "description": "a stricter kind of radio kept for it after a change of region",
+                    "enum": [
+                      "broadcast",
+                      "amateur",
+                      "utility",
+                      "private",
+                      "digital"
+                    ]
+                  },
                   "watch": {
                     "type": [
                       "string",
@@ -786,6 +851,10 @@
                       "type": "number"
                     },
                     "description": "a band watch: a band's id, or [lo_mhz, hi_mhz]"
+                  },
+                  "threshold_db": {
+                    "type": "number",
+                    "description": "a band watch: how far over its noise a channel counts as busy, in dB"
                   },
                   "accept_invalid_certificate": {
                     "type": "boolean",
@@ -1124,11 +1193,17 @@
                 "type": "object",
                 "properties": {
                   "name": {
-                    "type": "string",
+                    "type": [
+                      "string",
+                      "null"
+                    ],
                     "maxLength": 80
                   },
                   "language": {
-                    "type": "string",
+                    "type": [
+                      "string",
+                      "null"
+                    ],
                     "description": "BCP-47, or auto"
                   },
                   "translate_to": {
@@ -1142,21 +1217,61 @@
                     "description": "BCP-47 tags; null follows the home's"
                   },
                   "alert_languages": {
-                    "type": "array",
+                    "type": [
+                      "array",
+                      "null"
+                    ],
                     "items": {
                       "type": "string"
                     }
                   },
                   "stream": {
-                    "type": "string",
+                    "type": [
+                      "string",
+                      "null"
+                    ],
                     "description": "an internet stream's URL"
                   },
+                  "stream_hls": {
+                    "type": [
+                      "string",
+                      "null"
+                    ],
+                    "description": "an internet stream's HLS address (.m3u8); with stream too, stream is heard"
+                  },
+                  "remote": {
+                    "type": [
+                      "string",
+                      "null"
+                    ],
+                    "description": "another Wavescribe's address, to follow one of its stations through its feed"
+                  },
+                  "remote_station": {
+                    "type": [
+                      "string",
+                      "null"
+                    ],
+                    "description": "with remote: that station's id over there"
+                  },
+                  "remote_token": {
+                    "type": [
+                      "string",
+                      "null"
+                    ],
+                    "description": "with remote: a feed token that Wavescribe gave, where it asks for one"
+                  },
                   "transcribe": {
-                    "type": "boolean",
+                    "type": [
+                      "boolean",
+                      "null"
+                    ],
                     "description": "write down what is said (false: listen only)"
                   },
                   "translate": {
-                    "type": "boolean"
+                    "type": [
+                      "boolean",
+                      "null"
+                    ]
                   },
                   "asr_model": {
                     "type": [
@@ -1171,46 +1286,117 @@
                     ]
                   },
                   "disabled": {
-                    "type": "boolean",
+                    "type": [
+                      "boolean",
+                      "null"
+                    ],
                     "description": "switched off: not started, kept in the list"
                   },
                   "priority": {
-                    "type": "integer"
+                    "type": [
+                      "integer",
+                      "null"
+                    ]
                   },
                   "device": {
-                    "type": "string",
+                    "type": [
+                      "string",
+                      "null"
+                    ],
                     "description": "a radio station's receiver, by id, or any (whichever hears it)"
                   },
                   "mhz": {
-                    "type": "array",
+                    "type": [
+                      "array",
+                      "null"
+                    ],
                     "items": {
                       "type": "number"
                     },
                     "description": "a radio station's frequency in MHz (NFM or AM)"
                   },
                   "fm_mhz": {
-                    "type": "array",
+                    "type": [
+                      "array",
+                      "null"
+                    ],
                     "items": {
                       "type": "number"
                     },
                     "description": "a broadcast FM station's frequency in MHz"
                   },
                   "mode": {
-                    "type": "string",
-                    "description": "nfm or am, for mhz"
-                  },
-                  "watch": {
                     "type": [
                       "string",
-                      "array"
+                      "null"
+                    ],
+                    "description": "nfm or am, for mhz"
+                  },
+                  "channel_khz": {
+                    "type": [
+                      "number",
+                      "null"
+                    ],
+                    "description": "a narrowband channel's width in kHz"
+                  },
+                  "squelch_db": {
+                    "type": [
+                      "number",
+                      "null"
+                    ],
+                    "description": "a narrowband channel's squelch level in dBFS; left out, it is automatic"
+                  },
+                  "deemphasis_us": {
+                    "type": [
+                      "number",
+                      "null"
+                    ],
+                    "description": "broadcast FM's de-emphasis: 50 (most of the world) or 75 (the Americas)"
+                  },
+                  "mw_khz": {
+                    "type": [
+                      "number",
+                      "null"
+                    ],
+                    "description": "a medium-wave frequency in kHz, kept with the station; nothing here receives it"
+                  },
+                  "languages": {
+                    "type": [
+                      "array",
+                      "null"
                     ],
                     "items": {
-                      "type": "number"
+                      "type": "string"
                     },
-                    "description": "a band watch: a band's id, or [lo_mhz, hi_mhz]"
+                    "description": "with language auto: the languages it may be; empty: any"
+                  },
+                  "pin": {
+                    "type": [
+                      "boolean",
+                      "null"
+                    ],
+                    "description": "stay on its receiver: a move that would leave it unwritten is refused"
+                  },
+                  "privacy_floor": {
+                    "type": [
+                      "string",
+                      "null"
+                    ],
+                    "description": "a stricter kind of radio kept for it after a change of region",
+                    "enum": [
+                      "broadcast",
+                      "amateur",
+                      "utility",
+                      "private",
+                      "digital",
+                      null
+                    ]
                   },
                   "accept_invalid_certificate": {
-                    "type": "boolean",
+                    "type": [
+                      "boolean",
+                      "null"
+                    ],
                     "description": "an internet stream: open it even when its HTTPS certificate can't be checked (expired, another name, self-signed), so anyone on the way could change what it sends; true needs an admin token, false (taking it back) a control token"
                   }
                 }
@@ -1418,7 +1604,7 @@
             }
           }
         },
-        "description": "The person's responsibility, as the sentence says (\"… I confirm I may listen to … where I am …, and I take responsibility for it.\", radio/confirmations.py), kept for the station's kind with the token's id. Laws on radio that isn't broadcast differ by country (docs/RADIO.md). Digital radio is never decoded, confirmed or not.\n\nRefusal codes: `not_found`, `stopping`, `terms`.",
+        "description": "The person's responsibility, as the sentence says (\"… I confirm I may listen to … where I am …, and I take responsibility for it.\", radio/confirmations.py), kept for the station's kind with who gave it: the page on this machine, or the token's id. Laws on radio that isn't broadcast differ by country (docs/RADIO.md). Digital radio is never decoded, confirmed or not.\n\nRefusal codes: `not_found`, `stopping`, `terms`.",
         "parameters": [
           {
             "name": "id",
@@ -1977,8 +2163,51 @@
                               "description": "the alert rules it matched"
                             }
                           },
+                          "hits": {
+                            "type": "array",
+                            "items": {
+                              "type": "object",
+                              "properties": {
+                                "rule": {
+                                  "type": "string",
+                                  "description": "the alert rule it matched, as saved (GET /rules)"
+                                },
+                                "severity": {
+                                  "type": "string",
+                                  "description": "how serious the rule says it is, on this line"
+                                },
+                                "alert": {
+                                  "type": "integer",
+                                  "description": "the alert it raised or joined (GET /alerts/{id}); left out where none is kept for it yet (a line just heard) and where this token isn't given that alert"
+                                },
+                                "spans": {
+                                  "type": "array",
+                                  "items": {
+                                    "type": "array",
+                                    "items": {
+                                      "type": "integer"
+                                    },
+                                    "minItems": 2,
+                                    "maxItems": 2
+                                  },
+                                  "description": "where the rule's words are in text: the first character and the one after the last"
+                                }
+                              },
+                              "required": [
+                                "rule",
+                                "severity",
+                                "spans"
+                              ]
+                            },
+                            "description": "each rule it matched, where and with which alert; always given"
+                          },
+                          "audio": {
+                            "type": "boolean",
+                            "description": "whether its sound is kept here; always given, whether or not this machine has a URL to give it at (audio_url)"
+                          },
                           "audio_url": {
-                            "type": "string"
+                            "type": "string",
+                            "description": "where its sound is, where it is kept and this machine has a URL"
                           },
                           "via": {
                             "type": "array",
@@ -2066,6 +2295,20 @@
                       "rules": [
                         "water"
                       ],
+                      "hits": [
+                        {
+                          "rule": "water",
+                          "severity": "high",
+                          "alert": 77,
+                          "spans": [
+                            [
+                              0,
+                              12
+                            ]
+                          ]
+                        }
+                      ],
+                      "audio": true,
                       "translations": {
                         "en": "Water cut tomorrow morning"
                       },
@@ -2443,8 +2686,51 @@
                                   "description": "the alert rules it matched"
                                 }
                               },
+                              "hits": {
+                                "type": "array",
+                                "items": {
+                                  "type": "object",
+                                  "properties": {
+                                    "rule": {
+                                      "type": "string",
+                                      "description": "the alert rule it matched, as saved (GET /rules)"
+                                    },
+                                    "severity": {
+                                      "type": "string",
+                                      "description": "how serious the rule says it is, on this line"
+                                    },
+                                    "alert": {
+                                      "type": "integer",
+                                      "description": "the alert it raised or joined (GET /alerts/{id}); left out where none is kept for it yet (a line just heard) and where this token isn't given that alert"
+                                    },
+                                    "spans": {
+                                      "type": "array",
+                                      "items": {
+                                        "type": "array",
+                                        "items": {
+                                          "type": "integer"
+                                        },
+                                        "minItems": 2,
+                                        "maxItems": 2
+                                      },
+                                      "description": "where the rule's words are in text: the first character and the one after the last"
+                                    }
+                                  },
+                                  "required": [
+                                    "rule",
+                                    "severity",
+                                    "spans"
+                                  ]
+                                },
+                                "description": "each rule it matched, where and with which alert; always given"
+                              },
+                              "audio": {
+                                "type": "boolean",
+                                "description": "whether its sound is kept here; always given, whether or not this machine has a URL to give it at (audio_url)"
+                              },
                               "audio_url": {
-                                "type": "string"
+                                "type": "string",
+                                "description": "where its sound is, where it is kept and this machine has a URL"
                               },
                               "via": {
                                 "type": "array",
@@ -2552,6 +2838,20 @@
                         "rules": [
                           "water"
                         ],
+                        "hits": [
+                          {
+                            "rule": "water",
+                            "severity": "high",
+                            "alert": 77,
+                            "spans": [
+                              [
+                                0,
+                                12
+                              ]
+                            ]
+                          }
+                        ],
+                        "audio": true,
                         "translations": {
                           "en": "Water cut tomorrow morning"
                         },
@@ -2802,6 +3102,61 @@
                               "null"
                             ]
                           },
+                          "delivered_at": {
+                            "type": [
+                              "number",
+                              "null"
+                            ],
+                            "description": "when a delivery last reached somebody, in seconds since 1970; null until one has"
+                          },
+                          "actions": {
+                            "type": "object",
+                            "properties": {
+                              "covered_by": {
+                                "type": "integer",
+                                "description": "the alert it was announced with; left out where this token isn't given that alert"
+                              },
+                              "shown_by": {
+                                "type": "string",
+                                "description": "who showed its notification; given only where the actions say why one failed"
+                              }
+                            },
+                            "description": "how each of its actions went (notify, speak:<language>, log), empty until it is delivered: to an admin token that reads everything kept here (the page's own), as the page says it, ok or why not; to any other, ok, failed or not shown (the notification turned off). Outputs (webhooks and the like) aren't actions: no address is here",
+                            "additionalProperties": {
+                              "type": "string"
+                            }
+                          },
+                          "spans": {
+                            "type": "array",
+                            "items": {
+                              "type": "array",
+                              "items": {
+                                "type": "integer"
+                              },
+                              "minItems": 2,
+                              "maxItems": 2
+                            },
+                            "description": "where the words that made the first mention match are in text: the first character and the one after the last; left out where text isn't given (its words may not leave this machine)"
+                          },
+                          "exact_words": {
+                            "type": [
+                              "boolean",
+                              "null"
+                            ],
+                            "description": "a rule in words: true where spans mark the model's exact words, false where it gave none that are in the line; null for other rules; left out as spans are"
+                          },
+                          "place": {
+                            "type": "string",
+                            "description": "where the model that first made or checked the match answered (built_in, this_mac, own_computer, online); left out where no model had a part in it"
+                          },
+                          "place_words": {
+                            "type": "string",
+                            "description": "that place in words; left out as place is"
+                          },
+                          "leaves": {
+                            "type": "boolean",
+                            "description": "whether that place is off this machine; left out as place is"
+                          },
                           "untrusted": {
                             "type": "boolean"
                           }
@@ -2861,6 +3216,18 @@
                       "translations": {},
                       "context": [],
                       "segment_id": 4182,
+                      "delivered_at": 1764403206.0,
+                      "actions": {
+                        "notify": "ok",
+                        "log": "ok"
+                      },
+                      "spans": [
+                        [
+                          0,
+                          12
+                        ]
+                      ],
+                      "exact_words": null,
                       "untrusted": true
                     }
                   ],
@@ -3085,6 +3452,61 @@
                         "null"
                       ]
                     },
+                    "delivered_at": {
+                      "type": [
+                        "number",
+                        "null"
+                      ],
+                      "description": "when a delivery last reached somebody, in seconds since 1970; null until one has"
+                    },
+                    "actions": {
+                      "type": "object",
+                      "properties": {
+                        "covered_by": {
+                          "type": "integer",
+                          "description": "the alert it was announced with; left out where this token isn't given that alert"
+                        },
+                        "shown_by": {
+                          "type": "string",
+                          "description": "who showed its notification; given only where the actions say why one failed"
+                        }
+                      },
+                      "description": "how each of its actions went (notify, speak:<language>, log), empty until it is delivered: to an admin token that reads everything kept here (the page's own), as the page says it, ok or why not; to any other, ok, failed or not shown (the notification turned off). Outputs (webhooks and the like) aren't actions: no address is here",
+                      "additionalProperties": {
+                        "type": "string"
+                      }
+                    },
+                    "spans": {
+                      "type": "array",
+                      "items": {
+                        "type": "array",
+                        "items": {
+                          "type": "integer"
+                        },
+                        "minItems": 2,
+                        "maxItems": 2
+                      },
+                      "description": "where the words that made the first mention match are in text: the first character and the one after the last; left out where text isn't given (its words may not leave this machine)"
+                    },
+                    "exact_words": {
+                      "type": [
+                        "boolean",
+                        "null"
+                      ],
+                      "description": "a rule in words: true where spans mark the model's exact words, false where it gave none that are in the line; null for other rules; left out as spans are"
+                    },
+                    "place": {
+                      "type": "string",
+                      "description": "where the model that first made or checked the match answered (built_in, this_mac, own_computer, online); left out where no model had a part in it"
+                    },
+                    "place_words": {
+                      "type": "string",
+                      "description": "that place in words; left out as place is"
+                    },
+                    "leaves": {
+                      "type": "boolean",
+                      "description": "whether that place is off this machine; left out as place is"
+                    },
                     "untrusted": {
                       "type": "boolean"
                     }
@@ -3131,6 +3553,18 @@
                   "translations": {},
                   "context": [],
                   "segment_id": 4182,
+                  "delivered_at": 1764403206.0,
+                  "actions": {
+                    "notify": "ok",
+                    "log": "ok"
+                  },
+                  "spans": [
+                    [
+                      0,
+                      12
+                    ]
+                  ],
+                  "exact_words": null,
                   "untrusted": true
                 }
               }
@@ -3403,11 +3837,6 @@
                   "translations": {
                     "en": "Water cut tomorrow morning"
                   },
-                  "freq_hz": null,
-                  "label": null,
-                  "band": null,
-                  "channel": null,
-                  "caught": false,
                   "untrusted": true
                 }
               }
@@ -3424,7 +3853,7 @@
             }
           }
         },
-        "description": "Each event is a feed event (docs/FEED.md): `utterance` and `alert` as `/utterances` and `/alerts` give them, `status` every 10 s and at once when listening is paused or resumed, with each station and whether it runs, `rds` when a station's RDS changes (as `/rds/changes` gives each change), `scan` (a control token) each time a scan or a look around moves on, with `scan` and `look` as `/radio/scan` and `/radio/look` give them, finds on radio that stays on this machine left out. An event of a station this token can't see is left out, as an answer leaves it out (an alert first heard on one, as `/alerts` does), and so is such a station from the lists of an event that comes. As SSE, each event's `id` is its cursor (an EventSource resumes with it by itself); as NDJSON, `cursor`. A comment (SSE) or an empty line (NDJSON) comes after 15 s without one. A token may hold 4 streams open at once; revoking it ends them.\n\nRefusal codes: `slow_down`, `busy`, `scope`, `terms`.",
+        "description": "Each event is a feed event (docs/FEED.md): `utterance` with the fields `/utterances` gives a line except where it was heard (`freq_hz`, `label`, `band`, `channel`), `caught`, the rules it matched with their alerts (`hits`) and whether its sound is kept (`audio`), which a later `/utterances` read gives, `alert` as `/alerts` gives it, `status` every 10 s and at once when listening is paused or resumed, with each station and whether it runs, `rds` when a station's RDS changes (as `/rds/changes` gives each change), `scan` (a control token) each time a scan or a look around moves on, with `scan` and `look` as `/radio/scan` and `/radio/look` give them, finds on radio that stays on this machine left out. An event of a station this token can't see is left out, as an answer leaves it out (an alert first heard on one, as `/alerts` does), and so is such a station from the lists of an event that comes. As SSE, each event's `id` is its cursor (an EventSource resumes with it by itself); as NDJSON, `cursor`. A comment (SSE) or an empty line (NDJSON) comes after 15 s without one. A token may hold 4 streams open at once; revoking it ends them.\n\nRefusal codes: `slow_down`, `busy`, `scope`, `terms`.",
         "parameters": [
           {
             "name": "events",
@@ -4312,8 +4741,7 @@
                       "string",
                       "null"
                     ],
-                    "description": "the playlist itself",
-                    "maxLength": 12000
+                    "description": "the playlist itself, as long as a request body allows (16384 bytes)"
                   },
                   "url": {
                     "type": [
@@ -10143,6 +10571,14 @@
                             "null"
                           ]
                         },
+                        "watch_s": {
+                          "type": "number",
+                          "description": "how long it sweeps again and again, in seconds; 0 for one sweep"
+                        },
+                        "learn_spurs": {
+                          "type": "boolean",
+                          "description": "whether it learns the receiver's own signals"
+                        },
                         "signals": {
                           "type": "array",
                           "items": {
@@ -10784,6 +11220,14 @@
                             "null"
                           ]
                         },
+                        "watch_s": {
+                          "type": "number",
+                          "description": "how long it sweeps again and again, in seconds; 0 for one sweep"
+                        },
+                        "learn_spurs": {
+                          "type": "boolean",
+                          "description": "whether it learns the receiver's own signals"
+                        },
                         "signals": {
                           "type": "array",
                           "items": {
@@ -10967,6 +11411,14 @@
                             "null"
                           ]
                         },
+                        "watch_s": {
+                          "type": "number",
+                          "description": "how long it sweeps again and again, in seconds; 0 for one sweep"
+                        },
+                        "learn_spurs": {
+                          "type": "boolean",
+                          "description": "whether it learns the receiver's own signals"
+                        },
                         "signals": {
                           "type": "array",
                           "items": {
@@ -11054,8 +11506,20 @@
                   },
                   "watch_minutes": {
                     "type": "number",
-                    "description": "sweep again and again for this long",
+                    "description": "sweep again and again for this long, 60 minutes at most",
                     "minimum": 0
+                  },
+                  "rds": {
+                    "type": "boolean",
+                    "description": "name the FM stations found from their RDS (true by default)"
+                  },
+                  "learn_spurs": {
+                    "type": "boolean",
+                    "description": "learn the receiver's own signals (spurs), with no antenna"
+                  },
+                  "pause": {
+                    "type": "boolean",
+                    "description": "pause the stations the receiver runs for the scan, instead of a refusal"
                   }
                 },
                 "required": [
@@ -11197,6 +11661,14 @@
                             "string",
                             "null"
                           ]
+                        },
+                        "watch_s": {
+                          "type": "number",
+                          "description": "how long it sweeps again and again, in seconds; 0 for one sweep"
+                        },
+                        "learn_spurs": {
+                          "type": "boolean",
+                          "description": "whether it learns the receiver's own signals"
                         },
                         "signals": {
                           "type": "array",
@@ -12013,7 +12485,7 @@
             }
           }
         },
-        "description": "A setting with legal weight: an admin token's own call, never a side effect of another, named in the audit line (`act=confirm`) and kept with the token's id. The person is responsible, as the sentence says (`says`); the built-in assistant never calls this for them. Digital radio is never decoded, confirmed or not.\n\nRefusal codes: `not_found`, `bad_request`, `nothing_to_keep`, `stopping`.",
+        "description": "A setting with legal weight: an admin token's own call, never a side effect of another, named in the audit line (`act=confirm`) and kept with who gave it: the page on this machine, or the token's id. The person is responsible, as the sentence says (`says`); the built-in assistant never calls this for them. Digital radio is never decoded, confirmed or not.\n\nRefusal codes: `not_found`, `bad_request`, `nothing_to_keep`, `stopping`.",
         "parameters": [
           {
             "name": "kind",
@@ -17378,7 +17850,8 @@
                       ],
                       "enum": [
                         "page",
-                        "file"
+                        "file",
+                        null
                       ]
                     }
                   },
@@ -17450,7 +17923,8 @@
                       ],
                       "enum": [
                         "page",
-                        "file"
+                        "file",
+                        null
                       ]
                     }
                   },
@@ -18852,7 +19326,8 @@
                     "enum": [
                       "hour",
                       "tomorrow",
-                      "until_unmuted"
+                      "until_unmuted",
+                      null
                     ]
                   }
                 },

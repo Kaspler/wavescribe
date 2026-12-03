@@ -17,7 +17,7 @@ import {
   roomText,
 } from "../lib/models";
 import { emit, useTopics } from "../lib/store";
-import { get, post } from "../lib/http";
+import { v1 } from "../lib/http";
 import { Icon } from "../components/Icon";
 import { ActButton, Button, Check, LinkButton, cx } from "../components/ui";
 import { T } from "./strings";
@@ -33,7 +33,7 @@ async function look(): Promise<void> {
   if (!L.users) return;
   if (!document.hidden) {
     try {
-      const m = await get<ModelsView>("/models");
+      const m = (await v1("GET", "/api/v1/models")) as unknown as ModelsView;
       const o = llmOffer(m);
       // Downloaded, or found on disk: this run takes it up on its own, so the page asks again
       // what is off before it says anything (for a moment, until the run has it).
@@ -104,7 +104,7 @@ export function LlmOfferView({
   const [fits, room] =
     o.kind === "get" ? roomText(o.entry.left_bytes, o.entry.free_bytes) : [true, null];
   const download = async () => {
-    await post(`/models/${e!.id}/fetch`);
+    await v1("POST", "/api/v1/models/{id}/fetch", { params: { id: e!.id } });
     await look();
   };
   return (
@@ -157,7 +157,10 @@ export function LlmOfferView({
               done="Accepted"
               disabled={e.tier === "restricted" && !nc}
               run={async () => {
-                await post(`/models/${e.id}/accept`, { license: e.license, non_commercial: nc });
+                await v1("POST", "/api/v1/models/{id}/accept", {
+                  params: { id: e.id },
+                  body: { license: e.license ?? "", non_commercial: nc },
+                });
                 setAccepting(false);
                 await look();
               }}

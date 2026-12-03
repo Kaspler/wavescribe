@@ -1054,7 +1054,7 @@ class RadioService:
             raise RadioError(sentence(f"what to scan: {e}")) from e
         gain = float(raw.get("gain_db") or d.gain_db)
         rds = bool(raw.get("rds", True))
-        watch_s = max(0.0, min(3600.0, float(raw.get("watch_min") or 0) * 60))
+        watch_s = max(0.0, min(3600.0, float(raw.get("watch_minutes") or 0) * 60))
         learn = bool(raw.get("learn_spurs"))
         if plan is not None:  # one pass over each run, never a watch; spurs are learnt alone
             watch_s, learn = 0.0, False

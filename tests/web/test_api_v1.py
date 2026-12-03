@@ -20,7 +20,7 @@ from tests.support.wait import wait_for
 from wavescribe.app import UNCONFIRMED
 from wavescribe.web.v1 import ROUTES, parity
 from wavescribe.web.v1.schema import validate, walk
-from wavescribe.web.v1.table import MAX_BODY, SCOPES, Limiter, Route
+from wavescribe.web.v1.table import MAX_BODY, SCOPES, Limiter, Route, nullable, s
 
 PROXIED = {"X-Forwarded-For": "192.0.2.7"}  # through a proxy: another machine's request
 
@@ -201,6 +201,35 @@ def test_stations_start_stop_and_delete(node: Running) -> None:
     assert status == 409 and "stations.toml" in data["error"]
 
 
+def test_the_station_bodies_describe_the_fields_adding_and_changing_take(node: Running) -> None:
+    from wavescribe.config import _STATION_KEYS
+    from wavescribe.settings import OVERRIDE_KEYS
+
+    status, doc, _ = call(node, "GET", "/openapi.json", token(node))
+    assert status == 200, doc
+
+    def fields(path: str) -> set[str]:
+        body = doc["paths"][path]["post"]["requestBody"]["content"]["application/json"]
+        return set(body["schema"]["properties"])
+
+    # Adding takes a station as the stations file has it; confirming is its own call.
+    assert _STATION_KEYS - {"acknowledge"} <= fields("/api/v1/stations")
+    # A change takes what a station's change may hold; following another Wavescribe and a
+    # medium-wave note only on a station added here (app.update_station).
+    changes = fields("/api/v1/stations/{id}")
+    page_only = {"remote", "remote_station", "remote_token", "mw_khz"}
+    assert {"stream_hls", "languages", *page_only} <= changes <= OVERRIDE_KEYS | page_only
+
+    # As on the page, null takes a change back: here the file's address, after an HLS one.
+    control = token(node, "control")
+    hls = {"stream": None, "stream_hls": "http://example.test/a.m3u8"}
+    status, data, _ = call(node, "POST", "/stations/a", control, body=hls)
+    assert status == 200, data
+    status, data, _ = call(node, "POST", "/stations/a", control, body={"stream_hls": None})
+    assert status == 200, data
+    assert call(node, "GET", "/stations/a", control)[1]["stream"] == "http://example.test/a"
+
+
 def test_a_read_token_doesnt_get_where_a_stations_audio_comes_from(node: Running) -> None:
     [row] = [
         s for s in call(node, "GET", "/stations", token(node))[1]["stations"] if s["id"] == "a"
@@ -275,6 +304,15 @@ def test_every_route_is_declared_whole_and_its_example_fits() -> None:
             for sub in walk(schema):
                 validate(None, {k: v for k, v in sub.items() if k not in ("type", "enum", "const")})
         assert validate(r.example, r.response) == [], r.key
+
+
+def test_a_choice_that_may_be_null_takes_null_and_its_refusal_says_so() -> None:
+    choice = nullable(s(enum=["hour", "until_unmuted"]))
+    assert validate(None, choice, "body.for") == []
+    assert validate("week", choice, "body.for") == [
+        'body.for must be one of "hour", "until_unmuted" or null'
+    ]
+    assert validate(None, s(enum=["hour"]), "body.for") == ["body.for must be string"]
 
 
 GIVEN = {"q": "%C3%A1gua", "want": "read", "languages": "auto", "station": "a"}  # needed, given
@@ -532,6 +570,22 @@ def test_a_licence_is_accepted_only_by_its_own_call_and_named_in_the_audit_line(
         r.close()
 
 
+def test_a_rule_is_muted_and_switched_back_on_with_for_null(node: Running) -> None:
+    admin = token(node, "admin")
+
+    def water(rules: list) -> dict:
+        return next(r for r in rules if r["id"] == "water")
+
+    status, data, _ = call(node, "POST", "/rules/water/mute", admin, {"for": "hour"})
+    assert status == 200 and water(data["rules"])["muted"] is True, data
+    status, data, _ = call(node, "POST", "/rules/water/mute", admin, {"for": None})
+    assert status == 200 and water(data["rules"])["muted"] is False, data
+    assert water(call(node, "GET", "/rules", admin)[1]["rules"])["muted"] is False
+    status, data, _ = call(node, "POST", "/rules/water/mute", admin, {"for": "forever"})
+    assert (status, data["code"]) == (400, "bad_request"), data
+    assert data["error"].endswith('"until_unmuted" or null'), data  # JSON's words, not Python's
+
+
 def test_a_token_makes_and_revokes_tokens_only_within_what_it_may_do_itself(
     node: Running,
 ) -> None:
@@ -563,6 +617,19 @@ def test_a_token_makes_and_revokes_tokens_only_within_what_it_may_do_itself(
     assert call(node, "DELETE", "/tokens/00000000", admin)[0] == 404
 
 
+def test_a_token_that_may_not_revoke_a_remote_one_says_how_the_person_revokes_it(
+    node: Running,
+) -> None:
+    admin, far_reaching = token(node, "admin"), token(node, "admin", remote=True)
+    body = {"scopes": ["control"], "remote": True}  # remote is a control token's choice
+    status, far, _ = call(node, "POST", "/tokens", far_reaching, body)
+    assert status == 201 and far["remote"], far
+    status, data, _ = call(node, "DELETE", f"/tokens/{far['id']}", admin)
+    assert (status, data["code"]) == (403, "scope"), data
+    assert "remote" in data["error"] and f"token revoke {far['id']}" in data["error"], data
+    assert call(node, "GET", "/status", far["token"])[0] == 200  # still there
+
+
 def test_finding_stations_reaches_the_network_only_with_control(node: Running) -> None:
     read, control = token(node), token(node, "control")
     status, data, _ = call(node, "GET", "/catalog/stations?online=true", read)
@@ -572,6 +639,13 @@ def test_finding_stations_reaches_the_network_only_with_control(node: Running) -
     playlist = "#EXTM3U\n#EXTINF:-1,Talk\nhttps://example.org/talk.mp3\n"
     status, data, _ = call(node, "POST", "/playlist", control, {"text": playlist})
     assert status == 200 and data["entries"][0]["url"] == "https://example.org/talk.mp3"
+    # A whole pasted playlist, as the page takes it: only a request body's limit bounds it.
+    lines = [f"#EXTINF:-1,Talk {n}\nhttps://example.org/talk-{n:03}.mp3" for n in range(250)]
+    whole = "#EXTM3U\n" + "\n".join(lines) + "\n"
+    assert len(whole) > 12000 and len(json.dumps({"text": whole})) < MAX_BODY
+    status, data, _ = call(node, "POST", "/playlist", control, {"text": whole})
+    assert status == 200, data
+    assert data["entries"][-1]["url"] == "https://example.org/talk-249.mp3"
     assert call(node, "GET", "/hear", read)[1] == {"trials": []}
     assert call(node, "GET", "/hear/trial.00000000", read)[0] == 404
     assert call(node, "GET", "/hear/nothing", read)[1]["code"] == "not_found"

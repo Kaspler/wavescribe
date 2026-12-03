@@ -95,6 +95,172 @@ def test_the_page_tool_packages_and_tests_are_no_page_source_and_need_no_rebuild
     assert cc.check_page(repo) == []
 
 
+REFUSAL = {"$ref": "#/components/schemas/Refusal"}
+DESCRIBED = {
+    "openapi": "3.1.0",
+    "paths": {
+        "/api/v1/stations/{id}": {
+            "get": {
+                "operationId": "get_station",
+                "summary": "One station",
+                "x-scope": "read",
+                "x-refusals": ["not_found"],
+                "parameters": [
+                    {"name": "id", "in": "path", "required": True, "schema": {"type": "string"}},
+                    {"name": "langs", "in": "query", "schema": {"type": "array", "items": {}}},
+                ],
+                "responses": {
+                    "200": {
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "type": "object",
+                                    "required": ["id", "kind"],
+                                    "properties": {
+                                        "id": {"type": "string", "description": "its id */"},
+                                        "kind": {"type": "string", "enum": ["stream", "sdr"]},
+                                        "reason": {"type": ["string", "null"]},
+                                        "tags": {"type": "array", "items": {"enum": ["a", "b"]}},
+                                        "type": {"const": "station"},
+                                        "extra": {
+                                            "properties": {"a": {"type": "integer"}},
+                                            "additionalProperties": True,
+                                        },
+                                        "per-day": {
+                                            "type": "object",
+                                            "additionalProperties": {"type": "integer"},
+                                        },
+                                    },
+                                }
+                            }
+                        }
+                    },
+                    "default": {"content": {"application/json": {"schema": REFUSAL}}},
+                },
+            },
+            "post": {
+                "operationId": "update_station",
+                "parameters": [
+                    {"name": "id", "in": "path", "required": True, "schema": {"type": "string"}}
+                ],
+                "requestBody": {
+                    "required": True,
+                    "content": {"application/json": {"schema": {"properties": {"x": {}}}}},
+                },
+                "responses": {"200": {"content": {"text/event-stream": {}}}},
+            },
+        }
+    },
+    "components": {
+        "schemas": {
+            "Refusal": {
+                "type": "object",
+                "required": ["error"],
+                "properties": {"error": {"type": "string"}},
+            }
+        }
+    },
+}
+
+
+def test_the_page_api_types_say_what_each_operation_takes_and_answers():
+    made = cc.openapi_types().types_ts(DESCRIBED)
+    assert "export type Refusal = {\n  error: string;\n};" in made
+    assert (
+        "/** GET /api/v1/stations/{id} (read token): One station. Refusal codes: not_found */"
+        in made
+    )
+    assert "export interface GetStation {\n  params: {\n    id: string;\n  };" in made
+    assert "  query?: {\n    langs?: unknown[];\n  };" in made
+    for line in (
+        '    kind: "stream" | "sdr";',
+        "    reason?: string | null;",
+        '    tags?: Array<"a" | "b">;',
+        '    type?: "station";',
+        "    extra?: {\n      a?: number;\n      [field: string]: unknown;\n    };",
+        '    "per-day"?: Record<string, number>;',
+        "    /** its id *\\/ */",
+    ):
+        assert line in made, line
+    assert "  body: {\n    x?: unknown;\n  };" in made
+    assert "  /** the answer is text/event-stream, not JSON */\n  answer: unknown;" in made
+    assert '  "/api/v1/stations/{id}": { GET: GetStation; POST: UpdateStation };' in made
+
+
+def test_the_page_api_types_must_match_the_api_description(repo):
+    types = cc.openapi_types().types_ts(DESCRIBED)
+    stage(repo, {"frontend/package.json": "{}", "docs/openapi.json": json.dumps(DESCRIBED)})
+    assert "doesn't match docs/openapi.json" in cc.check_api_types(repo)[0]
+    stage(repo, {cc.API_TYPES: types})
+    assert cc.check_api_types(repo) == []
+
+    changed = json.loads(json.dumps(DESCRIBED))
+    changed["paths"]["/api/v1/stations/{id}"]["get"]["summary"] = "A station"
+    stage(repo, {"docs/openapi.json": json.dumps(changed)})
+    problems = cc.check_api_types(repo)
+    assert "python3 scripts/openapi_types.py" in problems[0]
+
+    stage(
+        repo,
+        {cc.API_TYPES: types + "// edited by hand\n", "docs/openapi.json": json.dumps(DESCRIBED)},
+    )
+    assert cc.check_api_types(repo) != []
+
+
+def answering(schema):
+    """DESCRIBED with ``schema`` as the station's answer."""
+    changed = json.loads(json.dumps(DESCRIBED))
+    content = changed["paths"]["/api/v1/stations/{id}"]["get"]["responses"]["200"]["content"]
+    content["application/json"]["schema"] = schema
+    return changed
+
+
+@pytest.mark.parametrize(
+    ("schema", "why"),
+    [
+        ({"oneOf": [{"type": "string"}, {"type": "integer"}]}, "oneOf can't be typed"),
+        ({"anyOf": [{"type": "string"}]}, "anyOf can't be typed"),
+        ({"allOf": [{"type": "object"}]}, "allOf can't be typed"),
+        ({"type": "object", "properties": {"x": {"not": {"type": "null"}}}}, "not can't be typed"),
+        ({"type": "string", "nullable": True}, "nullable can't be typed"),
+        ({"type": "array", "items": {"$ref": "#/components/responses/Refusal"}}, "a [$]ref names"),
+        ({"$ref": "#/components/schemas/Missing"}, "a [$]ref names"),
+        ({"$ref": "other.json#/Refusal"}, "a [$]ref names"),
+        ({"type": "date"}, "isn't a JSON schema type"),
+        ({"type": "array", "items": "string"}, "a schema is an object"),
+    ],
+)
+def test_what_a_type_cant_say_is_refused_never_loosened_to_unknown(repo, schema, why):
+    described = answering(schema)
+    with pytest.raises(ValueError, match=why):
+        cc.openapi_types().types_ts(described)
+    stage(repo, {"frontend/package.json": "{}", "docs/openapi.json": json.dumps(described)})
+    assert "can't be read to make the page's API types" in cc.check_api_types(repo)[0]
+
+
+def test_a_schema_of_true_is_anything_and_false_is_nothing():
+    made = cc.openapi_types().types_ts(answering({"properties": {"a": True, "b": False}}))
+    assert "    a?: unknown;\n    b?: never;" in made
+
+
+def test_the_page_api_types_are_no_page_source_and_need_no_rebuild(repo):
+    stage(repo, {"frontend/package.json": "{}", "frontend/src/main.tsx": "a", cc.API_TYPES: "1"})
+    cc.stamp(repo)
+    git(repo.root, "add", "-A")
+    assert cc.API_TYPES not in (repo.root / cc.SOURCES).read_text()
+    stage(repo, {cc.API_TYPES: "2"})
+    assert cc.check_page(repo) == []
+
+
+def test_the_page_api_types_in_the_tree_are_made_from_the_committed_api_description():
+    root = SCRIPT.parent.parent
+    described = json.loads((root / cc.OPENAPI).read_text(encoding="utf-8"))
+    made = cc.openapi_types().types_ts(described)
+    assert (root / cc.API_TYPES).read_text(encoding="utf-8") == made, (
+        "frontend/src/lib/api-types.ts is out of date: python3 scripts/openapi_types.py"
+    )
+
+
 def test_new_python_dependency_needs_an_entry(repo):
     stage(repo, {"pyproject.toml": '[project]\ndependencies = ["numpy", "left_pad>=1"]\n'})
     problems = cc.check_licences(repo)

@@ -14,6 +14,7 @@ checker doesn't know fails loudly (``KNOWN``), so a schema never says more than 
 
 from __future__ import annotations
 
+import json
 import re
 from typing import Any
 
@@ -74,9 +75,9 @@ def validate(value: Any, schema: dict[str, Any], where: str = "") -> list[str]:
         if not any(_is(value, k) for k in kinds):
             return [f"{name} must be {' or '.join(kinds)}"]
     if "const" in schema and value != schema["const"]:
-        return [f"{name} must be {schema['const']!r}"]
+        return [f"{name} must be {json.dumps(schema['const'])}"]
     if "enum" in schema and value not in schema["enum"]:
-        return [f"{name} must be one of {', '.join(map(repr, schema['enum']))}"]
+        return [f"{name} must be one of {_either(schema['enum'])}"]
     if isinstance(value, str):
         return _string(value, schema, name)
     if isinstance(value, (int, float)) and not isinstance(value, bool):
@@ -90,6 +91,12 @@ def validate(value: Any, schema: dict[str, Any], where: str = "") -> list[str]:
     if isinstance(value, dict):
         return _object(value, schema, where)
     return []
+
+
+def _either(values: list[Any]) -> str:
+    """The values as JSON writes them (``"hour"``, ``null``), the last after "or"."""
+    shown = [json.dumps(v) for v in values]
+    return shown[0] if len(shown) == 1 else f"{', '.join(shown[:-1])} or {shown[-1]}"
 
 
 def _string(value: str, schema: dict[str, Any], name: str) -> list[str]:

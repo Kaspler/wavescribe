@@ -18,7 +18,7 @@ import {
   sentence,
   totalGb,
 } from "../lib/models";
-import { get, post } from "../lib/http";
+import { v1 } from "../lib/http";
 import { go } from "../lib/router";
 import { useTopics } from "../lib/store";
 import { Icon } from "../components/Icon";
@@ -46,7 +46,7 @@ export function FirstRun() {
     const look = async () => {
       if (document.hidden) return;
       try {
-        const m = await get<ModelsView>("/models");
+        const m = (await v1("GET", "/api/v1/models")) as unknown as ModelsView;
         if (!on) return;
         const needs = neededModels(m);
         setNeeds(needs);
@@ -130,7 +130,7 @@ export function FirstRun() {
           variant="primary"
           icon="download"
           run={async () => {
-            await post(`/models/${failed.model}/fetch`);
+            await v1("POST", "/api/v1/models/{id}/fetch", { params: { id: failed.model } });
             setTick((n) => n + 1);
           }}
         >

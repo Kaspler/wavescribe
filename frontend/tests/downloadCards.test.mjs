@@ -155,7 +155,7 @@ test("the page: a card per model, no per-job Not now, the other models one-of, e
   );
   assert.match(
     j,
-    /for \(const j of flips\) await post\(`\/setup\/jobs\/\$\{j\.id\}`, \{ declined: !on \}\);/,
+    /for \(const j of flips\)\s+await v1\("POST", "\/api\/v1\/setup\/jobs\/\{job\}", \{\s+params: \{ job: j\.id \},\s+body: \{ declined: !on \},\s+\}\);/,
     "unticking switches off through the existing endpoint",
   );
 });

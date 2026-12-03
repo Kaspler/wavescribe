@@ -18,7 +18,8 @@ without).
 The modules only some operating systems have (`OS_MODULES`) are imported in `wavescribe/platform`
 alone, so every other module imports anywhere, and only it asks which system it runs on
 (`SYSTEM_ASKS`) or runs macOS's own programs (`MAC_PROGRAMS`: named first in a command, or by
-their path).
+their path; a command is a list or tuple given to a call or joined to more with `+`, or one
+with an option such as `-v`).
 
     python3 scripts/check_layers.py           # check
     python3 scripts/check_layers.py --write   # drop the lines of imports that are gone
@@ -215,20 +216,41 @@ def os_imports() -> list[str]:
     return found
 
 
+def _command(node: ast.AST, given: set[int]) -> str | None:
+    """The program a command runs when it is one of `MAC_PROGRAMS`: a list or tuple whose first
+    item names it, given to a call or joined to more (``given``), or holding an option ("-v").
+    Words in a tuple elsewhere, ("say", "notify"), are no command."""
+    if not isinstance(node, (ast.List, ast.Tuple)) or not node.elts:
+        return None
+    first = node.elts[0]
+    if not isinstance(first, ast.Constant) or first.value not in MAC_PROGRAMS:
+        return None
+    option = any(
+        isinstance(e, ast.Constant) and isinstance(e.value, str) and e.value.startswith("-")
+        for e in node.elts[1:]
+    )
+    return first.value if id(node) in given or option else None
+
+
 def mac_programs() -> list[str]:
-    """Every command outside `PLATFORM` that runs one of `MAC_PROGRAMS`, written `module runs
-    name`: a list or tuple whose first item is the program's name, or a string that is its path
-    ("/usr/bin/caffeinate")."""
+    """Every command outside `PLATFORM` that runs one of `MAC_PROGRAMS` (`_command`), or a
+    string that is such a program's path ("/usr/bin/caffeinate"), written `module runs name`."""
     found = []
     for path in sorted(PACKAGE.rglob("*.py")):
         module = module_name(path)
         if module == PLATFORM or module.startswith(f"{PLATFORM}."):
             continue
-        for node in ast.walk(ast.parse(path.read_text(encoding="utf-8"), str(path))):
-            if isinstance(node, (ast.List, ast.Tuple)) and node.elts:
-                first = node.elts[0]
-                if isinstance(first, ast.Constant) and first.value in MAC_PROGRAMS:
-                    found.append(f"{module or 'wavescribe'} runs {first.value}")
+        tree = ast.parse(path.read_text(encoding="utf-8"), str(path))
+        given = {id(n.args[0]) for n in ast.walk(tree) if isinstance(n, ast.Call) and n.args}
+        given |= {
+            id(n.left)
+            for n in ast.walk(tree)
+            if isinstance(n, ast.BinOp) and isinstance(n.op, ast.Add)
+        }
+        for node in ast.walk(tree):
+            if isinstance(node, (ast.List, ast.Tuple)):
+                if program := _command(node, given):
+                    found.append(f"{module or 'wavescribe'} runs {program}")
             elif isinstance(node, ast.Constant) and isinstance(node.value, str):
                 text = node.value
                 name = text.rpartition("/")[2]

@@ -26,7 +26,7 @@ from wavescribe.audio import SAMPLE_RATE
 from wavescribe.catalog.stations import probe_stream
 from wavescribe.sources.stream import StreamSource
 
-URL = "/api/manage/hear"
+URL = "/api/v1/hear"
 ADDRESS = "https://radio.example.test/live.mp3"
 TONE_HZ = 440
 CHUNK_BYTES = 16384  # one 0.512 s chunk of s16le at 16 kHz
@@ -214,7 +214,7 @@ def test_a_third_replaces_the_oldest_nobody_listens_to(node: Running) -> None:
 
 def test_an_address_that_isnt_one_is_refused_as_check_refuses_it(node: Running) -> None:
     for body in ({"url": "file:///etc/hosts"}, {}):
-        assert node.call("POST", URL, body) == node.call("POST", "/api/manage/probe", body)
+        assert node.call("POST", URL, body) == node.call("POST", "/api/v1/probe", body)
         assert node.call("POST", URL, body)[0] == 400
     assert node.call("GET", URL) == (200, {"trials": []})
 
@@ -260,7 +260,7 @@ def test_a_refused_address_says_what_check_says(tmp_path: Path) -> None:
         url = f"http://127.0.0.1:{free_port()}/live.mp3"  # nobody listens there
         tid = hear(r, url)["trial"]["id"]
         wait_for(lambda: trial(r, tid)["stopped"] == "failed", timeout=30)
-        status, checked = r.call("POST", "/api/manage/probe", {"url": url})
+        status, checked = r.call("POST", "/api/v1/probe", {"url": url})
         assert status == 200 and not checked["probe"]["ok"]
         assert "Connection refused" in checked["probe"]["error"]
         assert trial(r, tid)["error"] == checked["probe"]["error"]
@@ -310,8 +310,8 @@ def test_other_devices_never_get_it(node: Running, monkeypatch: pytest.MonkeyPat
     monkeypatch.setattr(Handler, "_is_local", lambda self: False)  # as if from the LAN
     assert node.call("GET", f"/audio/{tid}.pcm")[0] == 404  # as the ear's: no such station
     assert node.call("GET", "/audio/ear.pcm")[0] == 404
-    assert node.call("POST", URL, {"url": ADDRESS})[0] == 403
-    assert node.call("GET", URL)[0] == 403
+    assert node.call("POST", URL, {"url": ADDRESS}, elsewhere=True)[0] == 401  # no token
+    assert node.call("GET", URL, elsewhere=True)[0] == 401
     assert "trials" not in node.call("GET", "/api/state")[1]["status"]
 
 
@@ -351,7 +351,7 @@ def test_a_pause_and_the_end_of_serve_stop_it(
         r.app.pause()
         assert trial(r, tid)["stopped"] == "paused" and gone(pid)
         status, got = r.call("POST", URL, {"url": ADDRESS})
-        assert status == 400 and got["code"] == "paused"
+        assert status == 409 and got["code"] == "paused"
         r.app.resume()
         pid = pid_of(r, hear(r)["trial"]["id"])
     finally:

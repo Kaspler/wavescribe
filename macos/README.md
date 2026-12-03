@@ -79,8 +79,9 @@ pkgconf`).
   - decoders: MP3, MP2, AAC (including HE-AAC and HE-AACv2), Vorbis, Opus, FLAC and PCM;
   - encoders: PCM and libopus; muxers: raw PCM and Ogg; the resampler.
 - **Certificates are checked** against macOS's trust settings: this FFmpeg verifies them unless
-  told not to (`tls_verify` defaults to on), and Wavescribe never turns it off. A stream whose
-  certificate macOS doesn't trust doesn't open.
+  told not to (`tls_verify` defaults to on), and Wavescribe turns it off only for a station
+  whose invalid certificate you allowed (`accept_invalid_certificate = true`). Any other stream
+  whose certificate macOS doesn't trust doesn't open.
 - **Links only macOS's own libraries,** and nothing in the binaries names a folder of the build
   machine.
 - **Kept for the licence:** FFmpeg's licence texts, libopus's and the exact configuration go to
@@ -202,7 +203,7 @@ then the app. Needs Xcode. The shell's decisions that need no window are in
   there is never a second server on it.
 - **The background service:** don't install `wavescribe service` on the app's home. The app
   runs the server itself while it is open; the service's `serve` would be refused while the app
-  runs, and launchd would start it again every few seconds.
+  runs, and launchd would start it again every 30 seconds.
 - **Reading along on other devices:** *Let Devices on This Wi-Fi Read Along* in the menu starts
   the server again with `--lan`, on the same port, and remembers the choice (`ReadAlong` in the
   app's defaults). The menu then shows the address to type on a phone on the same Wi-Fi,
@@ -333,7 +334,7 @@ other projects' files.
 3. In System Settings, Privacy & Security, at the bottom: "Wavescribe was blocked", click
    Open Anyway and confirm. The first open checks the whole app and takes a little while.
 4. The window shows the page, and Wavescribe's icon is in the menu bar. The first time, no model
-   is there yet: in Settings, Languages and models, "Download what's missing" fetches the ones it
+   is there yet: in Settings, Languages, "Download what's missing" fetches the ones it
    recommends (several GB), and transcripts start once they are in. Closing the window keeps it
    listening; Quit in its menu stops it.
 5. Opening at login is not there yet: after a restart, open Wavescribe from Applications again.

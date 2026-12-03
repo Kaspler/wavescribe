@@ -764,6 +764,10 @@ def b(description: str = "", **kw: Any) -> dict[str, Any]:
 
 
 def nullable(schema: dict[str, Any]) -> dict[str, Any]:
+    """``schema`` or null; an ``enum`` lists null too, as it must for null to pass."""
     kinds = schema.get("type", [])
     kinds = [kinds] if isinstance(kinds, str) else list(kinds)
-    return {**schema, "type": [*kinds, "null"]}
+    out = {**schema, "type": [*kinds, "null"]}
+    if "enum" in schema and None not in schema["enum"]:
+        out["enum"] = [*schema["enum"], None]
+    return out

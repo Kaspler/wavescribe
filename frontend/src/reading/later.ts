@@ -18,7 +18,7 @@ import {
 import { S, refreshLines } from "../lib/live";
 import { emit, on, useTopics } from "../lib/store";
 import type { Utterance } from "../lib/types";
-import { type Any, del, get, post } from "../lib/http";
+import { v1 } from "../lib/http";
 
 const POLL_MS = 2000;
 
@@ -97,8 +97,8 @@ export function useLaterIn(
 /** Asks for the requests, once at a time; nothing on another device. */
 export function loadLater(): Promise<void> {
   if (!S.manage) return Promise.resolve();
-  asking ??= get("/translate-later")
-    .then((v: Any) => take(v?.requests))
+  asking ??= v1("GET", "/api/v1/translate-later")
+    .then((v) => take(v.requests))
     .catch(() => {})
     .finally(() => {
       asking = null;
@@ -109,8 +109,8 @@ export function loadLater(): Promise<void> {
 /** Asks for a station's untranslated lines of the last 24 hours to be translated; a refusal
  * throws the server's ApiError, with its code. */
 export async function startLater(station: string): Promise<LaterRequest | null> {
-  const v = await post(`/stations/${encodeURIComponent(station)}/translate-later`, {});
-  const r = laterOf(v?.request);
+  const v = await v1("POST", "/api/v1/stations/{id}/translate-later", { params: { id: station } });
+  const r = laterOf(v.request);
   delete LT.resumed[station];
   if (r) LT.requests = [...LT.requests.filter((x) => x.id !== r.id), r];
   emit("later");
@@ -120,8 +120,8 @@ export async function startLater(station: string): Promise<LaterRequest | null> 
 
 /** Stops a request: the line under way finishes, no other starts. */
 export async function stopLater(id: string): Promise<void> {
-  const v = await del(`/translate-later/${encodeURIComponent(id)}`);
-  const r = laterOf(v?.request);
+  const v = await v1("DELETE", "/api/v1/translate-later/{id}", { params: { id } });
+  const r = laterOf(v.request);
   if (r) LT.requests = LT.requests.map((x) => (x.id === r.id ? r : x));
   emit("later");
   await loadLater();

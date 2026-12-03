@@ -1,8 +1,12 @@
-// What the page asks POST /api/digest for and how it reads the answer (src/wavescribe/digest/,
-// web/digest.py): the windows a summary can cover, the request, which of the server's sentences
-// stand for the outcome, the lines each point opens, and what its refusals' codes mean. Plain
-// functions over the server's JSON, so they can be tested without a page; the words around them
-// are in strings.ts.
+// What the page asks POST /api/v1/digest for and how it reads the answer (src/wavescribe/digest/,
+// web/v1/digests.py): the windows a summary can cover, the request, which of the server's
+// sentences stand for the outcome, the lines each point opens, and what its refusals' codes mean.
+// Plain functions over the server's JSON, so they can be tested without a page; the words around
+// them are in strings.ts.
+import type { MakeDigest } from "../lib/api-types";
+
+/** What a summary is asked with (POST /api/v1/digest's body). */
+export type DigestAsk = NonNullable<MakeDigest["body"]>;
 
 export const OUTCOMES = [
   "points",
@@ -52,7 +56,7 @@ export interface WindowAlert {
 }
 
 export interface Answer {
-  /** The request's id: what reads it aloud again (POST /api/digest/speak). */
+  /** The request's id: what reads it aloud again (POST /api/v1/digest/speak). */
   id?: string;
   kind: "digest" | "now";
   language: string;
@@ -167,8 +171,8 @@ export function lastNight(now: Date, longest: number): { at: number; until: numb
 export function digestBody(
   choice: Choice,
   o: { id: string; stations: string[]; language?: string; speak?: boolean },
-): Record<string, unknown> {
-  const out: Record<string, unknown> = { kind: "digest", id: o.id, stations: o.stations };
+): DigestAsk {
+  const out: DigestAsk = { kind: "digest", id: o.id, stations: o.stations };
   if (choice.kind === "minutes") out.minutes = choice.minutes;
   else out.since = Math.floor(choice.at);
   if (choice.kind !== "minutes" && choice.kind !== "away" && choice.until != null)
@@ -179,8 +183,8 @@ export function digestBody(
 }
 
 /** The request for what one station is talking about now (the server's last few minutes). */
-export function nowBody(id: string, station: string, language?: string): Record<string, unknown> {
-  const out: Record<string, unknown> = { kind: "now", id, stations: [station] };
+export function nowBody(id: string, station: string, language?: string): DigestAsk {
+  const out: DigestAsk = { kind: "now", id, stations: [station] };
   if (language) out.language = language;
   return out;
 }
@@ -487,7 +491,7 @@ export function cutAt(
   return first;
 }
 
-/** What asking to read a summary aloud came to (POST /api/digest/speak, or `speech` in the
+/** What asking to read a summary aloud came to (POST /api/v1/digest/speak, or `speech` in the
  * answer of one asked with `speak`): begun; refused, with the server's code (digest/speech.py,
  * SPEECH_CODES: no_voice, no_speech, voice_missing, nothing_to_read, no_phrases, speaking) and
  * sentence; "gone", no longer kept on the Wavescribe machine (404); or "failed", any other

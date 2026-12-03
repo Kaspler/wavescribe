@@ -1,6 +1,7 @@
 # SPDX-License-Identifier: Apache-2.0
-"""A running Wavescribe from another program's side: requests to the routes the page and the
-feed use (docs/FEED.md), and ``wavescribe follow``, the live feed as JSON lines.
+"""A running Wavescribe from another program's side: requests to the feed (docs/FEED.md), to
+the control centre and to the API (docs/API.md), and ``wavescribe follow``, the live feed as
+JSON lines.
 
 Requests never go through a proxy. The server takes a request that came through one for
 another machine's (``Handler._is_local``), so a proxy set for the whole Mac would make this
@@ -35,6 +36,7 @@ REQUEST_TIMEOUT_S = 30.0  # also between two pieces of a streamed answer: the se
 # a comment every 10 s while the model works
 STREAM_TIMEOUT_S = 45.0  # silence this long on a live stream means it is gone
 DIGEST_TIMEOUT_S = DIGEST_WAIT_S + 30  # the server gives up first, and says why
+DIGEST_PATH = "/api/v1/digest"
 MAX_BACKOFF_S = 30.0
 
 
@@ -136,25 +138,53 @@ class Client:
             return json.loads(resp.read())
 
     def digest(self, body: dict[str, Any]) -> Any:
-        """A digest (``POST /api/digest``), once the server's model has made it."""
+        """A digest (``POST /api/v1/digest``), once the server's model has made it."""
         try:
-            resp = self.open(
-                "POST", "/api/digest", body=body, control=True, timeout=DIGEST_TIMEOUT_S
-            )
+            resp = self.open("POST", DIGEST_PATH, body=body, control=True, timeout=DIGEST_TIMEOUT_S)
         except Refused as e:
-            if e.status != 404:  # every Wavescribe has this route: what answers 404 isn't one
+            if e.status != 404:  # a Wavescribe recent enough always has this route
                 raise
-            raise Refused(
-                404, f"what answers at {self.url} isn't Wavescribe; give its address with --url"
-            ) from None
+            raise Refused(404, self._missing(f"POST {DIGEST_PATH}")) from None
         with resp:
             try:
                 return json.loads(resp.read())
             except ValueError:
-                raise Refused(
-                    resp.status,
-                    f"what answers at {self.url} isn't Wavescribe; give its address with --url",
-                ) from None
+                raise Refused(resp.status, self._not_wavescribe()) from None
+
+    def _not_wavescribe(self) -> str:
+        return f"what answers at {self.url} isn't Wavescribe; give its address with --url"
+
+    def _missing(self, route: str) -> str:
+        """Why ``route`` didn't answer: the Wavescribe there is older than it, when it says so
+        (``/healthz``, which every one answers with its version, ready or not), else what
+        answers isn't Wavescribe."""
+        version = self._version()
+        if version is None:
+            return f"{self._not_wavescribe()}: nothing there answers {route}"
+        return (
+            f"the Wavescribe at {self.url} is version {version}, which has no {route}: update it "
+            f"to this command's version ({__version__}) or later"
+        )
+
+    def _version(self) -> str | None:
+        """The version a Wavescribe at this address gives, or None when what answers isn't one."""
+        request = urllib.request.Request(
+            self.url + "/healthz", headers={"User-Agent": f"wavescribe/{__version__}"}
+        )
+        try:
+            resp = self._opener.open(request, timeout=REQUEST_TIMEOUT_S)
+        except httpclient.Redirected:
+            return None
+        except urllib.error.HTTPError as e:
+            resp = e  # 503 while it starts, with its version all the same
+        except (urllib.error.URLError, OSError, http.client.HTTPException):
+            return None
+        with resp:
+            try:
+                version = json.loads(resp.read()).get("version")
+            except (ValueError, AttributeError, OSError, http.client.HTTPException):
+                return None
+        return version if isinstance(version, str) and version else None
 
 
 def _reason(e: urllib.error.HTTPError) -> tuple[str, str | None]:

@@ -7,6 +7,8 @@ from typing import Any
 
 from wavescribe import __version__
 from wavescribe.app import ChangeError
+from wavescribe.radio.bandplan import PRIVACY, STRICTNESS
+from wavescribe.settings import OVERRIDE_KEYS
 from wavescribe.web import api
 from wavescribe.web.v1 import given
 from wavescribe.web.v1.table import (
@@ -166,6 +168,11 @@ STATION_FIELDS: dict[str, dict[str, Any]] = {
     "translate_to": nullable(arr(s(), description="BCP-47 tags; null follows the home's")),
     "alert_languages": arr(s()),
     "stream": s("an internet stream's URL"),
+    "stream_hls": s("an internet stream's HLS address (.m3u8); with stream too, stream is heard"),
+    "remote": s("another Wavescribe's address, to follow one of its stations through its feed"),
+    "remote_station": s("with remote: that station's id over there"),
+    "remote_token": s("with remote: a feed token that Wavescribe gave, where it asks for one"),
+    "privacy": s("a remote station's kind of radio, as that Wavescribe says it", enum=PRIVACY),
     "transcribe": b("write down what is said (false: listen only)"),
     "translate": b(),
     "asr_model": nullable(s()),
@@ -176,16 +183,41 @@ STATION_FIELDS: dict[str, dict[str, Any]] = {
     "mhz": arr(n(), description="a radio station's frequency in MHz (NFM or AM)"),
     "fm_mhz": arr(n(), description="a broadcast FM station's frequency in MHz"),
     "mode": s("nfm or am, for mhz"),
+    "channel_khz": n("a narrowband channel's width in kHz"),
+    "squelch_db": n("a narrowband channel's squelch level in dBFS; left out, it is automatic"),
+    "deemphasis_us": n("broadcast FM's de-emphasis: 50 (most of the world) or 75 (the Americas)"),
+    "mw_khz": n("a medium-wave frequency in kHz, kept with the station; nothing here receives it"),
+    "languages": arr(s(), description="with language auto: the languages it may be; empty: any"),
+    "pin": b("stay on its receiver: a move that would leave it unwritten is refused"),
+    "privacy_floor": s(
+        "a stricter kind of radio kept for it after a change of region", enum=STRICTNESS
+    ),
     "watch": {
         "type": ["string", "array"],
         "items": {"type": "number"},
         "description": "a band watch: a band's id, or [lo_mhz, hi_mhz]",
     },
+    "threshold_db": n("a band watch: how far over its noise a channel counts as busy, in dB"),
     "accept_invalid_certificate": b(
         "an internet stream: open it even when its HTTPS certificate can't be checked "
         "(expired, another name, self-signed), so anyone on the way could change what it sends; "
         "true needs an admin token, false (taking it back) a control token"
     ),
+}
+# What a change to a station takes (app.update_station): following another Wavescribe and a
+# medium-wave note only on a station added here, not on one from the stations file.
+CHANGES = OVERRIDE_KEYS - {"acknowledge"} | {"remote", "remote_station", "remote_token", "mw_khz"}
+
+
+def _or_null(field: dict[str, Any]) -> dict[str, Any]:
+    """A field of a change, which null takes back (to the stations file's, or none), as the
+    page's Undo page changes does."""
+    kinds = field.get("type", [])
+    return field if "null" in ([kinds] if isinstance(kinds, str) else kinds) else nullable(field)
+
+
+CHANGE_FIELDS: dict[str, dict[str, Any]] = {
+    k: _or_null(v) for k, v in STATION_FIELDS.items() if k in CHANGES
 }
 STATION = obj(
     ["id", "name", "running", "kind"],
@@ -379,7 +411,7 @@ def _add(call: Call) -> Any:
     tag="stations",
     covers=("POST /stations/{id}",),
     summary="Change a station: what is given changes",
-    body=obj((), **{k: v for k, v in STATION_FIELDS.items() if k != "id"}),
+    body={**obj(()), "properties": CHANGE_FIELDS},
     response=STATION,
     example=STATION_EXAMPLE,
     refusals=("not_found", "acknowledge", "scope", "not_given", "stopping"),
@@ -413,7 +445,8 @@ def _update(call: Call) -> Any:
 def _confirm(call: Call) -> Any:
     """The person's responsibility, as the sentence says ("… I confirm I may listen to … where I
     am …, and I take responsibility for it.", radio/confirmations.py), kept for the station's
-    kind with the token's id. Laws on radio that isn't broadcast differ by country (docs/RADIO.md).
+    kind with who gave it: the page on this machine, or the token's id. Laws on radio that isn't
+    broadcast differ by country (docs/RADIO.md).
     Digital radio is never decoded, confirmed or not."""
     from wavescribe.radio import confirmations
     from wavescribe.web.v1.radio import by_token

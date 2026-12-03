@@ -260,9 +260,13 @@ Commented-out code is deleted.
   Wavescribe never needs Node; the build works offline and bundles every asset.
   `npm --prefix frontend test` runs the page's tests.
 - No `any`, and no alias for it: a payload is typed where it is read.
-- A new request goes through `request()` in `lib/http.ts` (`get`, `post`, `del` for paths
-  under /api/manage); a refusal is an `ApiError` with `code`, `status` and `data`, and the page
-  branches on `code`. A refusal for the terms of use opens their panel by itself.
+- A new request goes to /api/v1 through `v1()` in `lib/http.ts`, by the operation's path as
+  docs/openapi.json writes it, so its query, body and answer are checked against the API's
+  description; on this machine it needs no token. Its types in `lib/api-types.ts` are made by
+  `python3 scripts/openapi_types.py`, never edited by hand, and run again when the API changes.
+  A refusal is an `ApiError` with `code`, `status` and `data`, and the page branches on `code`;
+  one for the terms of use opens their panel by itself. What hasn't moved yet still goes
+  through `request()` (`get`, `post`, `del` for paths under /api/manage).
 - New server data is held with `usePoll` (`lib/poll.ts`); what the events stream pushes
   lives in `lib/live.ts`, read with `useTopics` (`lib/store.ts`).
 - What an area says lives in its `words.ts` (the reading view's `strings.ts`): pure functions,

@@ -5,7 +5,7 @@
 import { useEffect, useState } from "react";
 import { Icon } from "../components/Icon";
 import { Lamp } from "../components/ui";
-import { get } from "../lib/http";
+import { get, v1 } from "../lib/http";
 import { CHOICES, type Choice, pluggedIn } from "./firstChoices";
 import { T } from "./strings";
 
@@ -15,13 +15,13 @@ const WORDS: Record<Choice["id"], [title: string, what: string, go: string]> = {
 };
 
 export function FirstScreen() {
-  // The receivers set up, by id, from the stations view (it lists them without opening any).
+  // The receivers set up, by id (listed without opening any).
   const [rx, setRx] = useState<string[] | null>(null);
   // USB receivers plugged in, read only while none is set up
   const [plugged, setPlugged] = useState(0);
   useEffect(() => {
-    get("/stations")
-      .then((v) => setRx(((v.devices || []) as string[]).map((d) => d.toUpperCase())))
+    v1("GET", "/api/v1/receivers")
+      .then((v) => setRx(v.devices.map((d) => d.id.toUpperCase())))
       .catch(() => {});
   }, []);
   // once per opening, never on a timer; the screen doesn't wait for it: the line changes when it answers

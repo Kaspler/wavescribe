@@ -1,4 +1,4 @@
-// What the page asks for a summary and how it reads the answer (POST /api/digest).
+// What the page asks for a summary and how it reads the answer (POST /api/v1/digest).
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import {

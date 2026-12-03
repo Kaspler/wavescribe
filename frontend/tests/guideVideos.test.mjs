@@ -169,7 +169,7 @@ test("Help's row and the first start's row: only when listed, on their own downl
   assert.match(j, /function VideosChoice[\s\S]*?if \(!list\.videos\.length\) return null;/);
   assert.match(
     j,
-    /if \(total\.ids\.length\) await onDownload\(total\.ids\);\n(?:\s*\/\/[^\n]*\n)+\s+if \(videosMb\)\s+await post\("\/guides\/videos\/download"\)/,
+    /if \(total\.ids\.length\) await onDownload\(total\.ids\);\n(?:\s*\/\/[^\n]*\n)+\s+if \(videosMb\)\s+await v1\("POST", "\/api\/v1\/guides\/videos\/download"\)/,
     "their own download, after the models'",
   );
   assert.doesNotMatch(

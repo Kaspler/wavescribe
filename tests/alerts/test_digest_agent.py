@@ -20,6 +20,7 @@ from tests.web.test_agent import (
     url_of,
 )
 from tests.web.test_digest_web import Serving
+from wavescribe import __version__
 from wavescribe.alerts import Alert
 from wavescribe.cli import main
 from wavescribe.digest.cli import render, since
@@ -144,11 +145,24 @@ def test_the_command_says_to_start_wavescribe_when_none_answers(capsys) -> None:
 
 
 def test_the_command_explains_a_server_that_isnt_wavescribe(capsys) -> None:
-    answers = [(404, b'{"error": "not found"}'), (200, b"<html>A router's page</html>")]
+    """What answers 404 is a Wavescribe too old for the command when its health check gives a
+    version, and otherwise not Wavescribe; what answers something else than JSON isn't one."""
+    answers = [
+        (404, b'{"error": "not found"}'),
+        (404, b"{}"),
+        (200, b"<html>A router's page</html>"),
+    ]
+    health = [b"<html>A router's page</html>", b'{"ok": true, "version": "0.0.9"}']
 
     class Other(http.server.BaseHTTPRequestHandler):
         def do_POST(self) -> None:
-            status, body = answers.pop(0)
+            self.reply(*answers.pop(0))
+
+        def do_GET(self) -> None:
+            assert self.path == "/healthz"
+            self.reply(503, health.pop(0))  # starting: a Wavescribe gives its version anyway
+
+        def reply(self, status: int, body: bytes) -> None:
             self.send_response(status)
             self.send_header("Content-Length", str(len(body)))
             self.end_headers()
@@ -163,7 +177,13 @@ def test_the_command_explains_a_server_that_isnt_wavescribe(capsys) -> None:
     try:
         assert main(["digest", "--url", url]) == 1
         assert capsys.readouterr().err == (
-            f"wavescribe: what answers at {url} isn't Wavescribe; give its address with --url "
+            f"wavescribe: what answers at {url} isn't Wavescribe; give its address with --url: "
+            "nothing there answers POST /api/v1/digest (HTTP 404)\n"
+        )
+        assert main(["digest", "--url", url]) == 1
+        assert capsys.readouterr().err == (
+            f"wavescribe: the Wavescribe at {url} is version 0.0.9, which has no POST "
+            f"/api/v1/digest: update it to this command's version ({__version__}) or later "
             "(HTTP 404)\n"
         )
         assert main(["digest", "--url", url]) == 1

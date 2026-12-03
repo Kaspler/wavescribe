@@ -236,6 +236,7 @@ def to_result(heard: Heard, station: Station) -> Result:
         heard.t_start,
         heard.t_start + heard.duration,
         time.time(),
+        sent_s=heard.duration,
     )
     node = heard.node or "remote"
     transcript = Transcript(heard.text, heard.language or station.language, f"remote:{node}")

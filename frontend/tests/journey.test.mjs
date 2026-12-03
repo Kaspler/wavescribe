@@ -257,7 +257,7 @@ test("the journey chooses nothing for the person, and its Receivers step is My s
   assert.match(j, /<Receivers \/>/);
   assert.match(j, /ReceiversOneByOne/);
   assert.doesNotMatch(j, /acknowledge/, "no kind of radio is confirmed here");
-  assert.match(j, /post\("\/setup\/skip"\)/);
+  assert.match(j, /v1\("POST", "\/api\/v1\/setup\/skip"\)/);
   // the one confirmation arrives with the confirmations branch, in the server's own words
   assert.doesNotMatch(j, /I may listen to/);
   // other ways to run a model appear only where the server lists them: none yet

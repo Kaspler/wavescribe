@@ -743,7 +743,6 @@ DIGEST = _view("digests on a schedule")
     settings=("schedule",),
     scope="read",
     tag="alerts",
-    covers=("GET /digest/schedule",),
     summary="Digests on a schedule: what is set, whether they run, when the next comes",
     response=DIGEST,
     example={"enabled": False, "next_at": None},
@@ -759,7 +758,6 @@ def _digest_schedule(call: Call) -> Any:
     settings=("schedule",),
     scope="admin",
     tag="alerts",
-    covers=("POST /digest/schedule",),
     summary="Set when digests are written",
     body=obj(
         description="`[digest]`'s fields in alerts.toml "
@@ -782,7 +780,6 @@ def _set_digest_schedule(call: Call) -> Any:
     settings=("schedule",),
     scope="admin",
     tag="alerts",
-    covers=("DELETE /digest/schedule",),
     summary="Forget the schedule set here: alerts.toml's, if any, runs again",
     response=DIGEST,
     example={"enabled": False, "next_at": None},
@@ -889,10 +886,18 @@ def _deliveries(call: Call) -> Any:
 TOKEN_ID = {"type": "string", "pattern": "^[a-f0-9]+$", "maxLength": 16}
 
 
-def _within(maker: dict[str, Any], scopes: list[str], all_kept: bool, remote: bool) -> str | None:
-    """Why a token can't make (or revoke) one with ``scopes`` and these choices, or None: never
-    more than it may do itself, nor a choice it wasn't given, and never ``admin``: full trust is
-    given by the person on the Wavescribe machine (``wavescribe token``), not by a token."""
+def _within(
+    maker: dict[str, Any],
+    scopes: list[str],
+    all_kept: bool,
+    remote: bool,
+    *,
+    revoking: str | None = None,
+) -> str | None:
+    """Why a token can't make one with ``scopes`` and these choices, or revoke the one whose id
+    is ``revoking``, or None: never more than it may do itself, nor a choice it wasn't given,
+    and never ``admin``: full trust is given by the person on the Wavescribe machine
+    (``wavescribe token``), not by a token."""
     from wavescribe.app import SCOPE_GRANTS, token_grants
 
     if "admin" in scopes:
@@ -900,16 +905,21 @@ def _within(maker: dict[str, Any], scopes: list[str], all_kept: bool, remote: bo
             "an admin token is made only on the Wavescribe machine, by the person: "
             f"`{typed('token make --scope admin')}`"
         )
+    act = "give" if revoking is None else "revoke a token with"
     mine = set(token_grants(maker)) | {"push"}  # an admin token, here: push is narrower
     more = sorted({g for sc in scopes for g in SCOPE_GRANTS.get(sc, (sc,))} - mine)
     if more:
-        return f"this token may not give {', '.join(more)}: it can't do that itself"
+        return f"this token may not {act} {', '.join(more)}: it can't do that itself"
     if all_kept and not maker.get("all_kept"):
-        return "this token may not give all_kept: it doesn't read all that is kept itself"
+        return f"this token may not {act} all_kept: it doesn't read all that is kept itself"
     if remote and not maker.get("remote"):
+        if revoking is None:
+            person = f"the person gives that choice on the Wavescribe machine (`{typed('token')}`)"
+        else:
+            command = typed(f"token revoke {revoking}")
+            person = f"the person revokes it on the Wavescribe machine (`{command}`)"
         return (
-            "this token may not give remote: it isn't used from other machines itself; "
-            f"the person gives that choice on the Wavescribe machine (`{typed('token')}`)"
+            f"this token may not {act} remote: it isn't used from other machines itself; {person}"
         )
     return None
 
@@ -1024,9 +1034,13 @@ def _revoke_token(call: Call) -> Any:
             f"by the person: `{typed('token revoke ' + other['id'])}`",
         )
     why = _within(
-        call.token, other.get("scopes", []), bool(other.get("all_kept")), bool(other.get("remote"))
+        call.token,
+        other.get("scopes", []),
+        bool(other.get("all_kept")),
+        bool(other.get("remote")),
+        revoking=other["id"],
     )
     if why:
-        raise Refused(403, "scope", why.replace("give", "revoke a token with"))
+        raise Refused(403, "scope", why)
     call.acts.append("token")
     return api._delete_token(call.app, call.path, {}, None)

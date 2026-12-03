@@ -5,7 +5,7 @@
 import { toast } from "../components/ui";
 import { isTrial } from "../components/playingBar";
 import { EAR_SOURCE, EAR_STOPPED, earClient } from "../radio/ear";
-import { api, del } from "./http";
+import { api, v1 } from "./http";
 import { emit } from "./store";
 import { A, stopAudio } from "./audio";
 import { stoppedWords } from "./stopWords";
@@ -22,7 +22,7 @@ export function stopEverySound(): string {
     ear.stop().catch(() => {});
     emit(EAR_STOPPED);
   }
-  if (trial) del(`/hear/${encodeURIComponent(trial)}`).catch(() => {});
+  if (trial) v1("DELETE", "/api/v1/hear/{id}", { params: { id: trial } }).catch(() => {});
   const said = stoppedWords(playing, label);
   toast(said);
   return said;

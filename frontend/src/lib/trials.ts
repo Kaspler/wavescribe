@@ -1,4 +1,4 @@
-// Internet addresses heard before anyone keeps them (Hear it: POST /api/manage/hear), as this
+// Internet addresses heard before anyone keeps them (Hear it: POST /api/v1/hear), as this
 // machine's status event carries them: what the player shows of a trial, and why one stopped.
 // Another machine's status never carries them (the server leaves them out), nor an older server's.
 
