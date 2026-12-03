@@ -101,6 +101,25 @@ def test_the_page_s_rights_go_nowhere_its_requests_are_refused(node: Running) ->
     assert status == 401 and refused["code"] == "token_required", refused
 
 
+# Authorization headers that carry no token the way the API takes one (Bearer <token>).
+NO_BEARER = ("Bearer ", "Bearer", "Token x", "Basic dXNlcjpwYXNz", "")
+
+
+def test_an_authorization_header_without_a_bearer_token_is_a_bad_token(node: Running) -> None:
+    """Any Authorization header is a token sent: one that holds none the Bearer way is a bad
+    token, never a request with no token, whether it carries the page's header (admin, here)
+    or asks a read that needs none (a reader's)."""
+    for auth in NO_BEARER:
+        for path, extra in (("/", {}), ("/", PAGE), ("/tokens", PAGE)):
+            status, refused, headers = call(
+                node, "GET", path, headers={"Authorization": auth, **extra}
+            )
+            assert (status, (refused or {}).get("code")) == (401, "bad_token"), (auth, extra)
+            assert headers.get("WWW-Authenticate") == "Bearer", headers
+    assert call(node, "GET", "/", headers=PAGE)[0] == 200  # with none, the page's rights
+    assert call(node, "GET", "/")[0] == 200  # and a reader's
+
+
 # -- a reader, where the page's reads need no token -------------------------------------------
 
 

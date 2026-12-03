@@ -449,7 +449,8 @@ def _find(method: str, path: str) -> tuple[Route, dict[str, str]]:
 
 def bearer(h: Any) -> str | None:
     """The token in ``Authorization: Bearer``: never one in the URL, which logs keep, and a
-    header another website's page can't send here without asking first."""
+    header another website's page can't send here without asking first. None where there is
+    none; ``_token`` refuses an Authorization header that holds none this way."""
     auth = h.headers.get("Authorization", "")
     return (auth[7:].strip() or None) if auth.lower().startswith("bearer ") else None
 
@@ -465,6 +466,16 @@ def _token(h: Any, r: Route) -> dict[str, Any] | None:
         raise Refused(409, "no_app", "this run has no API (it was started without its settings)")
     challenge = {"WWW-Authenticate": "Bearer"}
     given = bearer(h)
+    if given is None and h.headers.get("Authorization") is not None:
+        # A token sent, but not as one: never taken for a request with none, which may be
+        # given the page's rights or a reader's.
+        raise Refused(
+            401,
+            "bad_token",
+            "the Authorization header holds no token: send it as Authorization: Bearer "
+            "<token> (docs/API.md says how to make one)",
+            headers=challenge,
+        )
     if given is None:
         granted = _granted(h, r)
         if granted is not None and r.scope in token_grants(granted):

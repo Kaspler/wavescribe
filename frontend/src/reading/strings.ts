@@ -37,7 +37,7 @@ const NO_TRANSLATION: Record<string, string> = {
 
 export const T = {
   search: "Search or ask",
-  searchHint: "Search everything heard, or ask a question about it",
+  searchHint: "Search everything kept, or ask a question about it",
   searchFor: (q: string) => `Search for “${q}”`,
   askAbout: (q: string) => `Ask: “${q}”`,
   allLive: "All live",

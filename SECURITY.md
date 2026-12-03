@@ -18,7 +18,9 @@ the maintainers can give one; this is a volunteer project, so there is no fixed 
   program on this machine that sends the header, whatever token it also holds; `/api/v1` answers
   such a request that carries no token the same way, as the page. One with neither the header nor
   a token reads along, as another machine on the network does (below). So a token limits a
-  program on another machine, or one on this machine that sends a token to `/api/v1`.
+  program on another machine, or one on this machine that sends a token to `/api/v1`. An
+  `Authorization` header that holds no `Bearer <token>` is refused as a bad token, never taken
+  for a request without one.
 - **The local network, read-only without a token.** `serve` listens on this machine only;
   `serve --lan`, or `--host` with an address other machines reach, opens the page to the
   network. The page is plain HTTP with no login. Without a token, other machines can read the

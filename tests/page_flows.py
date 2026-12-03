@@ -32,7 +32,8 @@ TESTS = Path(__file__).resolve().parent
 ROOT = TESTS.parent
 sys.path.insert(0, str(ROOT))
 
-from tests import helpers, page_fixture, story_fixture, test_story_fixture  # noqa: E402 - a script: the repository goes on the path first
+from tests import helpers, page_fixture, story_fixture  # noqa: E402 - a script: the repository goes on the path first
+from tests.tooling import test_story_fixture  # noqa: E402
 
 FLOWS = ROOT / "frontend" / "flows"
 # The ports a serve or the Mac app on this machine takes by default: never the flows'.

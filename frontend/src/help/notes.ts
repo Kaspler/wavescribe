@@ -44,9 +44,9 @@ export const NOTES: Record<string, FirstNote> = {
     guide: "GETTING_STARTED.md#earlier",
   },
   find: {
-    title: "Search everything heard",
+    title: "Search everything kept",
     lines: [
-      "Find any word said on any station, in the original or in a translation.",
+      "Find any word kept from any station, in the original or in a translation.",
       "Type in **Search or ask** at the top. A word is found at the start of words, so *flood* finds *flooding*.",
       "Click a result to read around it, or to hear it while its sound is kept.",
     ],

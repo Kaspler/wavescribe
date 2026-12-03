@@ -254,6 +254,9 @@ def test_the_radio_view_says_each_receivers_range_session_and_the_groups(
     r = radio_app(tmp_path, stations(devices=(A, B)), ["valley"])
     try:
         wait_for(lambda: r.app.running() == {"valley"})
+        # Valley runs once its source is made; A is on, with its session, once that source
+        # first reads, on the pipeline's thread, which a busy machine may start later.
+        wait_for(lambda: r.app.radio.receivers()[0]["session"] is not None)
         status, v = r.call("GET", "/api/manage/radio")
         assert status == 200
         a, b = v["receivers"]

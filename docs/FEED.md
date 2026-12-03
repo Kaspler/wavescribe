@@ -272,7 +272,7 @@ Until the terms of use are accepted ([TERMS.md](TERMS.md)), a read let in by a f
 (`/feed/v1/events`, `utterances`, `alerts`, `catches`), a question and a digest answer 409
 `{"error": …, "code": "terms"}`; a reader set up before a changed text carries on.
 
-| Who | The page's data: what was said, alerts, catches, audio, live events | The feed: `/feed/v1`, `/metrics` | Asking questions and for digests (`/api/ask`, `/api/digest`, `/api/digest/<id>/cancel`) | Controls (`/api/manage/…`, start and stop, reading a digest aloud: `/api/digest/speak`, `/api/digest/speech/stop`, showing the notifications: `notify` on the live feed, `/api/notify/…`) |
+| Who | The page's data: what was said, alerts, catches, audio, live events; `/api/v1`'s reader (below) | The feed: `/feed/v1`, `/metrics` | Asking questions and for digests (`/api/ask`, `/api/digest`, `/api/digest/<id>/cancel`) | Controls (`/api/manage/…`, start and stop, reading a digest aloud: `/api/digest/speak`, `/api/digest/speech/stop`, showing the notifications: `notify` on the live feed, `/api/notify/…`) |
 |---|---|---|---|---|
 | This machine | yes, no token; behind a proxy as through it, unless the request carries the control key (`wavescribe token`, the agent tools) | yes, no token; behind a proxy likewise | yes; behind a proxy likewise | yes; behind a proxy only with the control key (`wavescribe token`, the agent tools) |
 | The LAN (`serve --lan`) | yes, no token | no token until the first feed token is made; then a `read` token | only with `serve --allow-remote-ask` | never |
@@ -290,6 +290,11 @@ Until the terms of use are accepted ([TERMS.md](TERMS.md)), a read let in by a f
   `/api/segments/<id>/audio.wav` (the feed's `audio_url`) and `…/audio.pcm`, and
   `/audio/<station>.pcm`. Without a token where one is needed, the answer is 401 with
   `{"error": …, "token_required": true}` and `WWW-Authenticate: Bearer`.
+- **`/api/v1` with no token** reads along wherever the page's data needs none: what was said, the
+  alerts and the digests, as a `read` token used from another machine reads them, on this machine
+  too unless the request, not through a proxy, carries the page's header (then it is the page). It
+  asks, and asks for or cancels a digest, where the *Asking* column says; every other route of
+  `/api/v1` needs a token ([API.md](API.md#tokens) lists its routes).
 - **On the LAN** there is no login: anyone on your network reads the page, what it heard and its
   recordings, as they could listen to the radio in the room. Use `--lan` only on a network you
   trust. Feed tokens guard the feed there, not the page.

@@ -2,7 +2,7 @@
 //   #/                every live station that fits (wide screens) or the station list (phones)
 //   #/s/a,b           exactly these stations as columns
 //   #/find            the search box, focused
-//   #/find/<q>        search everything heard
+//   #/find/<q>        search everything kept
 //   #/ask             questions answered from what was said
 //   #/summary         the last summary: on phones a page of its own, elsewhere beside the columns
 //   #/earlier         Read · Earlier: what was said before, by day and time, for the stations

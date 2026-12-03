@@ -672,12 +672,34 @@ def told(k: Walk) -> dict[str, list[str]]:
     """The places each answer of the walk says, by label; a not_given refusal's frequency,
     the request's own, apart (``refused_alike`` holds every such refusal to one sentence)."""
     out: dict[str, list[str]] = {}
-    for label, (_, status, data) in k.bodies.items():
-        data = own_frequency_apart(status, data, k.sent.get(label))
+    for label, (key, status, data) in k.bodies.items():
+        data = machine_apart(key, own_frequency_apart(status, data, k.sent.get(label)))
         hits = found(json.dumps(data, ensure_ascii=False), k.hz, k.forms)
         if hits:
             out[label] = hits
     return out
+
+
+# Where this machine's measures of itself are given: the resource monitor's reading
+# (``system``: load, memory, disk, use, power, the network), Wavescribe's memory from it
+# (``memory``) and its last hour of readings (``history``), in ``GET /health`` (app.py
+# ``status_view``). Never a place whatever their value, though any of them can fall inside the
+# world's windows: a load of 164.39 inside a receiver's (162.3 to 164.7 MHz), a process of 400
+# to 413 MB inside those around 400 to 413 MHz.
+MACHINE = {"GET /health": ("system", "memory", "history")}
+
+
+def machine_apart(key: str, data: Any) -> Any:
+    """Route ``key``'s answer without the blocks that hold this machine's measures of itself
+    (``MACHINE``), each as a whole; any other answer as it is."""
+    if not isinstance(data, dict) or key not in MACHINE:
+        return data
+    return {f: v for f, v in data.items() if f not in MACHINE[key]}
+
+
+def told_of(key: str, data: Any, k: Walk) -> list[str]:
+    """The places route ``key``'s answer ``data`` says as ``told`` reads it."""
+    return found(json.dumps(machine_apart(key, data), ensure_ascii=False), k.hz, k.forms)
 
 
 def own_frequency_apart(status: int, data: Any, sent: Any) -> Any:
@@ -707,6 +729,21 @@ def detector_checked(k: Walk) -> None:
     in every form (``every_form``) and, of a place that spans, a number near each edge inside it
     where the kind there isn't given; a band plan's own edge is not, nor a log line's measure
     (``unmeasured``)."""
+    # A load, a process and memory whose figures fall inside the world's windows: the detector
+    # reads them as places, so the walk leaves this machine's measures out of what it reads
+    # (``told``), and only those.
+    measures = {
+        "system": {"load_1m": 164.39, "process": {"rss_mb": round(TUNED_HZ / 1e6, 1)}},
+        "memory": {"wavescribe_gb": 164.39},
+        "history": [{"t": 1.0, "cpu": 164.39}],
+    }
+    for block, measure in measures.items():
+        assert found(json.dumps({block: measure}), k.hz, k.forms), block
+    place = {"problem": f"{mhz_text(TUNED_HZ / 1e6)} MHz"}  # beside them, a place
+    said = {h.split(":")[0] for h in found(json.dumps(place), k.hz, k.forms)}
+    raw = {h.split(":")[0] for h in found(json.dumps({**measures, **place}), k.hz, k.forms)}
+    assert said and raw > said, (raw, said)
+    assert {h.split(":")[0] for h in told_of("GET /health", {**measures, **place}, k)} == said
     for place, values in k.hz.items():
         for v in values:
             assert len(mhz_text(v / 1e6).replace(".", "").strip("0")) >= 4, (place, v)

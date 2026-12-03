@@ -32,7 +32,7 @@ file changes in the same commit.
 ```
 
 Alerts read the source-language text and never wait for a translation. Translation, questions
-and summaries share one LLM queue, off the alert path. Everything heard lands in one SQLite
+and summaries share one LLM queue, off the alert path. Everything kept lands in one SQLite
 store, which the page, the feed, the API and the CLI read.
 
 ## Layers

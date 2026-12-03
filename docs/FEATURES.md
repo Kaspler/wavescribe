@@ -291,8 +291,8 @@ the short version.
 
 ## Privacy and kinds of radio
 
-- **[Local by design](GETTING_STARTED.md#questions)**: the models run on your Mac, with no
-  account and no telemetry, and nothing is sent unless you set it up.
+- **[Local by design](GETTING_STARTED.md#questions)**: out of the box the models run on your Mac,
+  with no account and no telemetry, and nothing is sent unless you set it up.
 - [The assistant can run elsewhere](MODELS.md#run-a-job-somewhere-else) if you choose, in a
   model program you run or on an online service with your own key; only broadcast radio's words
   go there unless you allow another kind: `wavescribe jobs`.

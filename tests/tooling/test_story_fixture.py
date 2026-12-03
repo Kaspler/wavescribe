@@ -5,6 +5,7 @@ clock. The story here is made up for the test; a real one is kept by whoever run
 
 from __future__ import annotations
 
+import importlib
 import json
 import time
 import urllib.error
@@ -183,3 +184,10 @@ def test_a_story_that_cant_be_told_is_refused_with_where(story: Path, tmp_path: 
             load_story(story, "bad")
     with pytest.raises(StoryError, match="no scene 'missing' among its scenes"):
         load_story(story, "missing")
+
+
+def test_the_page_flows_script_loads() -> None:
+    """The nightly page flows run tests/page_flows.py as a script, which no test collects: it
+    loads, so a test file moved or renamed under it is noticed here, not on the night."""
+    flows = importlib.import_module("tests.page_flows")
+    assert flows.test_story_fixture.STORY

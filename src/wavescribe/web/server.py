@@ -2311,18 +2311,19 @@ def access_line(
     """One line for ``serve`` to print at start: who can read what, and who can ask."""
     if behind_proxy:
         who = (
-            "through the proxy, anyone can read the page (what was said, alerts, audio) without "
-            "a token (--public-read); the feed needs a token"
+            "through the proxy, anyone can read the page (what was said, alerts, audio) and "
+            "what was said through /api/v1 without a token (--public-read); the feed needs a "
+            "token"
             if public_read
-            else "through the proxy, reading the page (what was said, alerts, audio) and the feed "
-            "needs a feed token with the read scope"
+            else "through the proxy, reading the page (what was said, alerts, audio), what was "
+            "said through /api/v1 and the feed needs a feed token with the read scope"
         )
     elif host in LOOPBACK_NAMES or host == "localhost":
         return "Access: only this machine can open the page."
     else:
         who = (
-            "devices on the network read the page (what was said, alerts, audio) without a "
-            "token; the feed needs one once a token exists"
+            "devices on the network read the page (what was said, alerts, audio) and what was "
+            "said through /api/v1 without a token; the feed needs one once a token exists"
         )
     ask = (
         "other machines may ask the local model (--allow-remote-ask)"

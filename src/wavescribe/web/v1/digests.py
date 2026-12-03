@@ -118,6 +118,11 @@ def _speaking(call: Call) -> None:
         "not_set_up",
         "remote_ask_off",
         "bad_request",
+        "bad_window",
+        "bad_until",
+        "bad_id",
+        "id_in_use",
+        "no_language",
         "cancelled",
         "busy",
         "failed",
@@ -145,8 +150,9 @@ def _digest(call: Call) -> Any:
         request = hub.digester.request(body, exports, remote=not call.here)
         rid = {"id": request.id}
         digest = hub.digester.run(request, exports)
-    except RequestError as e:
-        raise Refused(400, "bad_request", str(e), **refusal.fields(e)) from None
+    except RequestError as e:  # its own code where a program tells it apart, else bad_request
+        fields = {**refusal.fields(e), **rid}
+        raise Refused(400, fields.pop("code", "bad_request"), str(e), **fields) from None
     except NoModel as e:  # there is one, but it couldn't be loaded: why, in plain words
         raise Refused(409, "no_model", str(e), **rid) from None
     except Unavailable as e:

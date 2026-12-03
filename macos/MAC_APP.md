@@ -51,7 +51,7 @@ it:
   **Make Text Bigger** (⌘+), **Make Text Smaller** (⌘−) and **Actual Size** (⌘0), kept for next
   time; **Enter Full Screen**.
 - **File:** **Add a Station from the Internet…** (⌘N) or **from the Radio…** (⇧⌘N).
-- **Edit → Find…** (⌘F): search everything heard.
+- **Edit → Find…** (⌘F): search everything kept.
 - **Radio:** **My Setup**, **Add a Receiver…**, **Look Around** and **Caught**; **Stop Sound**
   (⌘.) stops what this window plays, and writing goes on.
 - **Wavescribe → Settings…** (⌘,): its Settings.
@@ -153,7 +153,7 @@ the newer one opened it (what was heard since isn't in it):
 ## The command line
 
 The app carries Wavescribe's `wavescribe` command. **Copy Command-Line Tool Path** copies its
-full path; run it in Terminal, and it works on what the app has heard: `search`, `alerts`,
+full path; run it in Terminal, and it works on what the app keeps: `search`, `alerts`,
 `follow`, `digest` and the others in [COMMANDS.md](../docs/COMMANDS.md). To type just
 `wavescribe`, link it into a folder on your `PATH`:
 
@@ -184,8 +184,8 @@ itself.
    install`), remove it first, while the app is still there: `wavescribe service uninstall`.
 2. **Quit Wavescribe** in its menu (⌘Q).
 3. Drag **Wavescribe** from Applications to the Bin.
-4. Delete what it kept. **This deletes your stations, settings, everything heard and the
-   downloaded models**, for good. In Terminal:
+4. Delete what it kept. **This deletes your stations, settings, what was said and its sound,
+   and the downloaded models**, for good. In Terminal:
 
    ```sh
    rm -rf ~/Library/"Application Support"/Wavescribe ~/Library/Caches/Wavescribe \

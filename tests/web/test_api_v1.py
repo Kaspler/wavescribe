@@ -595,6 +595,26 @@ def test_digests_pass_the_questions_gate_and_reading_aloud_is_a_control_from_her
     assert (status, data["code"]) == (403, "remote_ask_off")
 
 
+def test_a_digest_asked_for_wrongly_says_what_to_change_by_its_own_code(node: Running) -> None:
+    """400, with the code a program and the page tell the mistakes apart by (``max_minutes``
+    with a window too long), and ``bad_request`` for one no code names."""
+    import dataclasses
+
+    hub = node.app.hub
+    entry = dataclasses.replace(hub.plan.mt[0], backend="mlx-lm")  # an LLM translator
+    hub.plan = dataclasses.replace(hub.plan, mt=(entry, Path()))
+    page = {"X-Wavescribe": "1"}
+    status, data, _ = call(
+        node, "POST", "/digest", body={"stations": ["a"], "minutes": 5000}, headers=page
+    )
+    assert (status, data["code"], data["max_minutes"]) == (400, "bad_window", 1440), data
+    later = {"stations": ["a"], "until": time.time() + 600}
+    status, data, _ = call(node, "POST", "/digest", body=later, headers=page)
+    assert (status, data["code"]) == (400, "bad_until"), data
+    status, data, _ = call(node, "POST", "/digest", body={"stations": ["zz"]}, headers=page)
+    assert (status, data["code"], data["error"]) == (400, "bad_request", "unknown station 'zz'")
+
+
 def test_kept_summaries_say_an_ai_model_wrote_them_and_which(node: Running) -> None:
     from tests.alerts.test_past_summaries import made
 

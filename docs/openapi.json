@@ -3606,7 +3606,7 @@
             }
           }
         },
-        "description": "It waits for the model, a few minutes at most while live translation goes first; a digest not made in time, or finding the line full, is 503 `busy` with `retry_after_s`. From another machine it covers only what may leave this one, a few hours at most.\n\nRefusal codes: `no_store`, `no_llm`, `no_model`, `not_set_up`, `remote_ask_off`, `bad_request`, `cancelled`, `busy`, `failed`, `slow_down`, `here_only`, `scope`, `terms`.",
+        "description": "It waits for the model, a few minutes at most while live translation goes first; a digest not made in time, or finding the line full, is 503 `busy` with `retry_after_s`. From another machine it covers only what may leave this one, a few hours at most.\n\nRefusal codes: `no_store`, `no_llm`, `no_model`, `not_set_up`, `remote_ask_off`, `bad_request`, `bad_window`, `bad_until`, `bad_id`, `id_in_use`, `no_language`, `cancelled`, `busy`, `failed`, `slow_down`, `here_only`, `scope`, `terms`.",
         "x-refusals": [
           "no_store",
           "no_llm",
@@ -3614,6 +3614,11 @@
           "not_set_up",
           "remote_ask_off",
           "bad_request",
+          "bad_window",
+          "bad_until",
+          "bad_id",
+          "id_in_use",
+          "no_language",
           "cancelled",
           "busy",
           "failed",

@@ -390,8 +390,9 @@ outputs and tokens, with a token whose scope you choose ([API.md](API.md)).
 
 ## Security notes
 
-- What the agent may do is its token's scope: a `read` token changes nothing. The tools a token
-  may not use aren't offered, and the API refuses them anyway.
+- What the agent may do is its token's scope: a `read` token reads, asks, and asks for or cancels
+  a digest, and changes nothing else. The tools a token may not use aren't offered, and the API
+  refuses them anyway.
 - Requests go straight to Wavescribe, never through a proxy set for the Mac, and never follow a
   redirect: the token goes to that address and nowhere else.
 - The token is read from a file (mode 0600, as `token make --out` writes it), never from the

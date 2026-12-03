@@ -37,9 +37,9 @@ Where the page's reads need no token (on the Wavescribe machine, under `serve --
 network, and through a proxy only with `serve --public-read`), a request with no token reads along:
 on the routes that give what was said (`GET /api/v1/`, `/utterances`, `/utterances/days`,
 `/search`, `/alerts`, `/alerts/{id}`, `/digests` and `/digests/{id}`) it is given what a `read`
-token used from another machine is, and it asks a question or for a digest (`POST /api/v1/ask`,
-`/digest`, `/digest/{id}/cancel`) only with the page's header and, from another machine,
-`serve --allow-remote-ask`. Every other route asks it for a token, and it changes nothing.
+token used from another machine is, and it asks a question, or asks for or cancels a digest
+(`POST /api/v1/ask`, `/digest`, `/digest/{id}/cancel`), only with the page's header and, from
+another machine, `serve --allow-remote-ask`. Every other route asks it for a token.
 
 A token has one or more scopes:
 
@@ -313,7 +313,7 @@ sentence for a person; `code` is for the program.
 | 400 | `bad_request` | a parameter or a body field the route declares doesn't fit it (missing where it is required, of a wrong type, out of its bounds), a parameter it doesn't take, or a body field it doesn't take where it lists all it takes (such as `POST /api/v1/terms/accept`); `fields` lists each |
 | 400 | `bad_json` | the body isn't JSON |
 | 400 | `bad_station`, `bad_tz` | a window of lines or the days asked of no one station, or of Caught on the air with other stations; a time zone this machine doesn't know |
-| 401 | `token_required`, `bad_token` | no token, or one that doesn't exist (revoked, or not whole) |
+| 401 | `token_required`, `bad_token` | no token, or one that doesn't exist (revoked, or not whole); an Authorization header that holds no `Bearer <token>` is a bad token, never a request without one |
 | 403 | `remote_off` | a `control` or `admin` token made for the Wavescribe machine, used from elsewhere |
 | 403 | `scope` | the token's scopes don't include `needs` |
 | 403 | `not_given` | the request aims at a frequency of a kind of radio the token isn't given, named in `kind`; nothing is done ([What a token sees](#what-a-token-sees)) |
@@ -349,13 +349,15 @@ sentence for a person; `code` is for the program.
 
 ## What a token sees
 
-A token limits what a program does through `/api/v1` and `/feed/v1`. The page needs no token: its
-own API (`/api/manage/…`), and `/api/v1` asked with no token, answer any program on this machine
-that sends its `X-Wavescribe` header, with all the page shows and does. So a token limits a program
-on another machine, or one on this machine that sends a token to `/api/v1`. Where the page's reads
-need no token, a request to `/api/v1` with none, and without that header, reads along: what was
-said, as a `read` token used from another machine reads it, on the routes [Tokens](#tokens) lists,
-and nothing else.
+A token limits what a program does through `/api/v1` and `/feed/v1`. The page needs no token: a
+program on this machine, not through a proxy, that sends the page's `X-Wavescribe` header is
+answered by the page's own API (`/api/manage/…`) as the page is, and by `/api/v1` with no token as
+an `admin` token made with `--all-kept` is, which makes no `admin` token, nor a `control` token for
+other machines (`remote`). So a token limits a program on another machine, or one on this machine
+that sends a token to `/api/v1`. Where the page's reads need no token, a request to `/api/v1` with
+none reads along, from this machine without that header, and from another machine with it or
+without: what was said, as a `read` token used from another machine reads it, and a question or a
+digest where [Tokens](#tokens) says, on the routes it lists and no other.
 
 A token is given some kinds of radio, whatever its scope. One made with `--all-kept` and used on
 this machine is given every kind and reads everything kept, as the page does. Any other token,

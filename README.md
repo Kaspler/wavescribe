@@ -36,14 +36,15 @@ follow official warnings and the emergency services.
 - **What's on the air.** A scan or a look around on the Radio screen finds the signals near you
   and names FM stations from their RDS, with a live waterfall for each receiver.
 - **Text and sound kept** for as long as you choose. Any line plays again from its moment, and
-  search covers everything heard, in its own words and in translation.
+  search covers everything kept, in its own words and in translation.
 - **Ask and summaries.** An answer to a plain-language question cites the stations and moments it
   rests on; a summary gives a few points from what was said while you were away *(experimental)*.
 - **Alerts.** Keyword rules match the station's own words; rules in plain language let the local
   model judge what was said. Alerts go to the page, Mac notifications and spoken alerts, a phone
   through ntfy, a webhook, or a Meshtastic® mesh *(experimental, not yet tried on real nodes)*.
-- **Local models, no account.** Every model runs on your own computer, with no telemetry; nothing is
-  sent anywhere unless you set it up, and with a receiver it needs no internet after the downloads.
+- **Local models, no account.** Out of the box every model runs on your own computer, with no
+  telemetry; nothing is sent anywhere unless you set it up, and with a receiver it needs no internet
+  after the downloads.
 - **A server with an API.** `wavescribe serve` runs without a screen, or as a background service
   started at login; programs drive it over HTTP, and webhooks send them alerts or every line.
 - **Reading on other devices.** Phones, tablets and other computers on the same network read

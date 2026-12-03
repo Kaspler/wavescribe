@@ -31,7 +31,7 @@ b42aa57cf6647f37e112dd56a9c2e3184016bfc9 frontend/src/help/firstVisit.css
 00b13543c8f4e6310bb402b80eeb8236d72d53bb frontend/src/help/help.css
 c73507d9bc431ec48c034b2482de3d76f20b4020 frontend/src/help/links.ts
 4a93beb0ef7755faf877e0d63b70e1f415abd267 frontend/src/help/markdown.ts
-f12db5b3d3df57fdf9fc3031340d88a3f9537b59 frontend/src/help/notes.ts
+fdc0c17019f8a968bf159e3a06dd83239ad3874b frontend/src/help/notes.ts
 bd220f9e120c0a77f924ff80dc381154629c7572 frontend/src/help/screens.ts
 6ea95b076c1507d8d3613712309ce890abe0ed19 frontend/src/journey/Journey.tsx
 c96695d22a342f21a99a61ef412dd8aebd683da5 frontend/src/journey/art/amateurs.svg
@@ -79,7 +79,7 @@ cd7636961a4e43efed1a72ea83dedcd0ff41dd39 frontend/src/lib/pick.ts
 54bede07d989eb412164f319b925522bc01c08d6 frontend/src/lib/recheck.ts
 0c83457af9b68c4118840b25b7089a31eb13f488 frontend/src/lib/retention.ts
 bd2e4d542b255903b9e6bec4d6219da24dc39809 frontend/src/lib/retry.ts
-000c05de9ee4188b412baf1b88f167f56d2dfc1e frontend/src/lib/router.ts
+1da9704062eb7a685fbbe83062631b2da455efe1 frontend/src/lib/router.ts
 a9ae70f3b2f658def50af1f44826a46bf151f411 frontend/src/lib/startRefusal.ts
 601fd5d1b15b27bd5ffdf32c446be6163bb01408 frontend/src/lib/station.ts
 70802b9e93f7f80707ea1231b030b063432bc00e frontend/src/lib/stopSound.ts
@@ -288,13 +288,13 @@ a5d58a5c4728482515e4eacd010cf14d905fb740 frontend/src/radio/tune.ts
 36b616df673437cbcd23838b3133c7f0fc3a23fb frontend/src/reading/Column.tsx
 7eeb2670f3415cd3b942063b5ee39ddbb0525c76 frontend/src/reading/FirstRun.tsx
 619eaa37c92dd2a7f7e46f1ef498f378784fa593 frontend/src/reading/FirstScreen.tsx
-574e771048a1a23c1c26eac35b63f25a7e5b79c2 frontend/src/reading/Header.tsx
+118cb631d404b5b0233a0a0e0942c2f24fe0daaa frontend/src/reading/Header.tsx
 cfa7738731177710e26e9a0f94dd7e7aa68e36b3 frontend/src/reading/LaterNote.tsx
 014d14b3abccc2e629170246a65be9c85729d1a1 frontend/src/reading/LlmOffer.tsx
 87d2cc922f9d54a99acc8f8fe4119f22175f9a03 frontend/src/reading/PhoneList.tsx
 2f1130c0aad83760a89bb2c88c7d262fa2c32a46 frontend/src/reading/Rack.tsx
 d72ce4956ef27acdb7d72dd4e09f848191ec2a4f frontend/src/reading/Reading.tsx
-fe5daea2a2d777708849dfd1ecc17edda8c8c43b frontend/src/reading/Search.tsx
+4f47a2d192856331caade4c31364435897cfc438 frontend/src/reading/Search.tsx
 3f6f539cb902c840391845bd040b36b4872b41b1 frontend/src/reading/Settings.tsx
 bd2c39439ce1752b5ddc4a8de705208ab24938ce frontend/src/reading/StationMenu.tsx
 a8ca9d475daa25b43c345a01afc0874f9cd3f7d9 frontend/src/reading/Summary.tsx
@@ -314,7 +314,7 @@ c1844dfcc954dbdde6e86c3bbd0a29268d61ec64 frontend/src/reading/reading.css
 c4943f1cff6787a9c6d1f34d88f52d058f011730 frontend/src/reading/ruleMutes.ts
 93792b78d33bf646c18c7ddb0181edea5d52d1ea frontend/src/reading/rulesNote.ts
 f30d26bc749e4c0e004c44d0a0e42193b46e9663 frontend/src/reading/stampMargin.ts
-579d1c0bd4d310d0eddeda5daa90710f9d341129 frontend/src/reading/strings.ts
+b0c7c6bc455f6235ac391d6936f67b037475df08 frontend/src/reading/strings.ts
 bdd7d86ca204fe2d4c0c83703c8fcf8799335668 frontend/src/reading/summaries.ts
 681ef08c60a39c95c61ad5bcfdd41d5db8a9ee64 frontend/src/reading/text.tsx
 7826f94af515548154070b89a20f835f40d4e2e5 frontend/src/shell/DisplayPage.tsx

@@ -346,9 +346,9 @@ log.
 
 ## `wavescribe search`
 
-`search WORDS` searches everything heard so far, originals and translations, oldest match
-first. A word matches at the start of a word (`*word`: anywhere in one); words in double
-quotes are a phrase, quoted again for the shell: `'"boil water"'`. Exit code 1 with no match.
+`search WORDS` searches everything kept, originals and translations, oldest match first. A word
+matches at the start of a word (`*word`: anywhere in one); words in double quotes are a phrase,
+quoted again for the shell: `'"boil water"'`. Exit code 1 with no match.
 
 | Option | What it does |
 |---|---|

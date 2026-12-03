@@ -1,4 +1,4 @@
-// Search everything heard (SQLite FTS5 on the source text and every translation).
+// Search everything kept (SQLite FTS5 on the source text and every translation).
 import { useEffect, useState } from "react";
 import { playReplay } from "../lib/audio";
 import { fetchRead } from "../lib/auth";

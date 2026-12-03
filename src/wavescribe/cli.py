@@ -1648,7 +1648,7 @@ def build_parser() -> argparse.ArgumentParser:
     add_setup_parser(sub)
     add_doctor_parser(sub)
 
-    p = sub.add_parser("search", help="search everything heard so far, in any language")
+    p = sub.add_parser("search", help="search everything kept, in any language")
     p.add_argument(
         "query",
         nargs="+",

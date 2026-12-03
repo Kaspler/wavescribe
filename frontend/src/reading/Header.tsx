@@ -350,7 +350,7 @@ function AlertsToggle({ inRead }: { inRead: boolean }) {
   );
 }
 
-/** One field: Enter searches everything heard; ⌘Enter (or the second option) asks. */
+/** One field: Enter searches everything kept; ⌘Enter (or the second option) asks. */
 /** Search or ask: one field (Read's own bar takes it too, shell/ReadBar.tsx). */
 export function CommandField() {
   useTopics("state");

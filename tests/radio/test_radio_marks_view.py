@@ -13,6 +13,7 @@ import math
 import sqlite3
 import time
 from pathlib import Path
+from typing import Any
 
 import pytest
 
@@ -280,6 +281,18 @@ def test_a_voice_already_talking_when_the_window_lands_is_an_active_mark(
 
 
 GIVEN = frozenset({"broadcast", "amateur"})  # as the barred token is given
+# When a look was made or a mark seen: a clock's reading, never a place, though its digits can
+# hold one (a look at 1796259164.63 holds the place 164.6 MHz written to one decimal).
+TIMES = ("t", "first_seen", "last_seen", "last_active")
+
+
+def times_apart(x: Any) -> Any:
+    """``x`` without the times in it, at any depth: what can hold a place."""
+    if isinstance(x, dict):
+        return {k: times_apart(v) for k, v in x.items() if k not in TIMES}
+    if isinstance(x, list):
+        return [times_apart(v) for v in x]
+    return x
 
 
 def test_the_marks_give_no_mark_and_no_place_of_a_kind_not_given(
@@ -305,10 +318,12 @@ def test_the_marks_give_no_mark_and_no_place_of_a_kind_not_given(
         assert not any({"lo_hz", "hi_hz"} & set(x) for x in barred["looks"])
         assert barred["wide_ignored"] <= every["wide_ignored"]
         assert barred["steady_ignored"] <= every["steady_ignored"]
-        text = json.dumps(barred)
-        # Each way a place is written, but those to two decimals, which a time can hold.
-        forms = [f for fs in w.forms.values() for f in fs if len(f.rpartition(".")[2]) != 2]
+        text = json.dumps(times_apart(barred))
+        forms = [f for fs in w.forms.values() for f in fs]  # each way a place is written
         assert [f for f in forms if f in text] == []
+        held = {"looks": [{"receiver": "c", "t": float(f"1796259{w.forms['receiver'][-2]}3")}]}
+        assert w.forms["receiver"][-2] in json.dumps(held)  # a time can hold a place's digits
+        assert not [f for f in forms if f in json.dumps(times_apart(held))]
         for rid in ("c", "f"):  # asked of one receiver whose place isn't told: nothing of it
             one = marks.view(0.0, math.inf, rid, kinds=GIVEN)
             assert (one["marks"], one["looks"], one["news"]) == ([], [], []), rid

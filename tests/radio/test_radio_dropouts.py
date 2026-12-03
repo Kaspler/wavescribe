@@ -23,13 +23,13 @@ from wavescribe.sources import sdr
 @pytest.fixture
 def plug(request: pytest.FixtureRequest, tmp_path: Path, monkeypatch: pytest.MonkeyPatch):
     """``plug(serial, what)``: what the dongle does from now on ("missing", "busy", "stall",
-    or "" for as normal). Stalls are noticed after two seconds, and a dongle that can't run is
-    tried every second, so that the tests take seconds."""
+    or "" for as normal). A dongle that can't run is tried every second, so that the tests take
+    seconds. A stall is noticed after ``STALL_S`` as in use: the stand-in's start (Python and
+    its imports) takes seconds on a busy machine, and a shorter wait cuts every start short."""
     started = request.getfixturevalue("sky")  # the stand-in rtl_sdr: its starts
     folder = tmp_path / "plug"
     folder.mkdir()
     monkeypatch.setenv("FAKE_RTL_PLUG", str(folder))
-    monkeypatch.setattr(sdr, "STALL_S", 2.0)
     monkeypatch.setattr(sdr, "TROUBLE_RETRY_S", 1.0)
 
     def set_plug(serial: str, what: str) -> None:

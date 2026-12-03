@@ -545,7 +545,7 @@ choices (the language you read in, the text size, the original under the transla
 
 Type in the field at the top (**Search or ask**):
 
-- **Search** finds words in everything heard, in the original and in the translations, in any
+- **Search** finds words in everything kept, in the original and in the translations, in any
   language and with or without accents. A word is found at the start of a word, so *flood*
   finds *floods* and *flooding* but *eau* doesn't find *niveau*; put a `*` in front (`*eau`) to
   find it anywhere inside words. Put words in double quotes to find them as a phrase, in that
@@ -835,7 +835,7 @@ and underscores, such as `road-closed`) before it is first saved.
   `uv run wavescribe alerts rules` to see which are muted.
 - **Try a sentence**, as the radio would say it, to see which word rules would fire. Nothing is
   raised. In the Terminal: `uv run wavescribe alerts check "la carretera está cortada"
-  --language es-ES`; `uv run wavescribe alerts replay` runs everything heard so far through the
+  --language es-ES`; `uv run wavescribe alerts replay` runs everything kept so far through the
   rules and counts what they would have announced.
 - **In `config/alerts.toml`** every rule is a `[[rule]]` with an `id` and a `severity` (medium
   when left out). A keyword rule has `topics` from the packs, its own words per language
@@ -1154,9 +1154,9 @@ newest 200 at most, and only this Mac sees one made from radio that stays on it
 If the disk fills up, Wavescribe keeps listening, showing what is said and raising alerts,
 but keeps nothing new: the header and Settings → **Health** say so, with what to do (free some
 space, or keep less sound), and keeping starts again by itself once there is room.
-To delete everything heard, stop Wavescribe and delete the `data` folder. Models live in the
-`models` folder and in `~/.cache/huggingface`; [Removing Wavescribe](#removing-wavescribe) says
-how to remove them.
+To delete what was said, its sound, the alerts and the summaries, stop Wavescribe and delete the
+`data` folder (stations and settings stay in `config`). Models live in the `models` folder and
+in `~/.cache/huggingface`; [Removing Wavescribe](#removing-wavescribe) says how to remove them.
 
 **Settings and data in another folder.** The folder that holds `config`, `data` and `models` is
 Wavescribe's *home*. It is the folder you start Wavescribe in, unless `--home` or the
@@ -1387,7 +1387,7 @@ safe to run while Wavescribe is running. The one exception is asked for by name:
 | A receiver hears nothing, or not much | Press [**Check Receiver A**](#check-a-receivers-setup) (under *Check it*) beside it in Radio → **My setup**: it says what is wrong and what to try. |
 | A scan finds few stations | Extend the antenna to about 75 cm, stand it upright near a window and away from the Mac. |
 | A scan finds stations everywhere, or they sound distorted | The gain is too high: lower it under the receiver's Details in Radio → **My setup**. |
-| Too many alerts | Raise the rule's severity threshold, turn on **Let the model confirm**, or use more specific phrases. `uv run wavescribe alerts replay` shows what a draft rule would have announced on everything heard so far. |
+| Too many alerts | Raise the rule's severity threshold, turn on **Let the model confirm**, or use more specific phrases. `uv run wavescribe alerts replay` shows what a draft rule would have announced on everything kept so far. |
 | No notifications | Check System Settings → Notifications for Script Editor or your terminal app (Wavescribe's notifications come through it), then run `uv run wavescribe alerts test`. |
 | Internet stations keep stopping | They need the internet; Wavescribe reconnects by itself when it comes back. |
 | Wavescribe stops at once, saying its data *was written by a newer Wavescribe* | A newer version opened this data folder and upgraded it, and this one can't read it. Use the version it names, or a newer one; or choose another folder for Wavescribe's data (`--home`, or `WAVESCRIBE_HOME`). Nothing in the folder was changed. The newer version kept a copy of the data as it was before, `data/wavescribe.schema-<N>.db`: to go back to this version with it (without what was heard since), stop Wavescribe, move `data/wavescribe.db` (with its `-wal` and `-shm` files) into another folder, and rename the copy `data/wavescribe.db`. |
