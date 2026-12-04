@@ -19,6 +19,12 @@ from wavescribe.outside import JOBS, SOURCES
 from wavescribe.outside.source import FALLBACKS
 
 PATH = "/api/v1/jobs"  # as the person on this machine, or as the token says
+# A token without admin isn't given a job's address, its key, or what is wrong with its
+# settings (outside/manage.py ADMIN_ONLY): said as not shown, never printed as a fact.
+NOT_SHOWN = (
+    "This token doesn't show a job's address, its key or what is wrong with its settings: "
+    "an admin token does."
+)
 
 
 class _Here:
@@ -172,6 +178,8 @@ def cmd_jobs(args: argparse.Namespace) -> int:
                 )
             else:
                 key = {"key": _key_from_input()}
+                if not key["key"]:
+                    raise manage.JobError("No key was given, so nothing was changed.", "bad_key")
                 out = _do(
                     args,
                     lambda c: c.post(f"{PATH}/{job}/key", key),
@@ -211,6 +219,7 @@ def cmd_jobs(args: argparse.Namespace) -> int:
             from wavescribe.invocation import typed
             from wavescribe.radio.confirmations import says
 
+            assert args.cls is not None  # argparse fills a state only after a kind
             print(
                 f'wavescribe: it waits until you confirm "{says(args.cls, "send_out")}": '
                 f"{typed(f'radio confirm {args.cls} send-out')}",
@@ -261,8 +270,12 @@ def render(action: str, out: dict[str, Any]) -> str:
         if out.get("ok"):
             listed = "" if out.get("model_listed", True) else " (the model isn't in its list)"
             lines.append(f"It answers: {out.get('answer', '')!r} in {out.get('ms', 0)} ms{listed}.")
-        else:
-            lines.append(f"It doesn't answer: {out.get('error', 'no built-in model')}.")
+        elif out.get("error"):
+            lines.append(f"It doesn't answer: {out['error']}.")
+        elif out.get("where") == "built_in":
+            lines.append("It doesn't answer: no built-in model.")
+        else:  # why is the address's, which this token isn't given
+            lines.append("It doesn't answer; this token doesn't show why: an admin token does.")
     elif action == "online":
         allowed = [c for c, v in (out.get("classes") or {}).items() if v.get("online")]
         lines.append(f"Sent online when a job runs there: {', '.join(allowed)} radio.")
@@ -322,10 +335,23 @@ def _job_lines(job: str, st: dict[str, Any]) -> list[str]:
     if where == "built_in":
         return [f"{job}: the built-in model."]
     kind = "online" if st.get("online") else "a model program you run"
+    if "address" not in st:  # a token without admin: where in words only
+        where_words = st.get("place_words") or "(where not shown)"
+        out = [f"{job}: {st.get('model')} {where_words}, {kind}; not tested by Wavescribe."]
+        out.append(f"  {NOT_SHOWN}")
+        return out + _state_lines(st)
     out = [
         f"{job}: {st.get('model')} at {st.get('address')}, {kind}; {_key_words(st.get('key'))}"
         "; not tested by Wavescribe."
     ]
+    out += _state_lines(st)
+    if st.get("error"):
+        out.append(f"  Its settings can't be used ({st['error']}): it runs built in.")
+    return out
+
+
+def _state_lines(st: dict[str, Any]) -> list[str]:
+    out = []
     state = st.get("state")
     if state == "on_built_in":
         out.append(f"  On the built-in model for now: {st.get('why')}")
@@ -333,8 +359,6 @@ def _job_lines(job: str, st: dict[str, Any]) -> list[str]:
         out.append(f"  Not running: {st.get('why')}")
     if st.get("note"):
         out.append(f"  {st['note']}")
-    if st.get("error"):
-        out.append(f"  Its settings can't be used ({st['error']}): it runs built in.")
     return out
 
 

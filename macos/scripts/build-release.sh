@@ -20,7 +20,7 @@
 # The release's tag is the version's: 0.1.0a2 is v0.1.0-alpha.2, 1.2.0rc1 is v1.2.0-rc.1.
 RELEASE_VERSION="$(project_version)"
 WANT="$(release_tag "${RELEASE_VERSION}")"
-TAG="$(git -C "${REPO_DIR}" describe --tags --exact-match HEAD 2>/dev/null || true)"
+TAG="$(head_tag)"
 [[ -z "${TAG}" || "${TAG}" == "${WANT}" ]] ||
     die "the checkout is at ${TAG}, and version ${RELEASE_VERSION} is released as ${WANT}"
 # At the tag, the version itself; elsewhere a test build's, with the commit (common.sh), which
@@ -51,7 +51,7 @@ git -C "${REPO_DIR}" archive --format=tar.gz --prefix="wavescribe-${VERSION}-mac
 ) > "${RELEASE}/Wavescribe-${VERSION}-app-files.txt"
 (cd "${RELEASE}" && shasum -a 256 -- * > SHA256SUMS)
 
-REPOSITORY="$(sed -n 's/^Repository = "\(.*\)"$/\1/p' "${REPO_DIR}/pyproject.toml" | head -1)"
+REPOSITORY="$(project_repository)"
 DMG="Wavescribe-${VERSION}.dmg"
 say "done"
 echo

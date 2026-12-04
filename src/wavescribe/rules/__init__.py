@@ -87,7 +87,7 @@ class KeywordPack:
         return cls(
             language=raw["language"],
             topics=_groups(raw.get("topics"), f"{path}: topics", 'water = ["corte de água"]'),
-            places=_groups(raw.get("places"), f"{path}: places", 'local = ["Vila Nova"]'),
+            places=_groups(raw.get("places"), f"{path}: places", 'local = ["Vila Exemplo"]'),
         )
 
 
@@ -331,7 +331,7 @@ class RuleSet:
         cls,
         alerts: dict[str, Any],
         keywords_dirs: Sequence[Path],
-        page_rules: list[Mapping[str, Any]] = (),  # type: ignore[assignment]
+        page_rules: Sequence[Mapping[str, Any]] = (),
         disabled: tuple[str, ...] = (),
     ) -> RuleSet:
         """The rules of ``alerts`` and the page's, with the keyword packs in ``keywords_dirs``,

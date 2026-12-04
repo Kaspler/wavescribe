@@ -23,6 +23,8 @@ demodulator (``LiveReceiver``) sits on the dongle beside the stations, as the ha
 and keeps the dongle on while it plays; when it stops, the dongle is let go unless something
 else started on it. A new ear replaces the one playing, on the same audio.
 
+Any frequency a receiver reaches plays, as on an ordinary radio: digital radio too, which
+sounds like noise, since nothing here decodes it (``offers.DIGITAL_NOTE``, beside Hear it).
 Hearing a frequency that isn't kept needs its class confirmed, as Keep and Listen ask
 (``acknowledge``, remembered for the run). Nothing of the ear is written: not its sound, not
 its words.
@@ -62,12 +64,16 @@ from wavescribe.dsp import (
 )
 from wavescribe.log import event
 from wavescribe.radio.bandplan import (
+    centre_off,
+    hear_squelch_db,
     kind_given,
     logged_centre,
     logged_where,
     lookup,
     may_tell_where,
     mhz_text,
+    note_at,
+    one_path,
 )
 from wavescribe.radio.hearing import LEVEL_S, NOISE, WFM_HALF_HZ, Hearing, over_floor
 from wavescribe.radio.live import (
@@ -88,6 +94,7 @@ from wavescribe.radio.words import (
     joined,
     receiver_name,
     sentence,
+    squelch_said,
     them,
     told_names,
 )
@@ -174,17 +181,21 @@ def _class_of(t: Tuning, region: str) -> tuple[str, str | None]:
     return (heard.privacy, heard.id) if heard else ("private", None)
 
 
-def _played(t: Tuning, privacy: str) -> None:
-    """Refused (``fact``) where the kind of radio is never played, as the page never offers it
-    (``offers.offer``, the page's rule): digital radio, which has no decoder, so its sound is
-    only noise. Tuning it by hand is still possible: a band plan can be wrong where you are."""
+def _not_digital(ask: ScanAsk, region: str) -> tuple[ScanAsk, int]:
+    """``ask`` without its channels of digital radio, and how many there were: nothing here
+    decodes it, so nobody is ever heard talking there. Hear it plays one, as any frequency.
+    Refused (``fact``) where every channel is digital: there is nothing to listen on."""
     from wavescribe.radio import offers
 
-    fact = offers.offer(privacy, "hear")["fact"]
-    if fact is not None:
+    kept = tuple(f for f in ask.freqs if _class_of(ask.tuning(f), region)[0] != "digital")
+    if not kept:
         raise RadioError(
-            f"{mhz_text(t.freq_hz / 1e6)} MHz isn't played. {fact}", "fact", kind=privacy
+            f"{SCAN} skips digital radio, and every one of those channels is digital. "
+            f"{offers.DIGITAL_NOTE} Press Hear it on one to listen yourself.",
+            "fact",
+            kind="digital",
         )
+    return dataclasses.replace(ask, freqs=kept), len(ask.freqs) - len(kept)
 
 
 def holds(cfg: SdrDevice, t: Tuning) -> bool:
@@ -237,15 +248,17 @@ class Ear:
         self, raw: dict[str, Any], *, kinds: Collection[str] | None = None
     ) -> dict[str, Any] | None:
         """Hear ``mhz`` (``POST /m/ear``) on the running receiver that holds it (``receiver``:
-        only that one), replacing what plays. Refused with a code: ``acknowledge`` (its class
+        only that one), replacing what plays. ``squelch_db``: a fixed level, None for
+        automatic, or left out for the band's (``Band.hear_squelch``: open, ``HEAR_OPEN_DB``,
+        where an ordinary radio plays hiss); a kept station's audio keeps its own. Refused
+        with a code: ``acknowledge`` (its class
         needs confirming), ``no_receiver`` (none running holds it; ``nearest`` is the receiver
         that could go there, or None), ``set_aside`` (only one set aside for another program
-        would, or the one asked for is), ``fact`` (digital radio, which is never played),
-        ``bad_frequency``, ``out_of_band``, ``bad_mode``, ``bad_squelch``, ``bad_channel``,
-        ``paused``; ``terms`` on a home where the terms of use were never accepted (terms.py).
-        ``kinds``: the kinds of radio the caller may be given (None: every kind); what it says
-        would stop, and the loan's ``paused``, name only stations of those kinds
-        (``words.told_names``)."""
+        would, or the one asked for is), ``bad_frequency``, ``not_reached``, ``bad_mode``,
+        ``bad_squelch``, ``bad_channel``, ``paused``; ``terms`` on a home where the terms of use
+        were never accepted (terms.py). ``kinds``: the kinds of radio the caller may be given
+        (None: every kind); what it says would stop, and the loan's ``paused``, name only
+        stations of those kinds (``words.told_names``)."""
         from wavescribe import terms
 
         terms.check("receiver", carrying_on=True)
@@ -256,10 +269,10 @@ class Ear:
             freq = frequency_hz(raw.get("mhz"))
         except ValueError as e:
             raise RadioError(sentence(str(e)), "bad_frequency") from e
-        try:
+        try:  # some receiver's reach: which one plays it is found below
             check_tunable(freq)
         except ValueError as e:
-            raise RadioError(sentence(str(e)), "out_of_band") from e
+            raise RadioError(sentence(str(e)), "not_reached") from e
         band = lookup(freq, region)
         mode = str(raw.get("mode") or (band.mode if band and band.mode else "nfm"))
         if mode not in MODES:
@@ -269,13 +282,14 @@ class Ear:
             squelch_db = float(squelch) if squelch not in (None, "") else None
         except (TypeError, ValueError) as e:
             raise RadioError("The squelch is a level in dB, e.g. -40.", "bad_squelch") from e
+        if "squelch_db" not in raw:  # not chosen: the band's own
+            squelch_db = hear_squelch_db(band, mode)
         try:
             channel_hz = None if mode == "wfm" else _channel_hz(raw) or band_channel_hz(band, mode)
         except RadioError as e:
             raise RadioError(str(e), "bad_channel") from e
         tuning = Tuning(freq, mode, squelch_db=squelch_db, channel_hz=channel_hz)
         privacy, band = _class_of(tuning, region)  # its class, as wide as it is heard
-        _played(tuning, privacy)
         wanted = self._wanted(raw.get("receiver"))
         take = bool(raw.get("take")) or self.take() == "always"
         stop_look = bool(raw.get("stop_look"))
@@ -286,6 +300,11 @@ class Ear:
             receiver, kept, mode = self._play(
                 raw, tuning, wanted, take, stop_look, region, privacy, band, squelch_db, kinds
             )
+        # Where, only as its class lets the log say (a frequency no band plan lists counts as
+        # private radio); that no band plan lists it is said either way.
+        where = logged_where(privacy, mhz=freq / 1e6, band=band)
+        if band is None:
+            where["band"] = None
         event(
             log,
             "ear_on",
@@ -293,7 +312,8 @@ class Ear:
             receiver=receiver,
             kept=kept,
             privacy=privacy,
-            **logged_where(privacy, mhz=freq / 1e6),
+            listed=band is not None,
+            **where,
         )
         self._publish()
         return self.view(kinds=kinds)
@@ -385,13 +405,14 @@ class Ear:
         one whose window holds the most (``device``: only that one), riding it if it runs or
         opening it where it is saved if it is free, as ``play`` does; never one a kept station
         needs moved, nor one a scan, the hand tuner or a look around has. The channels its window
-        doesn't hold, or holds on its centre, are left out and counted (``skipped``). Each one's
-        class needs confirming as ``play``'s does. Refused with a code: ``band`` (no receiver's
+        doesn't hold, or holds on its centre, are left out and counted (``skipped``), and so are
+        its channels of digital radio, wherever they are (``skipped_digital``). Each one's class
+        needs confirming as ``play``'s does. Refused with a code: ``band`` (no receiver's
         window holds any; ``nearest`` as ``play``'s ``no_receiver``), ``looking`` (only one a look
         around has does), ``held`` (only one a scan, the hand tuner or another program has),
         ``no_receiver`` (only one that can't run), ``set_aside`` (only one set aside for another
-        program), ``acknowledge``, ``fact`` (a channel is digital radio, wherever it is: none
-        is ever played), ``bad_frequency``, ``bad_mode``, ``bad_channel``, ``paused``;
+        program), ``acknowledge``, ``fact`` (every channel is digital radio: nobody is heard
+        talking there), ``bad_frequency``, ``bad_mode``, ``bad_channel``, ``paused``;
         ``terms`` as ``play``'s."""
         from wavescribe import terms
 
@@ -408,8 +429,7 @@ class Ear:
         except LiveError as e:
             raise RadioError(str(e), e.code) from e
         region, _ = self.app.radio.region()
-        for f in ask.freqs:
-            _played(ask.tuning(f), _class_of(ask.tuning(f), region)[0])
+        ask, digital = _not_digital(ask, region)
         wanted = self._wanted(raw.get("device") or raw.get("receiver"))
         ack, classes = bool(raw.get("acknowledge")), {}
 
@@ -439,6 +459,7 @@ class Ear:
             self._begin(rx, None, t, ask.mode, None, *classes[first])
             assert self._state is not None
             self._state["_classes"] = classes
+            self._state["_digital"] = digital
         event(
             log,
             "ear_scan",
@@ -446,6 +467,7 @@ class Ear:
             mode=ask.mode,
             channels=len(scan.freqs),
             skipped=scan.skipped,
+            skipped_digital=digital,
             locked_out=len(scan.locked_out),
         )
         self._publish()
@@ -503,6 +525,7 @@ class Ear:
             scan = rx.scan if rx is not None and state["stopped"] is None else None
             out["scan"] = scan.to_dict(self._clock()) if scan is not None else None
             out["skipped"] = scan.skipped if scan is not None else None
+            out["skipped_digital"] = state.get("_digital", 0) if scan is not None else None
         live = state["stopped"] is None
         out["retention"] = self._retention(state["kept"] if live else None, kinds)
         signal = squelch = rds = None
@@ -515,6 +538,10 @@ class Ear:
             squelch = h.squelch_open if state["mode"] != "wfm" else None
             rds = h.rds if state["mode"] == "wfm" else None
         out.update(signal_db=signal, squelch_open=squelch, rds=rds)
+        # Its own squelch, where it demodulates (not a kept station's, which keeps its own):
+        # said while closed, with the level that opens it.
+        own = live and state["kept"] is None and state["mode"] != "wfm"
+        out.update(squelch_said(own, squelch))
         hearing = self._hearing if live else None
         hears = hearing.hears if hearing is not None else None
         # A scan waits on quiet channels: no station is offered meanwhile.
@@ -522,6 +549,8 @@ class Ear:
         nearest = self._nearest_mark(state["_tuning"], kinds) if offer else None
         level = hearing.level if hearing is not None else None
         out.update(over_floor_db=level, hears=hears, nearest_mark=nearest)
+        # Where voice is single sideband: listening in AM gives noise rather than words.
+        out["note"] = note_at(round(state["mhz"] * 1e6), self.app.radio.region()[0])
         out["loan"] = self._loan_view(kinds) if live else None
         return out
 
@@ -602,7 +631,7 @@ class Ear:
         another receiver, ``LOOK_IDLE_S`` after the last look at its waterfall, when it is
         unplugged or claimed, on a pause (what it paused then waits for resume) and when serve
         ends (kept as it was for the next start). ``keep_loan`` makes it a move. A loan already
-        on it (Hear it's included: it stops) is carried on. Refused with a code: ``out_of_reach``
+        on it (Hear it's included: it stops) is carried on. Refused with a code: ``not_reached``
         (its tuner can't go there), ``held``, ``set_aside``, ``looking`` (with ``left_s``;
         ``stop_look`` ends the look first), ``paused``, ``bad_frequency``. ``kinds`` as
         ``play`` takes it."""
@@ -619,9 +648,9 @@ class Ear:
             raise RadioError(sentence(str(e)), "bad_frequency") from e
         name, mhz = receiver_name(d.id), mhz_text(centre / 1e6)
         try:  # this receiver's own tuner, once known
-            check_tunable(centre, sdr.tuner_for(d.serial), f"Receiver {name}")
+            check_tunable(centre, sdr.reach(d.serial), f"Receiver {name}")
         except ValueError as e:
-            raise RadioError(sentence(str(e)), "out_of_reach", receiver=d.id) from e
+            raise RadioError(sentence(str(e)), "not_reached", receiver=d.id) from e
         take = take or self.take() == "always"
         for _ in range(2):  # a second time only after a look it was asked to stop has ended
             with self.app._lock, self._lock:
@@ -1315,8 +1344,10 @@ class Ear:
         for r in self.app.keeper.receivers(self.app.config):
             if (wanted is not None and r.id != wanted) or not r.connected:
                 continue
-            centre = within(t.freq_hz - OFF_CENTRE_HZ[t.mode], r.tunes)
-            if not holds_at(centre, r.sample_rate, t):
+            centre = within(centre_off(t.freq_hz, OFF_CENTRE_HZ[t.mode], r.switch_hz), r.tunes)
+            if not holds_at(centre, r.sample_rate, t) or not one_path(
+                r.switch_hz, t.freq_hz, centre
+            ):
                 continue  # its tuner can't be set where it hears it
             by = None if self._ours(r.id) else r.held_by or self.app.keeper.held_by(r.id)
             if by is None and self.lent_to(r.id) is None:
@@ -1691,8 +1722,10 @@ class Ear:
             if not r.free or (wanted is not None and r.id != wanted):
                 continue
             # Where its tuner can be set: never in a gap between its ranges (an E4000's)
-            centre = within(t.freq_hz - OFF_CENTRE_HZ[t.mode], r.tunes)
-            if not holds_at(centre, r.sample_rate, t):
+            centre = within(centre_off(t.freq_hz, OFF_CENTRE_HZ[t.mode], r.switch_hz), r.tunes)
+            if not holds_at(centre, r.sample_rate, t) or not one_path(
+                r.switch_hz, t.freq_hz, centre
+            ):
                 continue
             key = (r.id in writing, abs(r.center_hz - t.freq_hz), r.id)
             if best is None or key < best[0]:
@@ -1758,7 +1791,7 @@ class Ear:
     ) -> dict[str, Any] | None:
         """While only noise is heard: the nearest mark on the air now in the same receiver's
         window that may be heard (``kind_rules``' ``ear``: a kind that asks first once the
-        person has confirmed listening to it; digital radio gives no sound), the frequency
+        person has confirmed listening to it; never digital radio, only noise), the frequency
         itself left out; of those the marks give a caller given the kinds of radio ``kinds``
         (None: every kind)."""
         from wavescribe.radio import offers

@@ -40,6 +40,96 @@ const POLICIES = policiesOf(K.policies, confirmationsWith());
 const RET = { recording: true, audio_days: 7, text_days: null };
 const texts = Object.values(G.GUIDE).flatMap((g) => [g.on, g.busy, g.tip, g.does].filter(Boolean));
 
+test("where voice is mostly single sideband, the guide says the band's note in the server's words", () => {
+  const fm = band("fm");
+  // the server's note for 20 m (bandplan.SSB_NOTE), as the band carries it
+  const note =
+    "Voices here are sent in a way that can't be turned into speech here yet (single sideband): you'll hear a garbled hiss, not words.";
+  const ham = { ...fm, id: "20m", voice: "ssb", note };
+  assert.equal(G.guideOf(ham, POLICIES, RET, []).voice, note);
+  // the server's null outside such bands, or none at all: no line, whatever `voice` says
+  assert.equal(G.guideOf(fm, POLICIES, RET, []).voice, null);
+  assert.equal(G.guideOf({ ...fm, note: null }, POLICIES, RET, []).voice, null);
+  assert.equal(G.guideOf({ ...ham, note: null }, POLICIES, RET, []).voice, null);
+  // the page keeps no words of its own for it
+  assert.doesNotMatch(src("guide.ts"), /SSB_WORDS|isn't demodulated yet/);
+  // said beside what Wavescribe does, wherever the guide is
+  assert.match(
+    src("BandGuide.tsx"),
+    /\{g\.asks && <> \{g\.asks\}<\/>\}\s*\{g\.voice && <> \{g\.voice\}<\/>\}/,
+  );
+});
+
+test("shortwave and HF bands are named by family, and on the dial by their metres or MHz", async () => {
+  const B = await import("../src/manage/bands.ts");
+  const named = (id) => [B.bandName({ id, name: "plan" }), B.bandLabel({ id, name: "plan" })];
+  assert.deepEqual(named("sw-49m"), ["Shortwave radio", "Shortwave 49 m"]);
+  assert.deepEqual(named("sw-41m-americas"), ["Shortwave radio", "Shortwave 41 m"]);
+  assert.deepEqual(named("160m-wide"), ["Radio amateurs", "Amateurs 160 m"]);
+  assert.deepEqual(named("marine-hf-8"), ["Ships at sea", "Ships 8 MHz"]);
+  assert.deepEqual(named("air-hf-3-4"), ["Aircraft over the ocean", "Aircraft 3–4 MHz"]);
+  // every one of them is a band of the plan, with the guide's words
+  for (const id of [...B.SW_IDS, ...B.HAM_HF_IDS, ...B.SHIPS_HF_IDS, ...B.AIR_HF_IDS]) {
+    assert.ok(
+      PLAN.some((b) => b.id === id),
+      `${id} is a band of the plan`,
+    );
+    assert.ok(G.GUIDE[id], id);
+  }
+  // every band of the server's plan has an everyday name and a label here: a band added there
+  // without one fails here, rather than show under the plan's technical name
+  for (const b of PLAN) {
+    const none = { id: b.id, name: "\u0000" };
+    assert.notEqual(B.bandName(none), "\u0000", `${b.id} has a name`);
+    assert.notEqual(B.bandLabel(none), "\u0000", `${b.id} has a label`);
+  }
+  // the long wire is what each of them takes; medium wave's loop too
+  assert.deepEqual(G.GUIDE["sw-49m"].antennas, ["wire"]);
+  // which shortwave bands carry when, by their metres
+  assert.equal(G.GUIDE["sw-49m"].busy, "After dark: 49, 41 and 31 m. By day: 25 m and up.");
+  assert.equal(G.GUIDE["sw-13m"].busy, G.GUIDE["sw-49m"].busy);
+  assert.deepEqual(G.GUIDE.mw.antennas, ["wire", "loop"]);
+});
+
+test("medium wave and shortwave carry one experimental tag, beside the band's name in its guide card and on the tuner line, and no sentence says it", async () => {
+  const B = await import("../src/manage/bands.ts");
+  const M = await import("../src/radio/setup/model.ts");
+  const hf = new Set([
+    "mw",
+    "mw-americas",
+    ...B.SW_IDS,
+    ...B.HAM_HF_IDS,
+    ...B.SHIPS_HF_IDS,
+    ...B.AIR_HF_IDS,
+  ]);
+  // which bands: every medium wave and shortwave band of the plan, and no other
+  for (const b of PLAN) assert.equal(B.mwSw(b.id), hf.has(b.id), b.id);
+  // 10 m and citizens' band sit side by side; only the amateurs' HF band is tagged
+  assert.ok(B.mwSw("10m") && !B.mwSw("cb") && !B.mwSw("fm"));
+  assert.equal(B.EXPERIMENTAL, "experimental");
+  // no sentence carries it: the guide's lines, the picker's answer, the tuner line
+  for (const b of PLAN) {
+    const g = G.guideOf(b, POLICIES, RET, []);
+    assert.doesNotMatch(JSON.stringify(g), /experimental/, b.id);
+  }
+  assert.doesNotMatch(M.hfAdvice([0.5, 1766]), /experimental/);
+  const rx = {
+    tuner_reach: { tuner: "R828D", known: true, hf: true, paths_mhz: [] },
+    tunes_mhz: [[0.5, 1766]],
+  };
+  assert.equal(M.tunerWords(rx), "R828D tuner: 0.5–1766 MHz, medium wave and shortwave too");
+  // one Tag, as mesh alerts are tagged: beside the guide card's name, and after the tuner line
+  // where the tuner is known to reach them
+  assert.match(
+    src("BandGuide.tsx"),
+    /\{name\}\s*\{mwSw\(band\.id\) && \(\s*<>\s*\{" "\}\s*<Tag>\{EXPERIMENTAL\}<\/Tag>\s*<\/>\s*\)\}\s*<\/h1>/,
+  );
+  assert.match(
+    src("setup/MySetup.tsx"),
+    /\{tunerWords\(r\)\}\s*\{r\.tuner_reach\.known && r\.tuner_reach\.hf && \(\s*<>\s*\{" "\}\s*<Tag>\{EXPERIMENTAL\}<\/Tag>/,
+  );
+});
+
 test("every band of the plan has its words, keyed by the plan's ids, and nothing else", () => {
   assert.ok(DIAL.length >= 20);
   for (const b of PLAN) assert.ok(G.guideOf(b, POLICIES, RET, []), b.id);
@@ -298,18 +388,26 @@ test("that listening to the class asks first is said at the tick, not in the ban
     /setSaid\(\{\s+text: r\.withdrawn\s+\? stoppedWords\(r\.name, r\.stopped\)\s+: "It wasn't confirmed: nothing changed\.",\s+bad: false,?\s+\}\);/,
   );
   assert.match(
-    readFileSync(new URL("../src/radio/data.ts", import.meta.url), "utf8"),
-    /v1\(\s*"DELETE",\s+"\/api\/v1\/radio\/confirmations\/\{kind\}\/\{act\}",\s+listenTo\(kind\),?\s*\)/,
-  );
-  assert.match(
     readFileSync(new URL("../src/radio/Panel.tsx", import.meta.url), "utf8"),
     /<GuideLines\s+key=\{b\.id\}\s+band=\{b\}\s+policies=\{p\.policies\}\s+retention=\{p\.retention\}\s+onChanged=\{p\.onChanged\}\s+\/>/,
   );
   assert.equal(G.reachWords(band("fm")), "The small USB receiver reaches it.");
+  // none here reaches it: why, in the server's words (the band's reach_note), as
+  // bandplan.to_dict gives it for medium wave on an R820T and on one that hasn't said its tuner
+  const mw = { id: "mw", start_mhz: 0.531, stop_mhz: 1.602, privacy: "broadcast" };
+  const onA =
+    "Medium wave (AM broadcast) needs a receiver that reaches medium wave and shortwave, such as an RTL-SDR Blog V4, and none here does.";
+  const unsaid =
+    "Medium wave (AM broadcast) needs a receiver that reaches medium wave and shortwave, such as an RTL-SDR Blog V4, and none here does (Receiver A hasn't said which tuner it has yet: a check of the setup reads it).";
+  assert.equal(G.reachWords({ ...mw, tunable: false, tunable_by: [], reach_note: onA }), onA);
+  assert.equal(G.reachWords({ ...mw, tunable: false, reach_note: unsaid }), unsaid);
+  // reached (receiver C, a V4): the server's null, and the line says so
   assert.equal(
-    G.reachWords({ ...band("fm"), tunable: false }),
-    "The small USB receiver doesn't reach it.",
+    G.reachWords({ ...mw, tunable: true, tunable_by: ["c"], reach_note: null }),
+    "The small USB receiver reaches it.",
   );
+  // the page keeps no copy of the refusal's words, nor a second wording of its own
+  assert.doesNotMatch(src("guide.ts"), /upconverter|RTL-SDR Blog|No receiver here reaches it/);
 });
 
 test("the same piece wherever a band is chosen: beside the scale, in Selected, under a phone's row and At X MHz", () => {

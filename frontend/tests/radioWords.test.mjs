@@ -4,6 +4,18 @@ import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { test } from "node:test";
 import {
+  atList,
+  buttons,
+  earWith,
+  elements,
+  heardAt,
+  inside,
+  POLICIES,
+  selected,
+  SW,
+  text,
+} from "./radioDrawn.mjs";
+import {
   bandCounts,
   bottomNote,
   fmtMhz,
@@ -129,6 +141,7 @@ test("each kind's sentence from the radio view's confirmations, only while liste
     after: "listen",
     fact: null,
     setting: null,
+    note: null,
   });
   assert.equal(q.private.warning, K.kind_names.private.warning);
   assert.equal(q.digital.fact, DIGITAL);
@@ -243,6 +256,142 @@ test("a heard frequency is called by the name given to it, else the one it sends
   assert.equal(heardName({ rds: { ps: " SAMPLE  " } }), "SAMPLE");
   assert.equal(heardName({ rds: { ps: "   " } }), null);
   assert.equal(heardName({}), null);
+});
+
+test("a medium wave or shortwave place says its kHz beside its MHz; higher up, MHz alone", async () => {
+  const { mhzWords } = await import("../src/radio/words.ts");
+  assert.equal(mhzWords(1.44, "am"), "1.440 MHz (1440 kHz)");
+  assert.equal(mhzWords(0.531, "am"), "0.531 MHz (531 kHz)");
+  assert.equal(mhzWords(6.07, "am"), "6.070 MHz (6070 kHz)");
+  assert.equal(mhzWords(27.555, "am"), "27.555 MHz (27555 kHz)");
+  assert.equal(mhzWords(29.9999, "nfm"), "29.9999 MHz (29999.9 kHz)");
+  assert.equal(mhzWords(30, "nfm"), "30.000 MHz");
+  assert.equal(mhzWords(94.1, "wfm"), "94.1 MHz");
+  // in a medium wave or shortwave broadcast band, kHz alone, as people say it there
+  assert.equal(mhzWords(6.07, "am", "sw-49m"), "6070 kHz");
+  assert.equal(mhzWords(1.44, "am", "mw"), "1440 kHz");
+  assert.equal(mhzWords(0.53, "am", "mw-americas"), "530 kHz");
+  // elsewhere below 30 MHz (amateurs, ships, aircraft, CB), as before; above, MHz alone
+  assert.equal(mhzWords(14.2, "am", "20m"), "14.200 MHz (14200 kHz)");
+  assert.equal(mhzWords(8.291, "am", "marine-hf-8"), "8.291 MHz (8291 kHz)");
+  assert.equal(mhzWords(94.1, "wfm", "fm"), "94.1 MHz");
+  // something found there with no name: below 30 MHz a signal, until listened to
+  const { findNoun } = await import("../src/radio/words.ts");
+  assert.equal(findNoun(1.44), "signal");
+  assert.equal(findNoun(29.9999), "signal");
+  assert.equal(findNoun(30), "station");
+  assert.equal(findNoun(94.1), "station");
+  // a find the server says to hear first: its sentence as it is, and never offered as a station
+  const { listenFirst, sidebandsFirst } = await import("../src/radio/words.ts");
+  const said = "A signal at 6123 kHz. Listen to find out whether it carries speech.";
+  assert.deepEqual(listenFirst({ listen_first: true, note: said }), { note: said });
+  assert.deepEqual(listenFirst({ listen_first: true, note: null }), { note: null });
+  assert.equal(listenFirst({ listen_first: false, note: said }), null);
+  assert.equal(listenFirst({}), null);
+  assert.equal(listenFirst(null), null);
+  // sidebands only order a list: those with them first, then by frequency
+  const rows = [
+    { mhz: 6.2, sidebands: false },
+    { mhz: 6.123, sidebands: true },
+    { mhz: 6.05 },
+    { mhz: 6.3, sidebands: true },
+  ];
+  assert.deepEqual(
+    [...rows].sort(sidebandsFirst).map((r) => r.mhz),
+    [6.123, 6.3, 6.05, 6.2],
+  );
+  // where a place is named: Selected's heading (MHz for copying and its title), At X, the bar
+  const head = selected({ t: "freq", mhz: 6.123 });
+  const [where] = elements(head, "span").filter((s) => s.class === "num rd-mono");
+  assert.equal(where["data-copy"], "6.123 MHz");
+  assert.equal(where.title, "6.123 MHz");
+  assert.ok(inside(head, "span", "rd-mono").includes("6123 kHz"));
+  assert.equal(elements(atList(6.123), "section")[0]["aria-label"], "At 6123 kHz");
+  const src = (f) => readFileSync(new URL(`../src/${f}`, import.meta.url), "utf8");
+  assert.match(src("components/NowPlaying.tsx"), /f = mhzWords\(x\.mhz, x\.mode, x\.band\);/);
+});
+
+test("Hear it is never withheld in silence: a kind the table doesn't carry is offered, no ear is said", async () => {
+  const { NO_EAR } = await import("../src/radio/ear.ts");
+  const plain = [heardAt(6.123)];
+  // a kind the server's table doesn't carry: offered, and the server answers when pressed
+  const unread = { policies: {} };
+  const band = selected({ t: "band", id: "sw-49m" }, plain, undefined, unread);
+  assert.ok(buttons(band).includes("Hear it"));
+  assert.ok(
+    buttons(selected({ t: "freq", mhz: 6.123 }, plain, undefined, unread)).includes("Hear it"),
+  );
+  // a server with no ear: the place says so in one line, in the words the map's click says
+  const ear = earWith();
+  const deaf = { ...ear, m: { ...ear.m, missing: true } };
+  for (const m of [
+    selected({ t: "band", id: "sw-49m" }, plain, deaf),
+    selected({ t: "freq", mhz: 6.123 }, plain, deaf),
+    atList(6.123, plain, deaf),
+  ]) {
+    assert.ok(!buttons(m).includes("Hear it"));
+    assert.equal(text(m).split(NO_EAR).length, 2, "said once");
+  }
+});
+
+test("digital radio plays: Hear it, with the server's note beside it, never in its place", () => {
+  // the server's table: digital radio's hear cell open, with its note
+  const policies = POLICIES,
+    note = policies.digital.offers.hear.note;
+  assert.match(note, /^Digital radio: /);
+  const DIG = { ...SW, id: "dig", label: "Digital radio", name: "Digital", privacy: "digital" };
+  const bands = [DIG],
+    heard = [heardAt(6.123, { band: "dig", privacy: "digital" })];
+  for (const m of [
+    selected({ t: "freq", mhz: 6.123 }, heard, undefined, { bands, policies }),
+    atList(6.123, heard, undefined, { bands, policies }),
+  ]) {
+    assert.ok(buttons(m).includes("Hear it"));
+    assert.deepEqual(inside(m, "p", "rd-hear-note").map(text), [note]);
+  }
+  // a kind with no note says none
+  const fm = selected({ t: "freq", mhz: 6.123 }, [heardAt(6.123)]);
+  assert.deepEqual(inside(fm, "p", "rd-hear-note"), []);
+});
+
+test("a wide signal that isn't FM radio: the find's hear note said beside Hear it", async () => {
+  const wide = "A wide signal that isn't FM radio: you'll hear what an FM or AM radio makes of it.";
+  // as the server sends a wide find heard in narrow FM: wide, and its note worked out on read
+  const heard = [heardAt(6.123, { mode: "nfm", wide: true, hear_note: wide })];
+  for (const m of [selected({ t: "freq", mhz: 6.123 }, heard), atList(6.123, heard)]) {
+    assert.ok(buttons(m).includes("Hear it"));
+    assert.deepEqual(inside(m, "p", "rd-hear-note").map(text), [wide]);
+  }
+  // a mark carries it as the server sends it
+  const { parseMarks } = await import("../src/radio/marks.ts");
+  const raw = { id: 7, freq_hz: 6123000, privacy: "broadcast", band: "sw-49m", state: "here" };
+  assert.equal(parseMarks({ marks: [{ ...raw, hear_note: wide }] }).marks[0].hear_note, wide);
+  assert.equal(parseMarks({ marks: [raw] }).marks[0].hear_note, null);
+});
+
+test("a signal to hear first: its note said, Hear it its one act, never Add, in Selected, a band's list and At", () => {
+  const said = "A signal at 6123 kHz. Listen to find out whether it carries speech.";
+  const first = [heardAt(6.123, { listen_first: true, note: said })];
+  const plain = [heardAt(6.123)];
+  // a band's list: the note is the row's line; the same row not to hear first offers Add
+  const band = selected({ t: "band", id: "sw-49m" }, first);
+  assert.ok(text(band).includes(said));
+  assert.ok(buttons(band).includes("Hear it"));
+  assert.ok(!buttons(band).some((b) => b.startsWith("Add as a station")));
+  assert.ok(buttons(selected({ t: "band", id: "sw-49m" }, plain)).includes("Add as a station…"));
+  // Selected at its frequency: Unnamed signal, the note in its own line, Hear it and no Add
+  const freq = selected({ t: "freq", mhz: 6.123 }, first);
+  assert.deepEqual(inside(freq, "h2"), ["Unnamed signal"]);
+  assert.deepEqual(inside(freq, "p", "rd-first"), [said]);
+  assert.ok(buttons(freq).includes("Hear it"));
+  assert.ok(!buttons(freq).includes("Add as a station…"));
+  assert.ok(buttons(selected({ t: "freq", mhz: 6.123 }, plain)).includes("Add as a station…"));
+  // At, in the narrow list: the note as the row's line, Hear it and no Add
+  const at = atList(6.123, first);
+  assert.ok(text(at).includes(said));
+  assert.ok(buttons(at).includes("Hear it"));
+  assert.ok(!buttons(at).includes("Add as a station…"));
+  assert.ok(buttons(atList(6.123, plain)).includes("Add as a station…"));
 });
 
 test("frequencies to the 10 Hz they need, trailing zeros dropped: broadcast FM from one decimal, the rest from the kHz; windows to the 10 kHz", () => {
@@ -504,14 +653,17 @@ test("the ruler's end notes name the frequencies at its ends", () => {
 });
 
 test("a frequency in no band the page knows is said to be in no known band, in the same words everywhere", async () => {
-  const { readFileSync } = await import("node:fs");
+  // Selected and At, at a frequency outside every band
+  assert.ok(text(selected({ t: "freq", mhz: 3.3 })).includes("Not in a known band"));
+  assert.ok(text(atList(3.3)).includes("Not in a known band"));
+  const bar = readFileSync(new URL("../src/components/playingBar.ts", import.meta.url), "utf8");
+  assert.match(bar, /"Not in a known band"/);
   for (const f of [
     "../src/radio/List.tsx",
     "../src/radio/Panel.tsx",
     "../src/components/playingBar.ts",
   ]) {
     const src = readFileSync(new URL(f, import.meta.url), "utf8");
-    assert.match(src, /"Not in a known band"/, f);
     // the page's words, not the trade's: no band plan, dongle or demodulation in what it shows (its
     // strings; the code's own names may say what they hold)
     for (const line of src.split("\n").filter((l) => !/^\s*(\/\/|\*|\/\*)/.test(l)))

@@ -11,7 +11,7 @@ from pathlib import Path
 import pytest
 
 from tests.support.app import Running
-from tests.support.look import LOOK, done, starts, two  # noqa: F401
+from tests.support.look import LOOK, done, starts, two  # noqa: F401 (a fixture)
 from tests.support.wait import wait_for
 
 

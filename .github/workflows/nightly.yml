@@ -31,6 +31,18 @@ jobs:
       # no test is marked slow, which isn't a failure here.
       - run: uv run pytest -m "slow and not models" -rs --durations=50 --timeout=600 || [ $? -eq 5 ]
 
+  shell-format:
+    # Each pull request skips the shell's format check, with a warning, on a runner without
+    # the Xcode release it is checked with; here that fails, so a skip that lasts is seen.
+    runs-on: macos-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: The Mac app's shell is formatted, with its own Xcode release
+        run: python3 scripts/check.py --strict shell-format
+
   page-flows:
     runs-on: macos-latest
     timeout-minutes: 30

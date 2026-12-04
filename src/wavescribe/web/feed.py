@@ -912,7 +912,8 @@ NOTIFY_HERE_ONLY = (
 
 def notify_allowed(h: Handler) -> bool:
     """Whether a request may take the notifications over, or answer for one: from this machine
-    (not through a proxy), with the header a page on another site can't set."""
+    (``_is_local``: not through a proxy, unless the request carries this machine's control key),
+    with the header a page on another site can't set."""
     from wavescribe.web.server import CONTROL_HEADER
 
     return h._is_local() and h.headers.get(CONTROL_HEADER) == "1"

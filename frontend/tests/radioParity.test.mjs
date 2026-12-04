@@ -94,7 +94,7 @@ test("a digit 1 to 9 starts Go to, anywhere but a field, a dialog or a menu; 0 s
   );
   assert.match(
     src("radio/Screen.tsx"),
-    /<GoTo id="rd-goto" reaches=\{[^}]*\} onGo=\{goTo\} digits \/>/,
+    /<GoTo\s+id="rd-goto"\s+reaches=\{[^}]*\}\s+bands=\{v\.bands\}\s+onGo=\{goTo\}\s+digits\s+\/>/,
   );
   assert.match(
     src("radio/GoToField.tsx"),

@@ -1,8 +1,9 @@
 #!/bin/sh
 # SPDX-License-Identifier: Apache-2.0
 # The app's `wavescribe` command (Wavescribe.app/Contents/Resources/bin/wavescribe): the app's own
-# Python, ffmpeg and receiver tools, with the environment the app gives its server, in the app's
-# home (~/Library/Application Support/Wavescribe) unless --home or WAVESCRIBE_HOME names another.
+# Python, ffmpeg and receiver tools, in the app's home (~/Library/Application Support/Wavescribe)
+# unless --home or WAVESCRIBE_HOME names another. The app runs its server through it too, so this
+# is the one place the server's environment is set.
 # Commands that talk to a running Wavescribe (follow, digest, search, mcp...) find the app's
 # server through that home's data/serve.json. A link to this file works from anywhere.
 contents="$(cd "$(dirname "$(realpath "$0")")/../.." && pwd -P)"
@@ -26,4 +27,13 @@ NUMBA_CACHE_DIR="${HOME}/Library/Caches/Wavescribe/numba"
 PATH="${contents}/Helpers:/opt/homebrew/bin:/usr/local/bin:/usr/bin:/bin:/usr/sbin:/sbin"
 export WAVESCRIBE_HOME HF_HUB_CACHE HF_XET_CACHE NUMBA_CACHE_DIR PATH
 export ORT_DISABLE_TELEMETRY=1 HF_HUB_DISABLE_TELEMETRY=1
+# For development: WAVESCRIBE_APP_SERVER names another program to run in place of the app's
+# Python (a clone's .venv/bin/wavescribe), with this environment and these arguments. That
+# program's Python isn't isolated (-I) as the app's is, so whatever started the app doesn't pass
+# it its Python settings or virtual environment.
+if [ -n "${WAVESCRIBE_APP_SERVER:-}" ]; then
+    for name in $(env | sed -n 's/^\(PYTHON[A-Za-z0-9_]*\)=.*/\1/p'); do unset "${name}"; done
+    unset VIRTUAL_ENV
+    exec "${WAVESCRIBE_APP_SERVER}" "$@"
+fi
 exec "${contents}/Resources/python/bin/python3" -I -B -m wavescribe "$@"

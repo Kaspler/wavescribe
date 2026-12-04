@@ -53,19 +53,24 @@ def feasible(k: Kept, r: Receiver) -> list[Interval]:
     """The centres from which receiver ``r`` would hold ``k`` (``writer.covers``), within its
     tuner's range: sorted, apart, whole Hz."""
     rate = r.sample_rate
+    s = r.switch_hz
     if k.whole:
+        if s is not None and len({f < s for f in k.freqs}) > 1:
+            return []  # across the switch: no window takes it all in
         reach = rate / 2 - NARROW_MARGIN_HZ - k.width_hz / 2
-        parts = [(max(k.freqs) - reach, min(k.freqs) + reach)]
+        parts = [(max(k.freqs) - reach, min(k.freqs) + reach, k.freqs[0])]
     else:
         reach = rate / 2 - margin_hz(k.mode)
         parts = []
         for f in k.freqs:
             if k.mode == "wfm":
-                parts.append((f - reach, f + reach))
+                parts.append((f - reach, f + reach, f))
             else:  # off the centre's spike by a whole channel width (``dsp.off_centre``)
                 w = k.width_hz
-                parts += [(f - reach, f - w), (f + w, f + reach)]
-    whole = [(math.ceil(a), math.floor(b)) for a, b in parts]
+                parts += [(f - reach, f - w, f), (f + w, f + reach, f)]
+    if s is not None:  # a centre on the channel's own side of the switch
+        parts = [(a, min(b, s - 1), f) if f < s else (max(a, s), b, f) for a, b, f in parts]
+    whole = [(math.ceil(a), math.floor(b)) for a, b, _ in parts]
     # Only centres the tuner can be set to: never in a gap between its ranges.
     return _intersect([p for p in whole if p[0] <= p[1]], list(r.tunes))
 

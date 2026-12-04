@@ -18,7 +18,7 @@ import pytest
 from tests.support.app import Running
 from tests.support.look import LOOK, done, power_on_path, starts
 from tests.support.look import two as two  # a fixture
-from tests.support.radio import A, B, heard, radio_app, sky, stations, view  # noqa: F401
+from tests.support.radio import A, B, heard, radio_app, sky, stations, view  # noqa: F401 (a fixture)
 from tests.support.wait import wait_for
 from wavescribe.radio import holders, service
 from wavescribe.radio import look as L

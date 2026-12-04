@@ -340,7 +340,7 @@ def _api_servers() -> list[str]:
     return [f"https://{h}" for h in ordered + [h for h in _FALLBACK_SERVERS if h not in hosts]]
 
 
-def _get_json(url: str, timeout: float, limit: int) -> Any:
+def _get_json(url: str, timeout: float, limit: int) -> Any:  # allowed: JSON, checked by its callers
     request = urllib.request.Request(
         url, headers={"User-Agent": USER_AGENT, "Accept-Encoding": "gzip"}
     )

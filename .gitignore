@@ -44,6 +44,7 @@ build/
 
 # The page's build tools (frontend/)
 node_modules/
+*.tsbuildinfo
 
 # OS / editors
 .DS_Store

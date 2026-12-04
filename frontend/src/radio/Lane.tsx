@@ -9,7 +9,7 @@
 import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import { fallRgb, type Rgb, fallStops } from "../lib/fall";
 import { type FallState, waterfallSource } from "./data";
-import type { LaneName } from "./marks";
+import type { LaneName } from "./laneNames";
 import { type Span, laneMhz, laneTicks, laneY, placeLabels, timeMap } from "./scale";
 import { blitPlan, clock, historyOf, type Kept, pruneAll, sweptKey } from "./history";
 import {

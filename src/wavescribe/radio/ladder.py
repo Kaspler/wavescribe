@@ -28,7 +28,7 @@ from typing import Any
 
 import numpy as np
 
-from wavescribe.radio import bandplan, kinds
+from wavescribe.radio import bandplan, kinds, offers
 
 # Rung 2. Widths are measured 10 dB under the signal's peak.
 WIDE_HZ = 40_000  # wider than this is a wide signal (as the open-range detector notes them)
@@ -154,10 +154,12 @@ def _runs(on: np.ndarray) -> np.ndarray:
 def may_probe(privacy: str, confirmed: bool | None = None) -> str | None:
     """What a probe may take from a signal of class ``privacy`` that nobody kept: "voice"
     (whether someone speaks or music plays, and on broadcast FM the name it sends), or None
-    (not demodulated at all). No probe recognises words or guesses a language, on any kind of
-    radio (radio/probe.py). A kind that asks first gives it once the person has confirmed they
-    may listen to it; digital radio nothing, since an analogue demodulator gives it nothing but
-    noise. ``confirmed``: None reads the kind's ``listen`` (radio/confirmations.py)."""
+    (not demodulated at all). No probe recognises words; where a speech model that tells
+    languages apart is already running, one that heard speech may guess the language it sounds
+    like (radio/probe.py). Broadcast and amateur radio give it always; a kind that asks first
+    gives it once the person has confirmed they may listen to it; digital radio nothing, since
+    an analogue demodulator gives it nothing but noise. ``confirmed``: None reads the kind's
+    ``listen`` (radio/confirmations.py)."""
     from wavescribe.radio import confirmations
 
     if privacy == "digital":
@@ -246,12 +248,11 @@ WAITS = {
     QUIET: "Nothing heard while a receiver listened for a moment; it listens again now and then",
     NEEDS_RECEIVER: "Needs a receiver to stay here",
     NEEDS_KEEPING: (
-        "The receiver here can't listen to it now: add it as a station to hear it, "
-        "or free a receiver"
+        "The receiver here can't listen to it by itself now: press Hear it to listen "
+        "yourself, or free a receiver"
     ),
     NOT_YET: "Not identified yet",
 }
-DIGITAL_SOUND = "Digital: Wavescribe gives no sound from it"
 BURSTS_SOUND = "Bursts too short for a voice"
 TRY_UNLISTED = (
     "Nothing is listed here in this region's band plan. Stay longer, or note its "
@@ -460,8 +461,8 @@ def _sound(
     pty_name: str | None,
 ) -> str | None:
     """Rung 3 in words, or None while nothing says it."""
-    if cls == "digital":
-        return DIGITAL_SOUND
+    if cls == "digital":  # heard by hand, it is noise: the note beside Hear it says so
+        return offers.DIGITAL_NOTE
     if looks_like == "data_bursts":
         return BURSTS_SOUND
     kind = None

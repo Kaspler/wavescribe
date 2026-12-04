@@ -106,7 +106,7 @@ OVERRIDE_KEYS = {
     "pin",
     "accept_invalid_certificate",
 }
-DEVICE_OVERRIDE_KEYS = {"center_mhz", "gain_db", "sample_rate", "ppm"}
+DEVICE_OVERRIDE_KEYS = {"center_mhz", "gain_db", "sample_rate", "ppm", "hf_gain_db"}
 
 
 class Settings:
@@ -203,6 +203,16 @@ class Settings:
         write_atomic(self.path, text)  # only the user reads it: webhook secrets, feed tokens
 
 
+def set_aside_receivers(saved: Mapping[str, Any]) -> set[str]:
+    """The receivers the person set aside for another program, by id, from the settings'
+    ``device_overrides`` (``set_aside = true`` in a receiver's)."""
+    return {
+        rid
+        for rid, over in saved.items()
+        if isinstance(over, dict) and over.get("set_aside") is True
+    }
+
+
 def _as_written(value: Any) -> Any:
     """``value`` as it reads back from the file: ``dumps`` leaves out None values, and TOML
     has one kind of array."""
@@ -226,7 +236,7 @@ def _prune(data: dict[str, Any]) -> None:
 # -- the stations the app runs: stations.toml with the page's changes laid over it ---------------
 
 
-def earlier_acknowledgements(base: StationsConfig) -> list[dict[str, Any]]:
+def earlier_acknowledgements(base: StationsConfig) -> list[Mapping[str, Any]]:
     """The stations file's own reception confirmations, as the kinds they were given for, in the
     shape an earlier version's page stations had (radio/confirmations.py ``migrate``)."""
     return [{"acknowledge": ack} for ack in base.acknowledged.values()]
@@ -325,8 +335,9 @@ def effective_config(
             errors[f"device:{device_id}"] = str(e)
 
     # Where the stations are placed: each receiver where its dongle is now (a loan's centre).
+    on_loan = lent or {}
     placing = {
-        k: replace(d, center_hz=lent[k]) if k in (lent or {}) else d for k, d in devices.items()
+        k: replace(d, center_hz=on_loan[k]) if k in on_loan else d for k, d in devices.items()
     }
     overrides = data.get("overrides", {})
     # A station that names no languages of its own translates into the home's, None included,
@@ -502,6 +513,7 @@ def device_dict(d: SdrDevice) -> dict[str, Any]:
         "gain_db": d.gain_db,
         "sample_rate": d.sample_rate,
         "ppm": d.ppm,
+        "hf_gain_db": d.hf_gain_db,
     }
 
 

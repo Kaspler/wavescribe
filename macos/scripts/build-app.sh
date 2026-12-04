@@ -35,10 +35,8 @@ SHELL_BIN="$("${SWIFT[@]}" --show-bin-path)/Wavescribe"
 
 say "writing the third-party notices"
 # The notices name the release the sources go with: the tag the checkout is at, if any.
-REPOSITORY="$(sed -n 's/^Repository = "\(.*\)"$/\1/p' "${REPO_DIR}/pyproject.toml" | head -1)"
-TAG="$(git -C "${REPO_DIR}" describe --tags --exact-match HEAD 2>/dev/null || true)"
 "${BUILD_DIR}/python/bin/python3" -I -B "${MACOS_DIR}/scripts/notices.py" "${BUILD_DIR}" \
-    "${REPOSITORY}" "${TAG}"
+    "$(project_repository)" "$(head_tag)"
 
 say "assembling Wavescribe.app"
 APP="${BUILD_DIR}/Wavescribe.app"
@@ -55,6 +53,9 @@ plutil -replace CFBundleShortVersionString -string "${VERSION}" "${C}/Info.plist
 plutil -replace CFBundleVersion -string "${BUILD_NUMBER}" "${C}/Info.plist"
 printf 'APPL????' > "${C}/PkgInfo"
 ditto "${BUILD_DIR}/python" "${C}/Resources/python"
+# The Python folder's own command runs it without the app's environment: the app carries one
+# command, Resources/bin/wavescribe (below), which check-image.py checks.
+rm "${C}/Resources/python/bin/wavescribe"
 # The alert sounds the server names in its notifications, where macOS finds a notification's
 # sound: the app's resources. A Wavescribe without them builds an app without them.
 for caf in "${C}"/Resources/python/lib/python3.12/site-packages/wavescribe/alerts/sounds/*.caf; do

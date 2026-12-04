@@ -22,7 +22,7 @@ def pack(tmp_path: Path) -> Path:
     d.mkdir()
     (d / "pt.toml").write_text(
         'language = "pt"\n[topics]\nwater = ["corte de água", "sem água"]\n'
-        'conflict = ["sabotagem"]\n[places]\nlocal = ["Vila Nova"]\n'
+        'conflict = ["sabotagem"]\n[places]\nlocal = ["Vila Exemplo"]\n'
     )
     return d
 

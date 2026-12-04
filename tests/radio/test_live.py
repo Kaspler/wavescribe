@@ -224,7 +224,7 @@ def test_a_bad_channel_width_is_refused_and_cant_silence_the_dongle(node: Runnin
     assert (status, err["code"]) == (400, "bad_request")  # not a number: the route's own check
     assert not node.app.live.is_open("x")
     status, err = node.call("POST", "/api/v1/radio/hand/x", {"mhz": 0.666})
-    assert status == 409 and "medium wave" in err["error"]  # below the tuner: refused, not opened
+    assert status == 409 and "reaches shortwave" in err["error"]  # below the tuner: refused
     assert not node.app.live.is_open("x")
 
     # Even if one got through, only that channel would stop: the dongle goes on for the rest.
@@ -400,3 +400,20 @@ def test_a_scan_reads_no_level_for_a_channel_its_receiver_no_longer_hears() -> N
         rx._scan_step(power, time.monotonic())
     assert set(rx.scan.levels) == {inside}
     assert rx.scan.holding is None
+
+
+def test_a_fixed_squelch_is_kept_and_opens_only_above_its_level(node: Running) -> None:
+    """``squelch_db`` over the API: a level far below what the receiver hears lets it through,
+    one above it keeps the channel shut, and a word isn't a level."""
+    hand = "/api/v1/radio/hand/x"
+    for level, opened in ((-150.0, True), (0.0, False)):
+        status, st = node.call("POST", hand, {"mhz": 99.5, "mode": "nfm", "squelch_db": level})
+        assert status == 200 and st["squelch_db"] == level, st
+
+        def shown(opened: bool = opened, level: float = level) -> bool:
+            st = node.call("GET", hand)[1]
+            return st["squelch_db"] == level and st["squelch_open"] is opened
+
+        wait_for(shown, what=f"at {level} dB the squelch isn't {'open' if opened else 'shut'}")
+    status, out = node.call("POST", hand, {"mhz": 99.5, "mode": "nfm", "squelch_db": "loud"})
+    assert (status, out["code"]) == (400, "bad_request") and "squelch_db" in out["error"], out

@@ -13,14 +13,14 @@ import pytest
 
 from tests.support.app import Running
 from tests.support.ear import URL, now, play
-from tests.support.radio import (  # noqa: F401
+from tests.support.radio import (  # noqa: F401 (fixtures)
     SKY,
     power,
     radio_app,
     sky,
     stations,
 )
-from tests.support.receivers import plug  # noqa: F401
+from tests.support.receivers import plug  # noqa: F401 (a fixture)
 from tests.support.wait import wait_for
 from wavescribe.audio import SAMPLE_RATE
 from wavescribe.clock import REAL

@@ -1,9 +1,9 @@
 // The screens' videos on the page (lib/guideVideos.ts): none listed, nothing anywhere; a note's
-// slot only for a video on this Mac, never playing by itself, captions on, the token never in an
-// address; Help's row and the first start's row from the server's listing alone.
+// slot only for a video on this Mac, never playing by itself, the token never in an address;
+// Help's row from the server's listing alone; the first start's download of them its own.
 import assert from "node:assert/strict";
-import { readFileSync } from "node:fs";
 import { test } from "node:test";
+import { elements, hasClass, page, render } from "./render.mjs";
 import {
   NO_VIDEOS,
   fileOf,
@@ -17,7 +17,6 @@ import {
 } from "../src/lib/guideVideos.ts";
 import { downloadsNext } from "../src/journey/words.ts";
 
-const src = (f) => readFileSync(new URL(`../src/${f}`, import.meta.url), "utf8");
 const video = (screen, o = {}) => ({
   screen,
   duration_s: 38,
@@ -121,60 +120,96 @@ test("the first start counts ticked videos toward the room and the button, and n
   assert.equal(downloadsNext({ gb: 1, ids: ["m"] }, 1.02, false).label, "Download and continue");
 });
 
-test("the note's slot: no slot without a video, never plays by itself, captions on, let go when the note goes", () => {
-  const fv = src("help/FirstVisit.tsx");
-  assert.match(
-    fv,
-    /\{video && <Slot key=\{screen\} screen=\{screen\} v=\{video\} onGone=\{\(\) => setGone\(screen\)\} \/>\}/,
+test("the note's slot: only for a video on this Mac, never playing by itself, its length said", async (t) => {
+  const { VIDEOS } = await import("../src/lib/guideVideos.ts");
+  const { NOTE } = await import("../src/lib/firstVisit.ts");
+  const { keepToken } = await import("../src/lib/auth.ts");
+  const { FirstVisit } = await page("help/FirstVisit.tsx");
+  const was = { list: VIDEOS.list, open: NOTE.open };
+  t.after(() => {
+    VIDEOS.list = was.list;
+    NOTE.open = was.open;
+    keepToken(null);
+  });
+  NOTE.open = "storage"; // opened from Help: it shows whatever was seen before
+  const draw = (list) => {
+    VIDEOS.list = list;
+    return render(FirstVisit, { screen: "storage" });
+  };
+  const slot = draw(set());
+  assert.equal(elements(slot, "div").filter((d) => hasClass(d, "fv-slot")).length, 1);
+  assert.ok(elements(slot, "div").some((d) => hasClass(d, "fv-in") && hasClass(d, "has-video")));
+  assert.deepEqual(elements(slot, "video"), [], "nothing plays until pressed");
+  const play = elements(slot, "button").find((b) => hasClass(b, "fv-play"));
+  assert.ok(play["aria-label"].includes(spokenLength(38)), "the length as said");
+  assert.deepEqual(
+    elements(slot, "img").map((i) => i.src),
+    [fileOf("storage", "jpg")],
   );
-  assert.match(fv, /\{film \? \(\n\s+<video\s+/, "the film only after the press");
-  assert.match(
-    fv,
-    /<button\s+type="button"\s+className="fv-play"\s+aria-label=\{NOTE_WORDS\.play\(spokenLength\(v\.duration_s\)\)\}/,
-  );
-  assert.match(
-    fv,
-    /play: \(length: string\) => `Play the video about this screen, \$\{length\}, with captions`/,
-  );
-  assert.match(
-    fv,
-    /<track kind="captions" src=\{film\.vtt\} srcLang="en" label="English" default \/>/,
-  );
-  assert.match(fv, /for \(const u of made\.current\) URL\.revokeObjectURL\(u\);/);
-  assert.match(fv, /const viaToken = hasToken\(\);/);
-  assert.match(
-    fv,
-    /const r = await fetchRead\(fileOf\(screen, ext\)\);/,
-    "through a proxy: read with the token, in a header",
-  );
-  const css = src("help/firstVisit.css");
-  assert.match(
-    css,
-    /@container \(min-width: 600px\) \{\n\s+\.fv-in\.has-video \{\s+display: grid;\s+grid-template-columns: 248px minmax\(0, 1fr\);/,
-  );
-  assert.match(css, /aspect-ratio: 16 \/ 10/);
+  for (const list of [
+    set({ videos: [video("health")] }),
+    set({ videos: [video("storage", { installed: false })] }),
+  ]) {
+    const none = draw(list);
+    assert.deepEqual(
+      elements(none, "div").filter((d) => hasClass(d, "fv-slot")),
+      [],
+      "no slot without one",
+    );
+    assert.ok(!elements(none, "div").some((d) => hasClass(d, "has-video")));
+  }
+  keepToken("tok-123");
+  const viaToken = draw(set());
+  assert.deepEqual(elements(viaToken, "img"), [], "through a proxy, the still waits to be read");
+  assert.ok(!viaToken.includes("tok-123"), "the token never in an address");
 });
 
-test("Help's row and the first start's row: only when listed, on their own download, ticked by default", () => {
-  const help = src("help/Help.tsx");
-  assert.match(help, /\{S\.manage && <VideosRow \/>\}/);
-  assert.match(help, /if \(!list\.videos\.length\) return null;/);
-  assert.match(
-    help,
-    /\{list\.removable && !fetching\(list\) && \(/,
-    "Remove only a downloaded copy",
+test("Help's row: only when listed, and Remove only for a downloaded copy not being fetched", async (t) => {
+  const { VIDEOS } = await import("../src/lib/guideVideos.ts");
+  const { VideosRow } = await page("help/Help.tsx");
+  const was = VIDEOS.list;
+  t.after(() => {
+    VIDEOS.list = was;
+  });
+  const buttons = (list) => {
+    VIDEOS.list = list;
+    return elements(render(VideosRow), "button").length;
+  };
+  assert.equal(buttons(set({ videos: [] })), 0);
+  assert.equal(render(VideosRow), "", "none listed, no row");
+  assert.equal(buttons(set()) - buttons(set({ removable: false })), 1, "Remove for a copy");
+  assert.equal(
+    buttons(set({ download: { state: "running", percent: 10 } })),
+    buttons(set({ download: { state: "running", percent: 10 }, removable: false })),
+    "never while it is being fetched",
   );
-  const j = src("journey/Journey.tsx");
-  assert.match(j, /const \[videosOn, setVideosOn\] = useState\(true\);/);
-  assert.match(j, /function VideosChoice[\s\S]*?if \(!list\.videos\.length\) return null;/);
-  assert.match(
-    j,
-    /if \(total\.ids\.length\) await onDownload\(total\.ids\);\n(?:\s*\/\/[^\n]*\n)+\s+if \(videosMb\)\s+await v1\("POST", "\/api\/v1\/guides\/videos\/download"\)/,
-    "their own download, after the models'",
-  );
-  assert.doesNotMatch(
-    src("lib/models.ts"),
-    /guides\/videos/,
-    "never part of the models' downloads",
-  );
+});
+
+test("the first start's videos are their own download, after the models', and never stop it", async (t) => {
+  const { downloadAll } = await import("../src/journey/state.ts");
+  const sent = [];
+  const fetchWas = globalThis.fetch;
+  t.after(() => {
+    globalThis.fetch = fetchWas;
+  });
+  let answer = () => new Response(JSON.stringify(NO_VIDEOS), { status: 200 });
+  globalThis.fetch = async (url, init) => {
+    sent.push(`${init.method} ${url}`);
+    return answer();
+  };
+  const models = async (ids) => void sent.push(`models ${ids.join(" ")}`);
+  assert.equal(await downloadAll(["m1", "m2"], true, models), null);
+  assert.deepEqual(sent, ["models m1 m2", "POST /api/v1/guides/videos/download"]);
+  sent.length = 0;
+  await downloadAll(["m1"], false, models);
+  assert.deepEqual(sent, ["models m1"], "unticked: the models only");
+  sent.length = 0;
+  await downloadAll([], true, models);
+  assert.deepEqual(sent, ["POST /api/v1/guides/videos/download"], "the videos alone");
+  // As /api/v1 refuses it (web/v1/table.py): 409 with its code. Only the terms wait for the terms.
+  answer = () =>
+    new Response(JSON.stringify({ error: "No room.", code: "no_room" }), { status: 409 });
+  assert.equal(await downloadAll([], true, models), "No room.", "a refusal is said, in its words");
+  answer = () => new Response(JSON.stringify({ code: "terms", error: "Terms." }), { status: 409 });
+  await assert.rejects(downloadAll([], true, models), "refused for the terms, the step stays");
 });

@@ -40,6 +40,44 @@ const PMR = {
 };
 const AIR = { ...BANDS[2], step_khz: 25 / 3, channel_khz: 8.33, channels_mhz: [] };
 
+test("the dial draws every band the server says a receiver here reaches (tunable, tunable_by), medium wave and shortwave too, and none other", async () => {
+  const { onDial } = await import("../src/manage/dial.ts");
+  const bands = [
+    {
+      ...band("mw", 0.5265, 1.6065, "am", "broadcast"),
+      tunable: true,
+      tunable_by: ["c"],
+      reach_note: null,
+    },
+    {
+      ...band("sw-49m", 5.9, 6.2, "am", "broadcast"),
+      tunable: true,
+      tunable_by: ["c"],
+      reach_note: null,
+    },
+    {
+      ...band("fm", 87.5, 108, "wfm", "broadcast"),
+      tunable: true,
+      tunable_by: ["a", "c"],
+      reach_note: null,
+    },
+    {
+      ...band("lw", 0.1485, 0.2835, "am", "broadcast"),
+      tunable: false,
+      tunable_by: [],
+    },
+    {
+      ...band("sw-11m", 25.67, 26.1, "am", "broadcast"),
+      tunable: false,
+      tunable_by: [],
+    },
+  ];
+  assert.deepEqual(
+    onDial(bands).map((b) => b.id),
+    ["mw", "sw-49m", "fm"],
+  );
+});
+
 test("a frequency is put on its band's raster, and never past the band", () => {
   assert.equal(onRaster(FM, 98.86), 98.9);
   assert.equal(onRaster(FM, 98.84), 98.8);

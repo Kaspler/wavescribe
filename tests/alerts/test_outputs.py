@@ -29,16 +29,16 @@ def test_events_carry_text_station_time_and_links() -> None:
         ALERT,
         STATIONS,
         NODE,
-        text="Corte de água em Vila Nova",
-        translations={"en": "Water cut in Vila Nova"},
+        text="Corte de água em Vila Exemplo",
+        translations={"en": "Water cut in Vila Exemplo"},
         context=[UTTERANCE],
     )
     assert al["cap_url"] == "http://mac.local:8766/api/alerts/3.cap"
     assert al["page_url"] == "http://mac.local:8766/#/alert/3"  # the page, open at this alert
-    assert al["text"] == "Corte de água em Vila Nova" and al["context"][0]["id"] == 7
+    assert al["text"] == "Corte de água em Vila Exemplo" and al["context"][0]["id"] == 7
     assert (
         as_text(al, ["en"])
-        == "[HIGH] water · a\nWater cut in Vila Nova\n(Corte de água em Vila Nova)"
+        == "[HIGH] water · a\nWater cut in Vila Exemplo\n(Corte de água em Vila Exemplo)"
     )
     assert "change" not in al  # a stored alert; live events and pushes say what changed
     again = alert_event({**ALERT, "change": "reminder"}, STATIONS, NODE)

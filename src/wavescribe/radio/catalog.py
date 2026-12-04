@@ -20,15 +20,23 @@ import json
 import statistics
 import threading
 import time
-from collections.abc import Collection, Sequence
+from collections.abc import Collection, Mapping, Sequence
 from pathlib import Path
 from typing import Any
 
 from wavescribe import damaged
 from wavescribe.files import write_atomic
 from wavescribe.home import DATA_DIR
-from wavescribe.radio import bandplan
+from wavescribe.radio import bandplan, offers
 from wavescribe.radio.scan import SPUR_BIN_HZ, Signal, Sweep
+
+
+def heard_order(e: Mapping[str, Any]) -> tuple[bool, int]:
+    """The order of what was heard: by frequency, except that among the signals on medium wave
+    and shortwave (``listen_first``) those with something seen beside their carrier
+    (``sidebands``), likelier to carry sound, come first."""
+    return (bool(e.get("listen_first")) and not e.get("sidebands"), int(e["freq_hz"]))
+
 
 DEFAULT_DIR = DATA_DIR / "radio"
 KEEP_SCANS = 20
@@ -61,6 +69,15 @@ def _private(privacy: object) -> bool:
     """Private radio, or a class this version doesn't know (counted as private, as for the
     policy)."""
     return privacy == "private" or privacy not in bandplan.POLICIES
+
+
+def _hear_note(e: Mapping[str, Any]) -> str | None:
+    """A heard entry's note beside its Hear it, from its kind, width and mode now."""
+    kind = e.get("privacy")
+    fm = e.get("mode") == "wfm"
+    return offers.hear_note(
+        kind if isinstance(kind, str) else None, wide=bool(e.get("wide")), fm=fm
+    )
 
 
 def _set(d: dict[str, Any], key: str, value: object) -> None:
@@ -111,11 +128,13 @@ class Catalog:
         write_atomic(self.path, json.dumps(data, ensure_ascii=False, indent=1))
 
     def entries(self) -> list[dict[str, Any]]:
-        """Everything heard: what is written, and the private finds of this run that aren't."""
+        """Everything heard: what is written, and the private finds of this run that aren't,
+        each with the note beside its Hear it (``offers.hear_note``), worked out as it is read."""
         with self._lock:
             data = self._read()
             unkept = [dict(e) for e in self._unkept.values()]
-        return sorted([*data["entries"].values(), *unkept], key=lambda e: e["freq_hz"])
+        heard = [*data["entries"].values(), *unkept]
+        return sorted([{**e, "hear_note": _hear_note(e)} for e in heard], key=heard_order)
 
     def record(
         self,
@@ -159,6 +178,7 @@ class Catalog:
                         "band": s.band,
                         "label": s.label,
                         "mode": s.mode,
+                        "wide": s.wide,  # as wide as the detector notes a wide signal
                         "privacy": s.privacy,
                         "level_db": s.level_db,
                         "snr_db": s.snr_db,
@@ -167,6 +187,9 @@ class Catalog:
                         "serial": serial,
                         "seen": s.seen,
                         "passes": s.passes,
+                        "listen_first": s.listen_first,  # MW or SW, as the last scan saw it
+                        "sidebands": s.sidebands,
+                        "note": s.note,
                     }
                 )
                 if s.rds and s.privacy == "broadcast":

@@ -6,8 +6,9 @@ import ShellLogic
 
 /// Starts the Wavescribe server as a child process and keeps it running.
 ///
-/// The server is `python3 -m wavescribe serve` from the bundle, with `--port auto` (from the last
-/// port it had), a ready file and `--parent-pid`, so it exits if the app goes away. What its exit
+/// The server is `wavescribe serve`, run through the app's command (`Resources/bin/wavescribe`,
+/// which gives it the app's environment, as it does every command), with `--port auto` (from the
+/// last port it had), a ready file and `--parent-pid`, so it exits if the app goes away. What its exit
 /// means is ``ServerExit``; one to restart is restarted after a delay that doubles up to a minute.
 @MainActor
 final class Server {
@@ -47,7 +48,7 @@ final class Server {
 
     func start() {
         guard process == nil, phase != .running, phase != .attached else { return }
-        for dir in [Paths.home, Paths.logs, Paths.caches.appending(path: "numba")] {
+        for dir in [Paths.home, Paths.logs] {
             try? FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
         }
         phase = .starting
@@ -148,18 +149,15 @@ final class Server {
 
     private func launch() {
         let process = Process()
-        let args = [
-            "serve", "--port", "auto:\(lastPort)", "--ready-file", Paths.readyFile.path,
-            "--parent-pid", String(getpid()),
-        ] + (readAlong ? ["--lan"] : [])
-        if let server = Paths.environment["WAVESCRIBE_APP_SERVER"], !server.isEmpty {
-            process.executableURL = URL(filePath: server)  // a clone's server, for development
-            process.arguments = args
-        } else {
-            process.executableURL = Paths.python
-            process.arguments = ["-I", "-B", "-m", "wavescribe"] + args
-        }
-        process.environment = childEnvironment()
+        // The command execs Python in its own process, so the pid stays the server's.
+        process.executableURL = Paths.command
+        process.arguments =
+            [
+                "serve", "--port", "auto:\(lastPort)", "--ready-file", Paths.readyFile.path,
+                "--parent-pid", String(getpid()),
+            ] + (readAlong ? ["--lan"] : [])
+        // The command gives the environment; the app adds only that it started this server.
+        process.environment = Paths.environment.merging(["WAVESCRIBE_APP": "1"]) { $1 }
         process.currentDirectoryURL = Paths.home
         process.standardInput = FileHandle.nullDevice
         // Straight to a file: a pipe would break under the server if the app went away.
@@ -177,7 +175,10 @@ final class Server {
             try? output?.close()  // the server has its own copy
         } catch {
             try? output?.close()
-            fail("Could not run the bundled Python: \(error.localizedDescription)")
+            fail(
+                "Wavescribe could not start: macOS would not run the app's command, "
+                    + "\(Paths.command.path) (\(error.localizedDescription)). "
+                    + Self.installAgain)
             return
         }
         ShellLog.shared.write("started the server (pid \(process.processIdentifier))")
@@ -255,7 +256,7 @@ final class Server {
         case .stopped:
             phase = .stopped
             onChange()
-            whenStopped.forEach { $0() }
+            for then in whenStopped { then() }
             whenStopped.removeAll()
         case .badSettings:
             fail("Wavescribe could not start with its settings.")
@@ -273,19 +274,28 @@ final class Server {
             }
         case .portTaken:
             fail("The port Wavescribe asked for is taken by another program.")
+        case .damaged:
+            fail(
+                "Wavescribe could not start: part of the app is missing or damaged, so its "
+                    + "command could not run its Python. " + Self.installAgain)
         case .newerData:
             // The server's own sentence names the version that wrote the data: shown alone.
             if let said = Self.lastSaid() {
                 fail(said, withLines: false)
             } else {
-                fail("Wavescribe can't read its data: a newer version wrote it. Nothing in it was "
-                    + "changed. Install the newer version to carry on with it.")
+                fail(
+                    "Wavescribe can't read its data: a newer version wrote it. Nothing in it was "
+                        + "changed. Install the newer version to carry on with it.")
             }
         case .restart:
             delays.ended(after: ranFor)
             restartLater()
         }
     }
+
+    /// What to do about a damaged app.
+    private static let installAgain =
+        "Your settings and what was heard are kept. Install the app again from its disk image."
 
     private func restartLater() {
         let delay = delays.next()
@@ -371,9 +381,10 @@ final class Server {
 
     private func followEvents(_ base: URL) async {
         let claim = claimsNotifications()
-        var request = URLRequest(url: base.appending(path: "feed/v1/events").appending(queryItems: [
-            URLQueryItem(name: "events", value: claim ? "alert,status,notify" : "alert,status")
-        ]))
+        var request = URLRequest(
+            url: base.appending(path: "feed/v1/events").appending(queryItems: [
+                URLQueryItem(name: "events", value: claim ? "alert,status,notify" : "alert,status")
+            ]))
         request.setValue("1", forHTTPHeaderField: "X-Wavescribe")
         if !claim, notificationsRefused() {
             request.setValue("refused", forHTTPHeaderField: "X-Wavescribe-Notify")
@@ -423,7 +434,7 @@ final class Server {
     }
 
     private func stopWatching() {
-        watchers.forEach { $0.cancel() }
+        for watcher in watchers { watcher.cancel() }
         watchers.removeAll()
         eventsWatcher?.cancel()
         eventsWatcher = nil
@@ -502,28 +513,5 @@ final class Server {
             return nil  // a Wavescribe for another home
         }
         return hello
-    }
-
-    private func childEnvironment() -> [String: String] {
-        var env = Paths.environment.filter {
-            !$0.key.hasPrefix("PYTHON") && !$0.key.hasPrefix("DYLD_") && $0.key != "VIRTUAL_ENV"
-        }
-        env["WAVESCRIBE_HOME"] = Paths.home.path
-        env["WAVESCRIBE_APP"] = "1"  // the app started this server
-        if env["HF_HUB_CACHE"] == nil {
-            env["HF_HUB_CACHE"] = Paths.home.appending(path: "models/hf").path
-        }
-        // What a download through Xet keeps besides the models (its chunk cache and logs): in
-        // the app's caches, not in the Hugging Face folder other programs share.
-        if env["HF_XET_CACHE"] == nil {
-            env["HF_XET_CACHE"] = Paths.caches.appending(path: "xet").path
-        }
-        env["NUMBA_CACHE_DIR"] = Paths.caches.appending(path: "numba").path
-        env["ORT_DISABLE_TELEMETRY"] = "1"
-        env["HF_HUB_DISABLE_TELEMETRY"] = "1"
-        env["PATH"] = ([Paths.helpers.path] + [
-            "/opt/homebrew/bin", "/usr/local/bin", "/usr/bin", "/bin", "/usr/sbin", "/sbin",
-        ]).joined(separator: ":")
-        return env
     }
 }

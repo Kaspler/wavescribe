@@ -771,7 +771,7 @@ function Again({
   );
 }
 
-function AnswerView({ a, took }: { a: Answer; took: number | null }) {
+export function AnswerView({ a, took }: { a: Answer; took: number | null }) {
   const v = shown(a);
   const uid = useId();
   const by = answeredBy(a);

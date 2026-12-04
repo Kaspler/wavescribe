@@ -36,8 +36,13 @@ from wavescribe.log import event
 from wavescribe.radio import holders
 from wavescribe.radio.bandplan import (
     AUTO,
-    TUNER_RANGE_HZ,
+    LOWEST_HZ,
+    MW_NOTE,
+    R82XX,
+    UNOFFERED_BANDS,
+    V4,
     Band,
+    Tuner,
     channel_of,
     channel_width,
     logged_centre,
@@ -52,6 +57,7 @@ from wavescribe.radio.bandplan import (
     strictest_over,
 )
 from wavescribe.radio.ladder import WIDE_HZ
+from wavescribe.radio.offers import hear_note
 from wavescribe.ready import tool_missing
 from wavescribe.sources.sdr import (
     Capture,
@@ -61,6 +67,8 @@ from wavescribe.sources.sdr import (
     missing,
     note_tuner,
     ppm_args,
+    reach,
+    tuner_found,
 )
 
 if TYPE_CHECKING:
@@ -68,7 +76,7 @@ if TYPE_CHECKING:
 
 log = logging.getLogger(__name__)
 
-SWEEP_LIMITS_HZ = TUNER_RANGE_HZ
+SWEEP_LIMITS_HZ = R82XX.span
 SPECTRUM_POINTS = 2_000  # what a scan keeps of its spectrum for the page
 REFERENCE_HZ = 28_800_000  # the V4/V3 crystal: its harmonics show up as narrow spurs
 CLOCK_HZ = 2_400_000  # the sample rate RTL-SDR receivers run at by default (see _clock_lines)
@@ -110,6 +118,10 @@ IF_MAX_HZ = 4_600_000
 class ScanError(RuntimeError):
     """The scan couldn't run: no rtl_power, a busy dongle, a bad range. Messages name no
     dongle: the caller knows which receiver it gave, and a serial has no place in them."""
+
+
+class NotReached(ScanError):
+    """A range or band the receiver's tuner doesn't reach at all (``fit_range``)."""
 
 
 def _terms_guard() -> None:
@@ -210,6 +222,9 @@ class Sweep:
     # the tuner's PLL didn't lock where nothing says (``_unlocked``).
     unread: list[tuple[float, float]] = field(default_factory=list)
     unlocked: int = 0
+    # Where the upconverter of the receiver that swept it is switched in (``Tuner.switch_hz``;
+    # None: it has none): below it, a find in a broadcast band is a signal to hear first.
+    switch_hz: int | None = None
 
     def in_gap(self, hz: float) -> bool:
         return any(lo <= hz <= hi for lo, hi in self.gaps)
@@ -260,6 +275,23 @@ class Sweep:
         }
 
 
+def offered(s: Signal) -> bool:
+    """Whether a find may be offered as a station (never on medium wave yet)."""
+    return s.band not in UNOFFERED_BANDS
+
+
+def unoffered_note(lo_hz: float, hi_hz: float, region: str) -> str | None:
+    """What a scan over ``lo_hz`` to ``hi_hz`` says when it takes in medium wave, where
+    nothing it finds is offered (``offered``); None where it doesn't. A look around never
+    sweeps medium wave (``scope.tunable``)."""
+    if not any(
+        b.id in UNOFFERED_BANDS and b.start_hz < hi_hz and lo_hz < b.stop_hz
+        for b in region_bands(region)
+    ):
+        return None
+    return MW_NOTE
+
+
 @dataclass
 class Signal:
     """One thing found on the air."""
@@ -274,6 +306,12 @@ class Signal:
     privacy: str = "private"
     spur: bool = False  # probably a receiver's own: a learnt spur, a crystal or clock harmonic
     clock_hz: int | None = None  # the receiver clock it is a harmonic of, when it is one
+    # On medium wave and shortwave a find is a signal, not a station, until it is listened to
+    # (``listen_first``, with its ``note``): listed, heard by hand, never proposed. ``sidebands``:
+    # something 2 to 5 kHz either side of it, which only puts it higher in a list.
+    listen_first: bool = False
+    sidebands: bool = False
+    note: str | None = None
     rds: dict[str, Any] | None = None
     seen: int = 1  # of `passes` sweeps, how many found it (a watch sweeps again and again)
     passes: int = 1
@@ -282,10 +320,15 @@ class Signal:
     def mhz(self) -> float:
         return self.freq_hz / 1e6
 
+    @property
+    def wide(self) -> bool:
+        return self.width_hz >= WIDE_HZ
+
     def to_dict(self) -> dict[str, Any]:
         d = asdict(self)
         d["mhz"] = round(self.mhz, 5)
         d["channel"] = channel_of(self.band, self.freq_hz)  # beside label, for programs
+        d["hear_note"] = hear_note(self.privacy, wide=self.wide, fm=self.mode == "wfm")
         return d
 
 
@@ -305,20 +348,25 @@ class Progress:
 ProgressFn = Callable[[Progress], None]
 
 
-def fit_range(start_hz: float, stop_hz: float) -> tuple[int, int, str]:
-    """The part of a range the tuner reaches, and a sentence saying what was left out (empty
-    when nothing was). A range it doesn't reach at all is a ScanError worded with the range as
-    asked, not a clamped one, which could read "24 to 1.611 MHz"."""
-    lo, hi = SWEEP_LIMITS_HZ
+def fit_range(start_hz: float, stop_hz: float, tuner: Tuner | None = None) -> tuple[int, int, str]:
+    """The part of a range the tuner reaches (``tuner``: a receiver's own, by default an
+    R820T's), and a sentence saying what was left out (empty when nothing was). A range it
+    doesn't reach at all is a ScanError worded with the range as asked, not a clamped one,
+    which could read "24 to 1.611 MHz"."""
+    lo, hi = tuner.span if tuner is not None else SWEEP_LIMITS_HZ
     asked = f"{mhz_text(start_hz / 1e6)} to {mhz_text(stop_hz / 1e6)} MHz"
-    below = f"below {mhz_text(lo / 1e6)} MHz isn't received"
+    below = f"below {mhz_text(lo / 1e6)} MHz " + (
+        "isn't received"
+        if lo <= LOWEST_HZ
+        else "needs a receiver that reaches shortwave, such as an RTL-SDR Blog V4"
+    )
     above = f"above {mhz_text(hi / 1e6)} MHz is out of the tuner's reach"
     if start_hz >= stop_hz:
         raise ScanError(f"scan {asked}: give the lower frequency first")
     if stop_hz <= lo or start_hz >= hi:
         tunes = f"{mhz_text(lo / 1e6)} to {mhz_text(hi / 1e6)} MHz"
         why = f"; {below}" if stop_hz <= lo else ""
-        raise ScanError(f"{asked} is outside what this receiver tunes ({tunes}){why}")
+        raise NotReached(f"{asked} is outside what this receiver tunes ({tunes}){why}")
     start, stop = max(start_hz, lo), min(stop_hz, hi)
     left_out = [w for w, cut in ((below, start_hz < lo), (above, stop_hz > hi)) if cut]
     if not left_out:
@@ -327,6 +375,36 @@ def fit_range(start_hz: float, stop_hz: float) -> tuple[int, int, str]:
         f"scanning {mhz_text(start / 1e6)} to {mhz_text(stop / 1e6)} MHz of the {asked} asked for: "
     )
     return round(start), round(stop), note + ", and ".join(left_out)
+
+
+def joined(parts: Sequence[Sweep]) -> Sweep:
+    """Sweeps of neighbouring stretches, lowest first, as one: each a run of its own, so each
+    begins a hop; a bin both have is the lower one's."""
+    freqs, db, hops = [], [], []
+    n = 0
+    for k, p in enumerate(parts):
+        keep = p.freqs > freqs[-1][-1] if n else np.ones(len(p.freqs), dtype=bool)
+        drop = int(len(keep) - keep.sum())  # ascending: those dropped are its first
+        if k and n:
+            hops.append(np.array([n]))
+        hops.append(p.hop_starts[p.hop_starts > drop] - drop + n)
+        freqs.append(p.freqs[keep])
+        db.append(p.db[keep])
+        n += int(keep.sum())
+    return Sweep(
+        parts[0].start_hz,
+        parts[-1].stop_hz,
+        parts[0].bin_hz,
+        np.concatenate(freqs),
+        np.concatenate(db),
+        sum(p.seconds for p in parts),
+        np.concatenate(hops).astype(int),
+        warnings=list(dict.fromkeys(w for p in parts for w in p.warnings)),
+        gaps=[g for p in parts for g in p.gaps],
+        unread=[u for p in parts for u in p.unread],
+        unlocked=sum(p.unlocked for p in parts),
+        switch_hz=parts[0].switch_hz,
+    )
 
 
 def bin_for(start_hz: float, stop_hz: float, band: Band | None = None) -> float:
@@ -360,7 +438,7 @@ def sweep_seconds(start_hz: float, stop_hz: float, bin_hz: float) -> float:
     """How long ``sweep`` typically takes over a range: each ``rtl_power`` run opens the
     dongle, then sweeps every hop again and again until its interval (whole seconds) has
     passed; at ``FINE_BIN_HZ`` or finer a second run, of a second, fills in the hops' centres."""
-    start, stop, _ = fit_range(start_hz, stop_hz)
+    start, stop, _ = fit_range(start_hz, stop_hz, V4)  # the widest reach: an estimate
     hops = hop_count(start, stop)
     once = hops * HOP_TYPICAL_S
 
@@ -415,15 +493,51 @@ def sweep(
     ``region``: the band plan the range's kinds of radio are taken from, for whether the log
     may say where it is (by default the strictest of any region's)."""
     _refuse_aside(serial)
-    start_hz, stop_hz, _ = fit_range(start_hz, stop_hz)
+    tuner = reach(serial)
+    start_hz, stop_hz, _ = fit_range(start_hz, stop_hz, tuner)
     if shutil.which(command) is None:
         raise ScanError(tool_missing("rtl_power"))
     bin_hz = bin_hz or bin_for(start_hz, stop_hz)
+    fill = bin_hz <= FINE_BIN_HZ if fill_centres is None else fill_centres
+    runs = 2 if fill else 1
+    pieces = tuner.split(start_hz, stop_hz)
+    if len(pieces) > 1:  # across the switch: one run on each side, never a hop across it
+        totals = [hop_count(a, b) * runs for a, b in pieces]
+
+        def part(i: int) -> Callable[[int, int], None] | None:
+            told = on_progress
+            if told is None:
+                return None
+            return lambda d, _t: told(sum(totals[:i]) + d, sum(totals))
+
+        def path_room(a: int, b: int) -> tuple[int, int]:
+            p = next(p for p in tuner.paths if p[0] <= a and b <= p[1])
+            return (max(p[0], room[0]), min(p[1], room[1])) if room is not None else p
+
+        return joined(
+            [
+                sweep(
+                    serial,
+                    a,
+                    b,
+                    gain_db=gain_db,
+                    ppm=ppm,
+                    bin_hz=bin_hz,
+                    integrate_s=integrate_s,
+                    command=command,
+                    on_progress=part(i),
+                    cancel=cancel,
+                    stall_s=stall_s,
+                    fill_centres=fill,
+                    room=path_room(a, b),
+                    region=region,
+                )
+                for i, (a, b) in enumerate(pieces)
+            ]
+        )
     total = hop_count(start_hz, stop_hz)
     if integrate_s is None:
         integrate_s = integration_s(total)
-    fill = bin_hz <= FINE_BIN_HZ if fill_centres is None else fill_centres
-    runs = 2 if fill else 1
 
     def run(lo: float, hi: float, k: int, integrate: float) -> tuple[list[Row], list[str]]:
         # -c crops each hop's edges, where the dongle's filter rolls off; -1 is a single pass.
@@ -474,7 +588,7 @@ def sweep(
     swept = (start_hz, stop_hz)  # all that the warnings may speak of, the second run's too
     if fill:
         shift = (stop_hz - start_hz) // total / 4  # the same hops, a quarter of one higher
-        lo, hi = SWEEP_LIMITS_HZ
+        lo, hi = tuner.span
         if room is not None:
             lo, hi = max(lo, room[0]), min(hi, room[1])
         lo2, hi2 = start_hz + shift, stop_hz + shift
@@ -497,6 +611,7 @@ def sweep(
     kind = strictest_over(*swept, region)[0]
     for w in sw.warnings:
         event(log, "scan_warning", serial=serial, **logged_where(kind, warning=w))
+    sw.switch_hz = reach(serial).switch_hz  # what it said as it swept
     return sw
 
 
@@ -802,6 +917,10 @@ def find_signals(
         harmonic = abs(f0 - round(f0 / REFERENCE_HZ) * REFERENCE_HZ) <= max(3 * bin_hz, 5_000)
         tol = spur_tolerance(bin_hz)
         learnt = any(abs(f0 - x) <= tol or abs(centre - x) <= tol for x in spurs)
+        top = int(np.argmax(sw.db[a : b + 1])) + a
+        if not stands_out(sw, top, band):
+            continue  # part of a wide raised block, not a station
+        first = _hf_am(band, sw.switch_hz)
         out.append(
             Signal(
                 freq_hz=int(freq),
@@ -813,6 +932,9 @@ def find_signals(
                 mode=band.mode if band and band.privacy != "digital" else None,
                 privacy=band.privacy if band else "private",
                 spur=bool(learnt or (harmonic and narrow)),
+                listen_first=first,
+                sidebands=first and sidebands(sw, floor, top),
+                note=signal_note(int(freq)) if first else None,
             )
         )
         if narrow:
@@ -822,6 +944,112 @@ def find_signals(
             s.spur, s.clock_hz = True, round(clock)
     out.sort(key=lambda s: s.freq_hz)
     return out
+
+
+# Sidebands: on medium wave and shortwave, a find whose power SIDE_DB or more over the floor
+# spans SIDE_SPAN_HZ or more, or with a bin SIDE_HZ either side of it that far over the floor.
+# Judged on a sweep's own readings (rtl_power's mean per bin), never a watch's peak-hold, where
+# sound beside a carrier comes and goes; bins of a kHz or finer only. A bare carrier has shown
+# them too, so they only order a list: what a signal carries is heard, not seen.
+SIDE_DB = 3.0
+SIDE_SPAN_HZ = 3_000
+SIDE_HZ = (2_000, 5_000)
+
+
+def signal_note(freq_hz: int) -> str:
+    """What a find on medium wave or shortwave says: a signal, which only listening tells."""
+    return f"A signal at {freq_hz / 1e3:g} kHz. Listen to find out whether it carries speech."
+
+
+# On medium wave and shortwave a find must also stand LOCAL_DB over its own surroundings: the
+# LOCAL_PERCENTILE of the sweep from LOCAL_HZ[0] to LOCAL_HZ[1] either side of it. A wide
+# raised block (a radar's, a noisy appliance's) stands over the window's floor but not over
+# itself, and is no station. A low percentile, not the median: in a crowded band, stations
+# every 5 kHz fill much of that stretch, and it stays the noise while about 70 % is taken.
+LOCAL_DB = 6.0
+LOCAL_HZ = (2_000, 20_000)
+LOCAL_PERCENTILE = 25
+
+
+READ_S = 5.0  # how long opening a receiver to read its tuner may take
+
+
+def read_tuner(serial: str, set_aside: bool = False) -> Tuner:
+    """Where receiver ``serial`` can be tuned (``reach``), reading its tuner first where it
+    isn't known yet: rtl_sdr opens it for a moment, and librtlsdr names its tuner and any
+    upconverter as it does (``note_tuner``). A receiver that can't be opened now (none on USB,
+    another program has it, no rtl_sdr, the terms not accepted) stays not known; what it is
+    asked to do says why. One the person set aside for another program (``set_aside``, as
+    saved: ``settings.set_aside_receivers``) is never opened, not even for this."""
+    if tuner_found(serial)[0] or set_aside or is_set_aside(serial):
+        return reach(serial)
+    if shutil.which("rtl_sdr") is None:
+        return reach(serial)
+    try:
+        _terms_guard()  # not opened before the terms are accepted: what it's asked says so
+    except ScanError:
+        return reach(serial)
+    if serial in holders.held_elsewhere():  # another program has it: never taken from it
+        return reach(serial)
+    cmd = ["rtl_sdr", "-d", device_arg(serial), "-f", "100000000", "-s", "1024000"]
+    cmd += ["-n", "16384", "-"]
+    with contextlib.suppress(OSError), Capture(cmd, lambda line: note_tuner(serial, line)) as cap:
+        until = time.monotonic() + READ_S
+        while time.monotonic() < until and not tuner_found(serial)[0]:
+            if cap.read(POLL_S) == b"":  # it ended
+                break
+    return reach(serial)
+
+
+def _hf_am(band: Band | None, switch_hz: int | None) -> bool:
+    """A medium-wave or shortwave broadcast band taken in through an upconverter switched in
+    below ``switch_hz`` (None: none), where the carrier rules apply: a carrier there looks the
+    same with speech or without. Never CB, AM outside CEPT, nor 11 m's broadcast band on a
+    receiver without an upconverter: those are found and offered as any other band is."""
+    return (
+        band is not None
+        and switch_hz is not None
+        and band.privacy == "broadcast"
+        and band.mode == "am"
+        and band.stop_hz <= switch_hz
+    )
+
+
+def stands_out(sw: Sweep, i: int, band: Band | None) -> bool:
+    """Whether the find peaking at bin ``i`` of ``sw`` stands ``LOCAL_DB`` over its own
+    surroundings (``LOCAL_HZ``) on each side, so that a raised block's edge, noise on one side
+    and the block on the other, doesn't; anywhere but medium wave and shortwave taken in
+    through an upconverter, always."""
+    if not _hf_am(band, sw.switch_hz):
+        return True
+    off = sw.freqs - sw.freqs[i]
+    floors = [
+        float(np.percentile(sw.db[side], LOCAL_PERCENTILE))
+        for side in (
+            (off <= -LOCAL_HZ[0]) & (off >= -LOCAL_HZ[1]),
+            (off >= LOCAL_HZ[0]) & (off <= LOCAL_HZ[1]),
+        )
+        if side.any()
+    ]
+    return not floors or bool(sw.db[i] - max(floors) >= LOCAL_DB)
+
+
+def sidebands(sw: Sweep, floor: np.ndarray, i: int) -> bool:
+    """Whether the find at bin ``i`` of ``sw`` shows something beside its carrier (``SIDE_HZ``),
+    swept at a kHz or finer; False where the sweep is too coarse to tell."""
+    bin_hz = float(np.median(np.diff(sw.freqs)))
+    if bin_hz > 1_000:
+        return False
+    over = sw.db - floor >= SIDE_DB
+    a = b = i
+    while a > 0 and over[a - 1]:
+        a -= 1
+    while b < len(over) - 1 and over[b + 1]:
+        b += 1
+    if (b - a + 1) * bin_hz >= SIDE_SPAN_HZ:
+        return True
+    gap = np.abs(sw.freqs - sw.freqs[i])
+    return bool(over[(gap >= SIDE_HZ[0]) & (gap <= SIDE_HZ[1])].any())
 
 
 WIDE_SMOOTH_HZ = 10_000  # what a wide signal's extent is measured on: its spikes smoothed away
@@ -1077,7 +1305,7 @@ def scan(
         if on_progress is not None:
             on_progress(prog)
 
-    start_hz, stop_hz, cut = fit_range(start_hz, stop_hz)
+    start_hz, stop_hz, cut = fit_range(start_hz, stop_hz, reach(serial))
     if cut:
         event(log, "scan_range_cut", note=cut)
     report("sweep", 0, 1, cut)
@@ -1120,7 +1348,7 @@ def scan(
                 unread=list(dict.fromkeys(hold.unread + sw.unread)),
                 unlocked=hold.unlocked + sw.unlocked,
             )
-        got = find_signals(sw, region, min_snr_db, spurs)
+        got = [s for s in find_signals(sw, region, min_snr_db, spurs) if offered(s)]
         if sweep_range is not None:  # what lies past the range is only swept, never found
             got = [
                 _on_edge(s, start_hz, stop_hz, band)
@@ -1149,6 +1377,9 @@ def scan(
     assert hold is not None
     if sweep_range is not None:
         hold = hold.cropped(start_hz, stop_hz)
+    note = unoffered_note(start_hz, stop_hz, region)
+    if note and note not in hold.warnings:
+        hold.warnings.append(note)
     report("done", 1, 1, "; ".join(hold.warnings))
     return hold, found
 
@@ -1227,7 +1458,7 @@ def scan_runs(
         found = [
             s
             for s in find_signals(sw, region, min_snr_db, spurs)
-            if r.start_hz <= s.freq_hz <= r.stop_hz and keep(s)
+            if r.start_hz <= s.freq_hz <= r.stop_hz and keep(s) and offered(s)
         ]
         out.append((sw, found))
         done += hops
@@ -1308,7 +1539,7 @@ def learn_spurs(
     comes from the dongle and the computer (clock harmonics, USB noise). Two passes at
     ``SPUR_BIN_HZ``, and only lines in both count. (The hops' centres aren't filled in: they
     are 0.5% of the range, and a scan's hops fall elsewhere.)"""
-    start_hz, stop_hz, cut = fit_range(start_hz, stop_hz)
+    start_hz, stop_hz, cut = fit_range(start_hz, stop_hz, reach(serial))
     prog = Progress(note=cut)
     seen: list[list[int]] = []
     sw: Sweep | None = None
@@ -1349,31 +1580,32 @@ def _lines(sw: Sweep, min_snr_db: float) -> list[float]:
     return [float(sw.freqs[i]) for i in peaks if not sw.in_gap(float(sw.freqs[i]))]
 
 
-def band_range(band_id: str, region: str) -> tuple[int, int]:
+def band_range(band_id: str, region: str, tuner: Tuner | None = None) -> tuple[int, int]:
     """A band's own edges: the range a scan of the band says it covers. It sweeps past them
     (``band_sweep``) to find a station on an edge channel, and the sweep it keeps stops at
     them, so a token is told a band's scan as it is told any range
     (``bandplan.may_tell_range``): its kind of radio alone does for a band with no other
     listed kind within a signal's reach of it, such as broadcast FM, the airband or the 2 m
     band. Unlike its sweep, the edges aren't held to the tuner's limits, so that ``scan`` can
-    say what it leaves out."""
-    b = _band_of(band_id, region)
+    say what it leaves out. ``tuner``: the receiver's own reach (by default an R820T's)."""
+    b = _band_of(band_id, region, tuner)
     return b.start_hz, b.stop_hz
 
 
-def band_sweep(band_id: str, region: str) -> tuple[int, int]:
+def band_sweep(band_id: str, region: str, tuner: Tuner | None = None) -> tuple[int, int]:
     """How far a sweep of a band reaches: its edges and half a channel past each, within the
-    tuner's limits, so that a station on an edge channel is swept whole and found (a peak
-    needs the spectrum either side of it)."""
-    b = _band_of(band_id, region)
+    tuner's limits (``tuner``: the receiver's own reach, by default an R820T's), so that a
+    station on an edge channel is swept whole and found (a peak needs the spectrum either
+    side of it)."""
+    b = _band_of(band_id, region, tuner)
     pad = int(channel_width(b) / 2)
-    lo, hi = SWEEP_LIMITS_HZ
+    lo, hi = tuner.span if tuner is not None else SWEEP_LIMITS_HZ
     return max(min(b.start_hz, lo), b.start_hz - pad), min(max(b.stop_hz, hi), b.stop_hz + pad)
 
 
-def _band_of(band_id: str, region: str) -> Band:
+def _band_of(band_id: str, region: str, tuner: Tuner | None = None) -> Band:
     """The band ``band_id`` in ``region``, refused (ScanError) when there is none or the tuner
-    doesn't reach it at all."""
+    (``tuner``, by default an R820T's) doesn't reach it at all."""
     b = region_band(band_id, region)
     if b is None:
         raise ScanError(
@@ -1381,5 +1613,5 @@ def _band_of(band_id: str, region: str) -> Band:
             'there, and [radio] region in the stations file (e.g. region = "2") or '
             "Radio → My setup on the page sets the region"
         )
-    fit_range(b.start_hz, b.stop_hz)  # refuses a band the tuner doesn't reach at all
+    fit_range(b.start_hz, b.stop_hz, tuner)  # refuses a band the tuner doesn't reach at all
     return b

@@ -252,6 +252,8 @@ def cmd_watch(args: argparse.Namespace) -> int:
             "serial": rx.serial,
             "center_mhz": centre / 1e6,
             "gain_db": args.gain if args.gain is not None else rx.gain_db,
+            # Given here, it is its gain below 30 MHz too, not capped (``bandplan.gain_at``).
+            "hf_gain_db": args.gain if args.gain is not None else rx.hf_gain_db,
             "sample_rate": rate,
             "ppm": args.ppm if args.ppm is not None else rx.ppm,
         },
@@ -421,6 +423,7 @@ def cmd_note(args: argparse.Namespace) -> int:
 
 
 def add_parsers(rsub: Any, add_store_args: Any, add_alert_args: Any, common: Any, ppm: Any) -> None:
+    from wavescribe.radio.cli import UPCONVERTED, gain_db
 
     p = rsub.add_parser(
         "watch",
@@ -463,8 +466,9 @@ def add_parsers(rsub: Any, add_store_args: Any, add_alert_args: Any, common: Any
     p.add_argument(
         "--gain",
         metavar="DB",
-        type=float,
-        help="tuner gain in dB (default: the receiver's own; for a dongle named by its serial, 30)",
+        type=gain_db,
+        help="tuner gain in dB, above 0 (default: the receiver's own, 30 for a dongle named by "
+        f"its serial; {UPCONVERTED} the band's figure where that is lower)",
     )
     ppm(p)
     p.add_argument(

@@ -213,25 +213,6 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         main.open(page)
     }
 
-    /// The page's Settings (Settings… in the app's menu).
-    @objc private func openSettings() { openRoute("/settings") }
-
-    /// The app's own guide in the page's Help (Wavescribe Help in the Help menu).
-    @objc private func openHelp() { openRoute("/help/mac-app") }
-
-    /// The View menu's places: title, place (its route is in `Places`) and key (⌘1, ⌘2, …).
-    private static let places: [(title: String, place: String, key: String)] = [
-        ("Read", "read", "1"),
-        ("Radio", "radio", "2"),
-        ("Internet", "internet", "3"),
-    ]
-
-    /// A View menu place: the one its tag numbers.
-    @objc private func goToPlace(_ sender: NSMenuItem) {
-        guard Self.places.indices.contains(sender.tag) else { return }
-        openRoute(Places.route(for: Self.places[sender.tag].place))
-    }
-
     /// A page link from the server (on localhost): its route, in the window's own address.
     private func openPage(_ page: URL?) {
         guard let page, let base = server.url, let route = page.fragment,
@@ -294,9 +275,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         return image
     }
 
-    @objc private func showLogs() { NSWorkspace.shared.open(Paths.logs) }
+    private func showLogs() { NSWorkspace.shared.open(Paths.logs) }
 
-    @objc private func showLicences() { NSWorkspace.shared.open(Paths.notices) }
+    private func showLicences() { NSWorkspace.shared.open(Paths.notices) }
 
     /// The bundle's `wavescribe` command, as a shell takes it.
     private func copyCommandPath() {
@@ -304,7 +285,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         NSPasteboard.general.setString(StatusItem.forShell(Paths.command.path), forType: .string)
     }
 
-    @objc private func showAbout() {
+    private func showAbout() {
         NSApp.orderFrontStandardAboutPanel(options: [
             .applicationVersion: Self.version,
             .credits: NSAttributedString(
@@ -320,48 +301,53 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
 
     // MARK: The main menu (shown while the window is open)
 
-    /// A menu item for a route of the page (its `representedObject`).
-    @objc private func openRouteItem(_ sender: NSMenuItem) {
-        guard let route = sender.representedObject as? String else { return }
-        openRoute(route)
+    /// What a main menu item does (``MainMenu/Action``); macOS's own go to the window in front
+    /// or the app instead.
+    @objc private func choose(_ sender: NSMenuItem) {
+        guard let action = sender.representedObject as? MainMenu.Action else { return }
+        switch action {
+        case .page(let route): openRoute(route)
+        case .place(let place): openRoute(Places.route(for: place))
+        case .about: showAbout()
+        case .zoomIn: main.zoom(1)
+        case .zoomOut: main.zoom(-1)
+        case .actualSize: main.zoom(0)
+        case .reload: main.web.reload()
+        case .stopSound: stopSound()
+        case .showWindow: main.show()
+        case .showLogs: showLogs()
+        case .copyReport: copyReportDetails()
+        case .licences: showLicences()
+        case .system: break
+        }
     }
-
-    @objc private func zoomIn() { main.zoom(1) }
-    @objc private func zoomOut() { main.zoom(-1) }
-    @objc private func zoomActual() { main.zoom(0) }
-    @objc private func reloadWindow() { main.web.reload() }
 
     /// Radio → Stop Sound: what the page's Now playing bar's Stop does (the page says what it
     /// stopped). A page without it does nothing.
-    @objc private func stopSound() {
+    private func stopSound() {
         Task {
             _ = try? await main.web.callAsyncJavaScript(
                 "return await window.wavescribe?.stopSound?.() ?? null", contentWorld: .page)
         }
     }
-    /// The Window menu's item for the window: shows it, closed or not.
-    @objc private func showWindow() { main.show() }
 
     /// Help → Copy Details for a Report.
-    @objc private func copyReportDetails() {
+    private func copyReportDetails() {
         NSPasteboard.general.clearContents()
         NSPasteboard.general.setString(Self.reportDetails(), forType: .string)
     }
 
-    /// What someone helping needs to know about this Wavescribe and this Mac, and nothing about
-    /// the person: no names, paths or serial numbers.
+    /// Help → Copy Details for a Report's text (``ReportDetails``), from this Mac.
     static func reportDetails() -> String {
-        let build = Bundle.main.object(forInfoDictionaryKey: "CFBundleVersion") as? String ?? "?"
         let os = ProcessInfo.processInfo.operatingSystemVersion
-        let memory = ProcessInfo.processInfo.physicalMemory >> 30
-        return """
-            Wavescribe \(version) (build \(build))
-            macOS \(os.majorVersion).\(os.minorVersion).\(os.patchVersion) \
-            (\(sysctl("kern.osversion") ?? "?"))
-            \(sysctl("hw.model") ?? "Mac"), \(sysctl("machdep.cpu.brand_string") ?? "?"), \
-            \(memory) GB of memory
-
-            """
+        return ReportDetails(
+            version: version,
+            build: Bundle.main.object(forInfoDictionaryKey: "CFBundleVersion") as? String ?? "?",
+            macOS: "\(os.majorVersion).\(os.minorVersion).\(os.patchVersion)",
+            macOSBuild: sysctl("kern.osversion"), model: sysctl("hw.model"),
+            chip: sysctl("machdep.cpu.brand_string"),
+            memoryGB: ProcessInfo.processInfo.physicalMemory >> 30
+        ).text
     }
 
     private static func sysctl(_ name: String) -> String? {
@@ -372,122 +358,58 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         return String(decoding: bytes.prefix { $0 != 0 }, as: UTF8.self)
     }
 
-    /// The menus of a Mac app. Each item is a shortcut to something the app or its page does
-    /// elsewhere too; an item that can't act now is dimmed.
+    /// The menus of a Mac app (``MainMenu``); an item that can't act now is dimmed.
     private func buildMainMenu() {
         let bar = NSMenu()
-        @discardableResult
-        func submenu(_ title: String, _ items: [NSMenuItem]) -> NSMenu {
-            let holder = NSMenuItem(title: title, action: nil, keyEquivalent: "")
-            let menu = NSMenu(title: title)
-            items.forEach(menu.addItem)
+        for spec in MainMenu.menus {
+            let holder = NSMenuItem(title: spec.title, action: nil, keyEquivalent: "")
+            let menu = NSMenu(title: spec.title)
+            for entry in spec.entries {
+                switch entry {
+                case .item(let item): menu.addItem(menuItem(item))
+                case .separator: menu.addItem(.separator())
+                case .services:
+                    let services = NSMenuItem(title: "Services", action: nil, keyEquivalent: "")
+                    services.submenu = NSMenu(title: "Services")
+                    NSApp.servicesMenu = services.submenu
+                    menu.addItem(services)
+                }
+            }
             holder.submenu = menu
             bar.addItem(holder)
-            return menu
+            switch spec.role {
+            case .windows: NSApp.windowsMenu = menu
+            case .help: NSApp.helpMenu = menu
+            case nil: break
+            }
         }
-        func entry(_ title: String, _ action: Selector?, _ key: String,
-            _ mods: NSEvent.ModifierFlags = .command, target: AnyObject? = nil) -> NSMenuItem
-        {
-            let item = NSMenuItem(title: title, action: action, keyEquivalent: key)
-            item.keyEquivalentModifierMask = mods
-            item.target = target
-            return item
-        }
-        func page(_ title: String, _ route: String, _ key: String = "",
-            _ mods: NSEvent.ModifierFlags = .command) -> NSMenuItem
-        {
-            let item = entry(title, #selector(openRouteItem(_:)), key, mods, target: self)
-            item.representedObject = route
-            return item
-        }
-        let services = NSMenuItem(title: "Services", action: nil, keyEquivalent: "")
-        services.submenu = NSMenu(title: "Services")
-        NSApp.servicesMenu = services.submenu
-        submenu("Wavescribe", [
-            entry("About Wavescribe", #selector(showAbout), "", target: self),
-            .separator(),
-            entry("Settings…", #selector(openSettings), ",", target: self),
-            .separator(),
-            services,
-            .separator(),
-            entry("Hide Wavescribe", #selector(NSApplication.hide(_:)), "h"),
-            entry("Hide Others", #selector(NSApplication.hideOtherApplications(_:)), "h",
-                [.command, .option]),
-            entry("Show All", #selector(NSApplication.unhideAllApplications(_:)), ""),
-            .separator(),
-            entry("Quit Wavescribe", #selector(NSApplication.terminate(_:)), "q"),
-        ])
-        // The page's two ways to add a station (Add a station asks which).
-        submenu("File", [
-            page("Add a Station from the Internet…", "/internet", "n"),
-            page("Add a Station from the Radio…", "/radio", "n", [.command, .shift]),
-            .separator(),
-            entry("Close Window", #selector(NSWindow.performClose(_:)), "w"),
-        ])
-        submenu("Edit", [
-            entry("Undo", Selector(("undo:")), "z"),
-            entry("Redo", Selector(("redo:")), "z", [.command, .shift]),
-            .separator(),
-            entry("Cut", #selector(NSText.cut(_:)), "x"),
-            entry("Copy", #selector(NSText.copy(_:)), "c"),
-            entry("Paste", #selector(NSText.paste(_:)), "v"),
-            entry("Paste and Match Style", #selector(NSTextView.pasteAsPlainText(_:)), "v",
-                [.command, .option, .shift]),
-            entry("Delete", #selector(NSText.delete(_:)), ""),
-            entry("Select All", #selector(NSText.selectAll(_:)), "a"),
-            .separator(),
-            page("Find…", "/find", "f"),  // Read, with its search box focused
-        ])
-        // ⌘= as well as ⌘+, which needs Shift on most keyboards.
-        let bigger = entry("Make Text Bigger", #selector(zoomIn), "=", target: self)
-        bigger.isHidden = true
-        bigger.allowsKeyEquivalentWhenHidden = true
-        submenu(
-            "View",
-            Self.places.enumerated().map { index, place in
-                let item = entry(place.title, #selector(goToPlace(_:)), place.key, target: self)
-                item.tag = index
-                return item
-            } + [
-                .separator(),
-                entry("Make Text Bigger", #selector(zoomIn), "+", target: self), bigger,
-                entry("Make Text Smaller", #selector(zoomOut), "-", target: self),
-                entry("Actual Size", #selector(zoomActual), "0", target: self),
-                .separator(),
-                entry("Reload the Window", #selector(reloadWindow), "r", target: self),
-                .separator(),
-                entry("Enter Full Screen", #selector(NSWindow.toggleFullScreen(_:)), "f",
-                    [.command, .control]),
-            ])
-        submenu("Radio", [
-            page("My Setup", "/radio/setup"),
-            page("Add a Receiver…", "/radio/setup/add"),  // My setup, with adding one open
-            page("Look Around", "/radio/look"),
-            page("Caught", "/radio/caught"),
-            .separator(),
-            entry("Stop Sound", #selector(stopSound), ".", target: self),
-        ])
-        NSApp.windowsMenu = submenu("Window", [
-            entry("Minimize", #selector(NSWindow.performMiniaturize(_:)), "m"),
-            entry("Zoom", #selector(NSWindow.performZoom(_:)), ""),
-            .separator(),
-            entry("Wavescribe", #selector(showWindow), "", target: self),
-            .separator(),
-            entry("Bring All to Front", #selector(NSApplication.arrangeInFront(_:)), ""),
-        ])
-        NSApp.helpMenu = submenu("Help", [  // macOS adds its menu search to it
-            entry("Wavescribe Help", #selector(openHelp), "?", target: self),
-            .separator(),
-            page("Getting Started", "/help/getting-started"),
-            page("Hardware", "/help/hardware"),
-            page("Radio", "/help/radio"),
-            page("Troubleshooting", "/help/getting-started/troubleshooting"),
-            .separator(),
-            entry("Show Logs in Finder", #selector(showLogs), "", target: self),
-            entry("Copy Details for a Report", #selector(copyReportDetails), "", target: self),
-            entry("Licences", #selector(showLicences), "", target: self),
-        ])
         NSApp.mainMenu = bar
+    }
+
+    private func menuItem(_ spec: MainMenu.Item) -> NSMenuItem {
+        let item: NSMenuItem
+        if case .system(let name) = spec.action {
+            // No target: macOS sends it to the window in front, or the app.
+            item = NSMenuItem(
+                title: spec.title, action: NSSelectorFromString(name), keyEquivalent: spec.key)
+        } else {
+            item = NSMenuItem(
+                title: spec.title, action: #selector(choose(_:)), keyEquivalent: spec.key)
+            item.target = self
+            item.representedObject = spec.action
+        }
+        item.keyEquivalentModifierMask = NSEvent.ModifierFlags(
+            spec.modifiers.map { modifier -> NSEvent.ModifierFlags in
+                switch modifier {
+                case .control: return .control
+                case .option: return .option
+                case .shift: return .shift
+                case .command: return .command
+                }
+            })
+        item.isHidden = spec.hidden
+        item.allowsKeyEquivalentWhenHidden = spec.hidden
+        return item
     }
 }
 
@@ -495,18 +417,18 @@ extension AppDelegate: NSMenuItemValidation {
     /// The page's items wait for the page; text size stops at its ends; the window's item is
     /// ticked while the window is the one in front.
     func validateMenuItem(_ item: NSMenuItem) -> Bool {
-        switch item.action {
-        case #selector(openRouteItem(_:)), #selector(goToPlace(_:)), #selector(openSettings),
-            #selector(openHelp), #selector(reloadWindow), #selector(stopSound):
-            return server.url != nil
-        case #selector(zoomIn): return main.canZoom(1)
-        case #selector(zoomOut): return main.canZoom(-1)
-        case #selector(zoomActual): return main.canZoom(0)
-        case #selector(showWindow):
+        guard item.action == #selector(choose(_:)),
+            let action = item.representedObject as? MainMenu.Action
+        else { return true }
+        switch action {
+        case .zoomIn: return main.canZoom(1)
+        case .zoomOut: return main.canZoom(-1)
+        case .actualSize: return main.canZoom(0)
+        case .showWindow:
             item.state = main.window.isKeyWindow ? .on : .off
             return true
         default:
-            return true
+            return !action.needsPage || server.url != nil
         }
     }
 }

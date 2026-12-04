@@ -9,6 +9,7 @@ import {
   keptOnAir,
   kindOf,
   moveWords,
+  retuneAsk,
   siteOf,
   streamFields,
   whereWords,
@@ -84,7 +85,7 @@ test("the tick's sentence is the server's, as the mark carries it or the server 
   );
   assert.match(
     dialog,
-    /else if \(no\.code === "acknowledge"\) \{[\s\S]*?setAsksKind\([^;]*\);\s+setSays\(no\.says \?\? says\);\s+setOk\(false\);\s+setTrouble\(no\.text\);\s+\}/,
+    /if \(no\.code === "acknowledge"\) \{[\s\S]*?setAsksKind\([^;]*\);\s+setSays\(no\.says \?\? says\);\s+setOk\(false\);\s+setTrouble\(no\.text\);\s+\}/,
   );
   assert.match(
     dialog,
@@ -277,7 +278,7 @@ test("from the hand tuner, refused for another kind: the sentence shows unticked
   const src = readFileSync(new URL("../src/shell/KeepDialog.tsx", import.meta.url), "utf8");
   assert.match(
     src,
-    /else if \(no\.code === "acknowledge"\) \{[\s\S]*?const kind = d\?\.kind \?\? d\?\.privacy;\s*setAsksKind\(typeof kind === "string" \? kind : null\);\s*setSays\(no\.says \?\? says\);\s*setOk\(false\);/,
+    /if \(no\.code === "acknowledge"\) \{[\s\S]*?const kind = d\?\.kind \?\? d\?\.privacy;\s*setAsksKind\(typeof kind === "string" \? kind : null\);\s*setSays\(no\.says \?\? says\);\s*setOk\(false\);/,
   );
   assert.match(src, /tick = !!says;/);
   assert.match(
@@ -286,10 +287,7 @@ test("from the hand tuner, refused for another kind: the sentence shows unticked
   );
   // ticked: the kind the server named, else the mark's, is confirmed first; making the station
   // never confirms it (no `acknowledge` in what is sent)
-  assert.match(
-    src,
-    /const kind = \(asksKind \?\? mark\.privacy\)[^;]*;\s*await v1\("POST", "\/api\/v1\/radio\/confirmations\/\{kind\}\/\{act\}", \{\s*params: \{ kind, act: "listen" \},/,
-  );
+  assert.match(src, /await confirmKind\(asksKind \?\? mark\.privacy, "listen"\);/);
   assert.match(src, /if \(!mark \|\| !tick \|\| !ok\) return;/);
   assert.match(src, /await confirmTicked\(\);\s*if \(mark\?\.live\) \{/);
   const live = src.match(
@@ -299,4 +297,60 @@ test("from the hand tuner, refused for another kind: the sentence shows unticked
   const tune = src.match(/v1\("POST", "\/api\/v1\/radio\/tune", \{([\s\S]*?)\}\)\)/);
   assert.ok(tune, "Keep on a frequency tunes through /api/v1/radio/tune");
   assert.doesNotMatch(src, /acknowledge:/);
+});
+
+test("from the hand tuner, a gain the other stations would take: asked in the server's sentence, the yes adds with retune, and the answer's gain_words follow the added line", async () => {
+  const { keptToast, gainWords } = await import("../src/manage/added.ts");
+  const said =
+    "This was heard at 20.7 dB, and Receiver A runs at 29.7 dB. Adding it sets Receiver A to 20.7 dB, and Valley FM and Harbour Talk run at that gain too.";
+  const no = refused(said, {
+    code: "retune",
+    holders: ["Valley FM"],
+    center_mhz: 92,
+    unfit: [],
+    gain_db: 20.7,
+    gain_stations: [
+      { id: "valley", name: "Valley FM", running: true },
+      { id: "harbour", name: "Harbour Talk", running: false },
+      { id: 3, name: "bad row" },
+    ],
+  });
+  assert.equal(no.gainDb, 20.7);
+  assert.deepEqual(no.gainStations, [
+    { id: "valley", name: "Valley FM", running: true },
+    { id: "harbour", name: "Harbour Talk", running: false },
+  ]);
+  // The 409: the server's sentence as it is, and the yes adds it, stopping nothing.
+  const ask = retuneAsk(no, false);
+  assert.deepEqual(ask, { question: said, stops: ["Valley FM"], yes: "Add as a station" });
+  // The yes sends retune: asked no more, whatever the answer.
+  assert.equal(retuneAsk(no, true), null);
+  // A move's question keeps its own yes, even when the gain rides along in its sentence.
+  const move = refused("Receiver A moves. Receiver A also takes 20.7 dB.", {
+    code: "retune",
+    holders: ["Valley FM"],
+    gain_db: 20.7,
+  });
+  assert.equal(move.gainStations, null);
+  assert.equal(retuneAsk(move, false).yes, moveWords(["Valley FM"]));
+  // gain_stations given but empty (the caller isn't given their kinds) is still the gain question
+  const hidden = refused(said, { code: "retune", holders: [], gain_db: 20.7, gain_stations: [] });
+  assert.deepEqual(hidden.gainStations, []);
+  assert.equal(retuneAsk(hidden, false).yes, "Add as a station");
+  assert.equal(retuneAsk(refused("No.", { code: "busy", holders: ["X"] }), false), null);
+  // The answer after the yes: the gain taken, in the server's words, after "added".
+  const words =
+    "Receiver A now runs at 20.7 dB, the gain this was heard at, and Valley FM and Harbour Talk run at it too.";
+  const made = {
+    name: "Coast 1",
+    note: null,
+    receiver: { id: "a", gain_db: 20.7, gain_words: words },
+  };
+  assert.equal(gainWords(made), words);
+  assert.equal(
+    keptToast(made, { text: "Coast 1 added", bad: false }).text,
+    `Coast 1 added. ${words}`,
+  );
+  assert.equal(gainWords({ receiver: { id: "a" } }), null);
+  assert.equal(keptToast({ name: "X" }, { text: "X added", bad: false }).text, "X added");
 });

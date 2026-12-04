@@ -12,7 +12,7 @@ from __future__ import annotations
 from collections.abc import Collection, Iterable, Sequence
 from typing import Any
 
-from wavescribe.radio.bandplan import kind_given
+from wavescribe.radio.bandplan import HEAR_OPEN_DB, kind_given
 
 
 def receiver_name(device_id: str) -> str:
@@ -35,6 +35,18 @@ def joined(names: Sequence[str], word: str = "and") -> str:
 
 
 A_STATION = "a station"  # one of a kind of radio the caller isn't given, or several
+# While a squelch heard by hand is closed, beside Open the squelch (``HEAR_OPEN_DB``).
+SQUELCH_CLOSED = "Quiet: nothing here is strong enough to open the squelch."
+
+
+def squelch_said(own: bool, opened: bool | None) -> dict[str, Any]:
+    """``squelch_words`` and ``squelch_lowest_db`` of what is heard by hand (Hear it, the hand
+    tuner): where it demodulates with its own squelch (``own``: not broadcast FM, not a
+    station's audio), said while closed, with the level that opens it."""
+    return {
+        "squelch_words": SQUELCH_CLOSED if own and opened is False else None,
+        "squelch_lowest_db": HEAR_OPEN_DB if own else None,
+    }
 
 
 def given_names(stations: Iterable[Any], kinds: Collection[str] | None) -> list[str]:

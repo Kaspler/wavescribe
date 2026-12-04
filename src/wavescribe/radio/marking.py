@@ -62,7 +62,10 @@ from wavescribe.radio.marks import (
     Marks,
     out_of_place,
 )
-from wavescribe.radio.offers import QUIET_UNTIL_CONFIRMED  # one list, as kind_rules says it
+from wavescribe.radio.offers import (
+    QUIET_UNTIL_CONFIRMED,  # one list, as kind_rules says it
+    hear_note,
+)
 from wavescribe.radio.probe import Prober, Target
 
 if TYPE_CHECKING:
@@ -744,6 +747,8 @@ class MarkKeeper:
         entry = self._entry(m, names)
         lad = self._ladder(m.freq_hz, m.kind == WIDE, m, entry, held, facts)
         lit = _lit({"privacy": m.privacy}, facts)
+        band = bandplan.lookup(m.freq_hz, self.marks.region, m.width_hz)
+        fm = band is not None and band.mode == "wfm"
         return {
             "id": m.id,
             "freq_hz": m.freq_hz,
@@ -766,6 +771,7 @@ class MarkKeeper:
             "ignored": m.ignored,
             "misses": m.miss_run,
             "ladder": lad,
+            "hear_note": hear_note(m.privacy, wide=m.kind == WIDE, fm=fm),
         }
 
     def _entry(self, m: Mark, names: dict[int, dict[str, Any]]) -> dict[str, Any] | None:
@@ -956,14 +962,13 @@ class MarkKeeper:
         if target is None:
             if not wide and not can_hear:
                 return (
-                    "Telling speech from music needs the music filter, which isn't on this "
-                    "Mac: download it under Settings → Languages, or add it as a station to "
-                    "hear it."
+                    "Not listened to by itself: that needs the music filter (Settings → "
+                    "Languages). Press Hear it to listen yourself."
                 )
             if wide:
                 return (
-                    "Among wide signals only FM radio stations are listened to for a "
-                    "moment: add it as a station to hear it."
+                    "Not listened to by itself: among wide signals only FM radio gets that. "
+                    "Press Hear it to listen yourself."
                 )
             return None
         held = [(r, busy[r]) for r in covering if busy is not None and r in busy]
@@ -976,8 +981,8 @@ class MarkKeeper:
         if code == "paused":
             return "Listening is paused: resume it, and a receiver here listens to it for a moment."
         return (
-            f"Receiver {name} {doing}, so it can't listen to this now. Add it as a station "
-            "to hear it, or free a receiver."
+            f"Receiver {name} {doing}, so it can't listen to it by itself now. Press Hear it "
+            "to listen yourself, or free a receiver."
         )
 
     def _line(self, station_id: str, kinds: Collection[str] | None = None) -> dict[str, Any] | None:

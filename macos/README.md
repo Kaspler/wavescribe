@@ -32,15 +32,16 @@ it, without a virtual environment. Needs [uv](https://docs.astral.sh/uv/) and `z
 `UV_OFFLINE=1` installs only from uv's cache.
 
 - **The folder can be moved.** Nothing in it names the build folder. The console scripts are
-  replaced by `bin/wavescribe`, which runs the interpreter beside it.
+  replaced by `bin/wavescribe`, which runs the interpreter beside it. The app leaves that one out:
+  its only command is `Contents/Resources/bin/wavescribe`, with the app's environment.
 - **Nothing is written inside it at runtime.** Bytecode is compiled at build time, so Python runs
   with `PYTHONDONTWRITEBYTECODE=1`, and numba's cache goes where `NUMBA_CACHE_DIR` points.
-- **Left out:** pip, Tk, the C headers and the packages' test suites; soundfile, which bundles
-  libsndfile (LGPL) and which transformers and librosa use only when it is installed; and
-  `scipy.odr` with the GCC runtime libraries (GPL with the GCC runtime exception, and LGPL)
-  that only it loads. The build fails if a remaining library still links one of them.
-- **Also left out, as Wavescribe never runs it** (`scripts/slim-python.py`, which logs each rule
-  and what it saved): packages other packages require only for their own command lines or for
+- **Left out** (`scripts/slim-python.py`, the one place the Python is trimmed, which logs each
+  rule and what it saved): pip, Tk, the C headers and the packages' test suites; soundfile,
+  which bundles libsndfile (LGPL) and which transformers and librosa use only when it is
+  installed; and `scipy.odr` with the GCC runtime libraries (GPL with the GCC runtime exception,
+  and LGPL) that only it loads. The build fails if a remaining library still links one of them.
+- **Also left out, as Wavescribe never runs it:** packages other packages require only for their own command lines or for
   parts Wavescribe doesn't use (scikit-learn, typer, rich, click, pydantic, requests,
   sounddevice), each model's PyTorch code in transformers, onnxruntime's tools and C API
   library, LiteRT's CompiledModel runtime and compiler, MLX's headers and distributed backend,
@@ -138,12 +139,16 @@ macos/scripts/build-app.sh
 Builds the shell (Swift, [`Shell/`](Shell)) and puts `build/Wavescribe.app` together from it, the
 Python, ffmpeg and the third-party notices. Every library and program in it is signed ad hoc,
 then the app. Needs Xcode. The shell's decisions that need no window are in
-`Shell/Sources/ShellLogic`, and `swift test` in `Shell/` tests them. Among them is the menu-bar
-item: its mark and its menu in each state of the server (`StatusItem`), which the app only draws.
+`Shell/Sources/ShellLogic`, and `swift test` in `Shell/` tests them. Among them are the menu-bar
+item, its mark and its menu in each state of the server (`StatusItem`), and the main menu
+(`MainMenu`): the app only draws them. So are the text size steps, a download's name, the
+Applications check and the details copied for a report. The Swift follows `Shell/.swift-format`
+(lines of 100 at most), which CI checks with `swift format lint --strict` from Xcode 27.1, the
+Xcode it was formatted with; a runner without that Xcode skips the check with a warning.
 
 - **The shell** is a menu-bar item and one window with the page in a web view. It runs
-  `python3 -m wavescribe serve` from the bundle with `--port auto` (from the last port it had),
-  `--ready-file` and `--parent-pid`, and shows the page once the ready file is there and
+  `wavescribe serve` through the app's own command (below) with `--port auto` (from the last port
+  it had), `--ready-file` and `--parent-pid`, and shows the page once the ready file is there and
   `/api/hello` answers. The menu shows what the server is doing (no stations yet, how many
   stations listen, paused, loading models, a problem), the model downloads (how far along
   beside the mark too; one that stopped, with why in its tooltip and a way to continue it in
@@ -174,7 +179,7 @@ item: its mark and its menu in each state of the server (`StatusItem`), which th
   - *Window:* Minimize, Zoom, Wavescribe (the window, which it also reopens once closed), Bring
     All to Front.
   - *Help:* Wavescribe Help (⌘?: the page's Help at the app's own guide); Getting Started,
-    Hardware, Radio and Troubleshooting there; Show Logs in Finder; Copy Details for a Report
+    Hardware, Radio and Troubleshooting there; Show Logs; Copy Details for a Report
     (the app's version and build, macOS's version, the Mac's model, chip and memory, and nothing
     else); Licences.
 - **Right-click in the window** shows what macOS gives for text, selected or in a field (Copy,
@@ -184,8 +189,8 @@ item: its mark and its menu in each state of the server (`StatusItem`), which th
 - **What the page may ask the app:** `window.webkit.messageHandlers.wavescribe.postMessage`
   with `{action: "quit"}` quits it as ⌘Q does. It is heard only from the main frame of the app's
   own page; other actions are ignored. A browser tab has no such handler, so the page offers it
-  only in the app. A link with `download` (a blob too) saves to Downloads, numbered when the
-  name is taken, and Finder shows the file.
+  only in the app. A link with `download` (a blob too) saves to Downloads under its file name
+  alone (never into another folder), numbered when the name is taken, and Finder shows the file.
 - **The `wavescribe` command:** `Contents/Resources/bin/wavescribe`, whose full path *Copy
   Command-Line Tool Path* in the menu copies. It runs the app's Wavescribe with the app's home,
   the model cache, Xet's and numba's caches and the Helpers on `PATH`, as the app runs its
@@ -230,9 +235,11 @@ item: its mark and its menu in each state of the server (`StatusItem`), which th
   and 4 (a fixed port taken) are shown and not restarted, and so is 5 (the data was written by a
   newer Wavescribe, which this one can't read), with the server's own sentence alone, which
   names that version; 3 means another Wavescribe serves the same home, which the app then uses.
-  Anything else is restarted after 2 s, then 4, 8 and up to 60 s. A server that isn't ready two
-  minutes after it started and has stopped working (less than a twentieth of a core and under a
-  megabyte written in the last 15 s; it waits half an hour at most, the time asleep left out),
+  126 and 127 come from the app's command when the Python it runs is missing or can't be run:
+  the app says it is damaged, to be installed again, and doesn't restart it. Anything else is
+  restarted after 2 s, then 4, 8 and up to 60 s. A server that isn't ready two minutes after
+  it started and has stopped working (less than a twentieth of a core and under a megabyte
+  written in the last 15 s; it waits half an hour at most, the time asleep left out),
   or stops answering `/api/hello` (asked every 3 s; ten missed in a row, about a minute), is
   stopped and restarted the same way: its 0, 130 or 143 then counts as a crash, not a clean
   stop. A first start after an upgrade keeps working while it copies and updates a large data
@@ -255,10 +262,11 @@ item: its mark and its menu in each state of the server (`StatusItem`), which th
   shell logs to `data/logs/shell.log` in the home, and the server's own output goes to
   `data/logs/server-output.log`. Each stays under about 5 MB (checked every minute), with one
   older file kept as `.1`.
-- **The server's environment:** `Contents/Helpers` (ffmpeg, ffprobe and the receiver tools) first
-  on `PATH`, then Homebrew's folders and the system's, `HF_HUB_CACHE` in the home, `HF_XET_CACHE`
-  in the caches, `WAVESCRIBE_APP=1` (the app started it), and onnxruntime's and huggingface_hub's
-  telemetry off.
+- **The server's environment** is the `wavescribe` command's (`Shell/wavescribe`), the one place
+  it is set: `Contents/Helpers` (ffmpeg, ffprobe and the receiver tools) first on `PATH`, then
+  Homebrew's folders and the system's, `HF_HUB_CACHE` in the home, `HF_XET_CACHE` and numba's
+  cache in the caches, and onnxruntime's and huggingface_hub's telemetry off. The app adds only
+  `WAVESCRIBE_APP=1` (the app started it).
 - **Notifications:** the app shows the server's notifications itself while macOS allows it,
   with the app's name and icon; a click opens the alert in the window. It takes them over on the
   server's event stream (`notify`, docs/FEED.md) and tells the server which it showed; one it
@@ -287,8 +295,10 @@ item: its mark and its menu in each state of the server (`StatusItem`), which th
   - *Notifications*: whether Wavescribe may show notifications, the first time its server runs.
     Refused, none are shown; alerts still show in the menu and on the page.
   - *Incoming connections*, with the macOS firewall on, once reading along is turned on (above).
-- **For development:** `WAVESCRIBE_APP_SERVER=<program>` runs another program with the same
-  arguments, such as a clone's `.venv/bin/wavescribe`, and `-SkipApplicationsCheck YES` after the
+- **For development:** `WAVESCRIBE_APP_SERVER=<program>` makes the app's command, and so its
+  server, run another program in place of the app's Python, with the same arguments and
+  environment less any inherited `PYTHON*` and `VIRTUAL_ENV`, such as a clone's
+  `.venv/bin/wavescribe`, and `-SkipApplicationsCheck YES` after the
   executable's path skips the Applications check. `-AskForNotifications NO` never asks macOS
   about notifications, and `-ClaimNotifications YES` takes them over without its permission, so
   each one fails and the server shows it.

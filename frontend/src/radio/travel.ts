@@ -2,6 +2,7 @@
 // dragged and for each key step, always kept where the receiver can tune its whole window
 // (`tunes`, the ranges its tuner reaches, which may have a gap between them). Pure functions,
 // so they can be tested without a page.
+import type { Reach } from "../lib/reach";
 import type { Span } from "./scale";
 
 /** To the kHz: frequencies are never shown or sent finer. */
@@ -10,42 +11,20 @@ export const toKhz = (mhz: number) => Math.round(mhz * 1000) / 1000;
 /** How wide a window is, in MHz. */
 export const widthOf = (span: Span) => span[1] - span[0];
 
-/** What a receiver's tuner reaches, as ranges in MHz; between two ranges is a gap it can't tune. */
-export type Reach = readonly Span[];
-
-/** What the tuner reaches where the server doesn't say per receiver. */
-const TUNER: Reach = [[24, 1766]];
-
-/** A receiver's reach as the server sends it (`tunes_mhz`): a list of [lo, hi] ranges, put lowest
- * first; one bare pair is taken as a single range, and anything else as the tuner's own reach. */
-export function reachOf(v: unknown): Reach {
-  const ok = (r: unknown): r is [number, number] =>
-    Array.isArray(r) &&
-    r.length === 2 &&
-    typeof r[0] === "number" &&
-    typeof r[1] === "number" &&
-    r[0] < r[1];
-  if (ok(v)) return [[v[0], v[1]]];
-  if (Array.isArray(v)) {
-    const rs = v
-      .filter(ok)
-      .map((r): Span => [r[0], r[1]])
-      .sort((a, b) => a[0] - b[0]);
-    if (rs.length) return rs;
-  }
-  return TUNER;
-}
-
 /** Where the centre of a window `width` MHz wide may be: in each range, far enough from its ends
  * for the whole window to fit inside it, to the kHz; lowest first. A range narrower than the
- * window gives none. */
+ * window gives none. Where a range ends just where the next starts (an upconverter's switch
+ * between its paths), the switch is the upper path's (bandplan.one_path), so a window below it
+ * ends a kHz short of it. */
 export function centreRanges(width: number, tunes: Reach): [number, number][] {
   const half = width / 2;
+  const sw = (hi: number) => tunes.some(([lo]) => Math.abs(lo - hi) < 1e-9);
   return tunes
     .map(([lo, hi]): [number, number] => [
       Math.ceil((lo + half) * 1000 - 1e-6) / 1000,
-      Math.floor((hi - half) * 1000 + 1e-6) / 1000,
+      Math.floor((hi - half) * 1000 + 1e-6) / 1000 - (sw(hi) ? 0.001 : 0),
     ])
+    .map(([a, b]): [number, number] => [a, toKhz(b)])
     .filter(([a, b]) => a <= b)
     .sort((x, y) => x[0] - y[0]);
 }
@@ -62,13 +41,17 @@ export function clampCentre(c: number, width: number, tunes: Reach): number {
 }
 
 /** Where travel from the centre `from` towards `to` ends: at `to` where the whole window fits;
- * else at the edge it reached on the way, the end of the range it was heading out of, at a gap or
- * at either end of what the tuner reaches. It never lands in a gap. */
+ * else, in a gap, at the edge nearest `to` whose window still holds it (across an upconverter's
+ * switch, the side `to` is on, by itself); else at the edge it reached on the way, the end of the
+ * range it was heading out of, at a gap or at either end of what the tuner reaches. It never
+ * lands in a gap. */
 export function travelTo(from: number, to: number, width: number, tunes: Reach): number {
   const rs = centreRanges(width, tunes),
     t = toKhz(to);
   if (!rs.length) return toKhz(from);
   if (rs.some(([a, b]) => t >= a && t <= b)) return t;
+  const holding = rs.flat().filter((c) => Math.abs(c - t) <= width / 2 + 1e-9);
+  if (holding.length) return holding.reduce((x, y) => (Math.abs(y - t) < Math.abs(x - t) ? y : x));
   if (t > from) {
     const below = rs.filter(([, b]) => b < t);
     return below.length ? below[below.length - 1][1] : rs[0][0];

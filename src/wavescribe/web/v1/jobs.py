@@ -164,7 +164,7 @@ def _jobs(call: Call) -> Any:
     ),
     response=JOB_VIEW,
     example=EXAMPLE_JOB,
-    refusals=("unknown_job",),
+    refusals=("bad_source",),
 )
 def _set_job(call: Call) -> Any:
     """It replaces what was set. A key isn't set here (``set_job_key``). Online, only
@@ -198,7 +198,6 @@ def _set_job(call: Call) -> Any:
         description=f"whether it answers, {LOOSE}",
     ),
     example={"ok": True, "where": "program", "ms": 412, "model_listed": True},
-    refusals=("unknown_job",),
 )
 def _test_job(call: Call) -> Any:
     """Without an admin token, the answer names no address."""
@@ -247,7 +246,7 @@ def _look(call: Call) -> Any:
     ),
     response=obj(["key"], key=KEY_VIEW),
     example={"key": {"where": "keychain", "ends": "x9Q2"}},
-    refusals=("bad_key", "no_source", "unknown_job"),
+    refusals=("bad_key", "no_source"),
 )
 def _set_key(call: Call) -> Any:
     """For a headless set-up; the page and ``wavescribe jobs key`` (from standard input) do the
@@ -266,7 +265,6 @@ def _set_key(call: Call) -> Any:
     summary="Forget the key kept for where a job runs",
     response=obj(["key"], key=KEY_VIEW),
     example={"key": None},
-    refusals=("unknown_job",),
 )
 def _forget_key(call: Call) -> Any:
     call.acts.append("job_key")

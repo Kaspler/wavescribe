@@ -291,8 +291,8 @@ live VAD settings. All models on MLX on the M1 Max.
 | Peak RSS | 5.4 GB | 5.8 GB |
 | Into Ukrainian | **invents content** | correct, once the prompt names the language |
 
-Qwen3.5's English is usually more natural, and it repairs ASR errors ("Estrela Amadoura" →
-"Estrela Amadora"; a garbled "contradions for baralhar" → "contradicts attempts to confuse"). It
+Qwen3.5's English is usually more natural, and it repairs ASR errors (a club's misspelt name put
+right; a garbled "contradions for baralhar" → "contradicts attempts to confuse"). It
 slips too: one duplicated word, an untranslated *duende*, and "at the bottom" for *no fundo*,
 where MADLAD's "deep down" was right. **The prompt must name languages.** Asked for "uk", Qwen
 answered in English (UK as in United Kingdom), so `language_name()` takes English names from

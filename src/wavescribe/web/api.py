@@ -14,7 +14,7 @@ from __future__ import annotations
 import math
 import re
 import time
-from collections.abc import Callable, Collection
+from collections.abc import Callable, Collection, Mapping
 from typing import TYPE_CHECKING, Any
 
 from wavescribe import admin, refusal, setup, terms
@@ -23,7 +23,6 @@ from wavescribe.app import ChangeError, NotFound
 from wavescribe.config import ConfigError
 from wavescribe.guide_videos import VideoError
 from wavescribe.radio import achievements, stills
-from wavescribe.radio import roles as receiver_roles
 from wavescribe.radio.bandplan import mhz_text
 from wavescribe.radio.roles import RoleError
 from wavescribe.radio.service import RadioError
@@ -550,14 +549,6 @@ def _spectrum(app: App, m, q, b) -> Any:
     return {"spectrum": admin.spectrum(app, m["id"])}
 
 
-@route("POST", "/receivers/(?P<id>[a-z0-9_-]+)/role")
-def _receiver_role(app: App, m, q, b) -> Any:
-    """``{"role": "look" | "stations" | "both" | null}``: what the receiver is for (null: the
-    default). A preference: nothing stops or retunes. 400 ``bad_role``, 404
-    ``unknown_receiver``."""
-    return receiver_roles.set_role(app, m["id"], _body(b).get("role"))
-
-
 def _monitor(app: App, m, q, b) -> Any:
     on = bool(_body(b).get("on", True))
     if on:
@@ -593,7 +584,14 @@ def _check(app: App, m, q, b, *, kinds: Collection[str] | None = None) -> Any:
     return app.radio.check_view(m["id"], kinds=kinds)
 
 
-def _start_check(app: App, m, q, b, *, kinds: Collection[str] | None = None) -> Any:
+def _start_check(
+    app: App,
+    m: Mapping[str, str],  # the path's parts: only v1 calls it (v1/radio.py)
+    q: dict[str, str],
+    b: object,
+    *,
+    kinds: Collection[str] | None = None,
+) -> Any:  # allowed: the JSON that v1 answers with
     """Check the receiver's setup: its stations stop for a few seconds and start again.
     ``kinds``: the kinds of radio the caller may be given
     (None, the page: every kind). The API's route asks for the terms of use first."""
@@ -683,12 +681,6 @@ def _ignoring(
     return {"id": mark_id, "ignored": on}
 
 
-@route("POST", "/radio/policy/(?P<cls>[a-z]+)")
-def _radio_policy(app: App, m, q, b) -> Any:
-    app.radio.set_policy(m["cls"], _body(b))
-    return app.radio.view()
-
-
 def _add_antenna(app: App, m, q, b) -> Any:
     """``{name, kind, size_cm?, place?, chargers_near?, filtered?, range_mhz?, coated_glass?}``
     → ``{antenna}``; refused with code ``kind``, ``size``, ``place``, ``filtered`` or ``range``
@@ -721,32 +713,6 @@ def _radio_scan(app: App, m, q, b) -> Any:
 def _radio_scan_cancel(app: App, m, q, b) -> Any:
     app.radio.cancel_scan()
     return {"scan": app.radio.scan_status()}
-
-
-@route("GET", "/radio/confirmations")
-def _radio_confirmations(app: App, m, q, b) -> Any:
-    """What the person confirmed for each kind of radio, and the sentence of each confirmation
-    (radio/confirmations.py)."""
-    return app.radio.confirmations()
-
-
-def _by(b: Any) -> str:
-    """Where a confirmation was given, as it is recorded: the page, or ``{"by": "cli"}`` from
-    ``wavescribe radio confirm`` on this machine. Nothing else is taken."""
-    return "cli" if isinstance(b, dict) and b.get("by") == "cli" else "page"
-
-
-@route("POST", "/radio/confirmations/(?P<kind>[a-z]+)/(?P<act>[a-z_]+)")
-def _radio_confirm(app: App, m, q, b) -> Any:
-    """The person confirms ``act`` on ``kind`` (its sentence, ``says``), with their own act on
-    the page or in the CLI: nothing confirms it for them."""
-    return app.radio.confirm(m["kind"], m["act"], _by(b))
-
-
-@route("DELETE", "/radio/confirmations/(?P<kind>[a-z]+)/(?P<act>[a-z_]+)")
-def _radio_withdraw(app: App, m, q, b) -> Any:
-    """Take a confirmation back; the answer says what that stopped."""
-    return app.radio.withdraw_confirmation(m["kind"], m["act"], _by(b))
 
 
 @route("GET", "/radio/look")
@@ -987,13 +953,21 @@ def _found_check(app: App, m, q, b) -> Any:
     return found.check(app, chosen, receivers)
 
 
-def _radio_forget(app: App, m, q, b, *, kinds: Collection[str] | None = None) -> Any:
+def _radio_forget(
+    app: App,
+    m: Mapping[str, str | None],  # the path's parts, None for all: only v1 calls it
+    q: dict[str, str],
+    b: object,
+    *,
+    kinds: Collection[str] | None = None,
+) -> Any:  # allowed: as _start_check
     """Forget what the scans found at a frequency, or all they found. ``kinds``: the kinds of
     radio the caller may be given (None: every kind): another kind's frequency is
     refused (not_given), and forgetting all forgets only what is of those kinds."""
     from wavescribe.radio import found
 
-    found.forget_heard(app, int(m["freq"]) if m["freq"] else None, kinds=kinds)
+    freq = m["freq"]
+    found.forget_heard(app, int(freq) if freq else None, kinds=kinds)
     return {"ok": True}
 
 
@@ -1095,7 +1069,9 @@ def _test_job(app: App, m, q, b) -> Any:
     return _jobs_call(lambda: manage.test(app, m["job"]))
 
 
-def _set_online(app: App, m, q, b) -> Any:
+def _set_online(
+    app: App, m: Mapping[str, str], q: dict[str, str], b: object
+) -> Any:  # allowed: as _start_check; only v1 calls it, through manage() (v1/jobs.py)
     """``{on}``: whether what this kind of radio says may go to a model online, with a
     ``warning`` when turned on. Codes ``unconfirmed``, ``fixed``; the API's route takes only
     the kinds there are."""

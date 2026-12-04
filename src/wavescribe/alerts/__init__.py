@@ -710,7 +710,8 @@ class Alerter:
                 text=snap.logged_text(result.station, text),
             )
             alert, wants = self._add(hit, result, snap)
-            {"now": now, "later": later, "remind": remind}.get(wants, []).append(alert)
+            if wants is not None:
+                {"now": now, "later": later, "remind": remind}.get(wants, []).append(alert)
         # A muted rule's alert is kept, never announced, and speaks for no other: an alert it
         # would have covered goes out on its own. One with a delivery in flight is held when
         # that delivery comes to it (_deliver).
@@ -1292,10 +1293,10 @@ class Alerter:
             except Exception:
                 log.exception("alert outputs failed")
         with self._lock:  # it got more serious while this delivery was in flight
-            done = max(_rank(severity), _rank(alert.covered_severity))
+            reached = max(_rank(severity), _rank(alert.covered_severity))
             # Pending again already: the mention that made it more serious came after this
             # delivery's outcome was recorded above, and was sent to be announced itself.
-            again = not back and _rank(alert.severity) > done and alert.status != "pending"
+            again = not back and _rank(alert.severity) > reached and alert.status != "pending"
             if again:
                 alert.status = "pending"
         if again:

@@ -1044,7 +1044,8 @@ notifications in Wavescribe's place. It asks for them on the live feed:
 curl -N -H 'X-Wavescribe: 1' 'http://127.0.0.1:8766/feed/v1/events?events=alert,status,notify'
 ```
 
-- **Only from this machine**, with the header `X-Wavescribe: 1`, not through a proxy. A request
+- **Only from this machine**, with the header `X-Wavescribe: 1`, not through a proxy unless
+  the request carries this machine's control key. A request
   for `notify` from anywhere else, or without the header, is refused whole: 403 with
   `{"error": …, "code": "notify_here_only"}`.
 - **The newest stream that asks holds them**; a stream holds them until it closes. While one
@@ -1059,7 +1060,7 @@ curl -N -H 'X-Wavescribe: 1' 'http://127.0.0.1:8766/feed/v1/events?events=alert,
    "sound": "valve-critical", "page_url": "http://localhost:8766/#/alert/12"}
   ```
 
-  - `kind`: `alert`, `digest` or `test` (`POST /api/notify/test`, from this machine with the
+  - `kind`: `alert`, `digest` or `test` (`POST /api/v1/notify/test`, from this machine with the
     header, sends one, sounding as a high alert does, and answers `{"shown_by": …}`, with
     `"logged_only": true` and `why` where this machine can't show notifications and only writes
     them to the log).
@@ -1090,7 +1091,7 @@ curl -N -H 'X-Wavescribe: 1' 'http://127.0.0.1:8766/feed/v1/events?events=alert,
   person turned the program's notifications off: while it is open and no stream holds them,
   Wavescribe posts none and plays no sound, `notifier` is `none`, a delivery keeps
   `"shown_by": "nobody"` with `"notify": "not shown: Notifications are turned off for
-  Wavescribe in System Settings"`, and `POST /api/notify/test` answers `{"shown_by": "nobody",
+  Wavescribe in System Settings"`, and `POST /api/v1/notify/test` answers `{"shown_by": "nobody",
   "why": …}`. That is the person's choice, not a failure: the alert's status is judged by its
   other actions (notify and log alone read `logged`), it isn't tried again as unreached, and
   Settings → Health says that notifications are off.
@@ -1148,7 +1149,7 @@ curl -X POST -H "Authorization: Bearer $TOKEN" -H 'Content-Type: application/jso
 - **Stopping one:** `DELETE /api/v1/hear/<id>` stops it and forgets it. It answers
   `{"trial": null}` once its ffmpeg has ended. Every trial also stops when listening pauses (a
   `POST` is then 409 with `"code": "paused"`) and when `serve` stops.
-- **Add as a station** is the ordinary way to add one: `POST /api/manage/stations` with the address
+- **Add as a station** is the ordinary way to add one: `POST /api/v1/stations` with the address
   as `stream`. A trial of the same address never stands in its way.
 - **Other devices:** `/api/v1/hear` asks them for a token, as every control of the API.
   `/audio/<trial id>.pcm` is 404, as the ear's `/audio/ear.pcm` is: what plays by hand stays on

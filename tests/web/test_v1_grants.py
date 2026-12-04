@@ -310,8 +310,15 @@ def filled(r: Route) -> str:
 def test_every_route_but_the_reads_asks_a_reader_for_a_token(node: Running) -> None:
     """A route not on the reader's list (``READS``), whenever it was added, is closed to a
     request with no token: from another machine, with the page's header or without it, and from
-    this machine without it. Only this API's own description needs no token."""
-    assert [r.key for r in ROUTES if r.scope is None] == ["GET /openapi.json"]
+    this machine without it. Only this API's own description, the hello a program polls while
+    it waits for a start, and a notification's answer and test (which ask the page's header
+    from this machine itself) need no token."""
+    assert {r.key for r in ROUTES if r.scope is None} == {
+        "GET /openapi.json",
+        "GET /hello",
+        "POST /notify/{id}/{answer}",
+        "POST /notify/test",
+    }
     closed = [r for r in ROUTES if r.key not in READS and r.scope is not None]
     assert len(closed) > 100, len(closed)
     for r in closed:

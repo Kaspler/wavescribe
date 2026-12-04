@@ -336,7 +336,8 @@ def _removals_on_page(
 
     url = holder.get("url")
     if not isinstance(url, str) or not url:  # `listen`, or a serve still starting
-        command = holder.get("command") if isinstance(holder.get("command"), str) else "serve"
+        command = holder.get("command")
+        command = command if isinstance(command, str) else "serve"
         pid = f" (pid {holder['pid']})" if isinstance(holder.get("pid"), int) else ""
         raise _NoRemoval(
             1,
@@ -361,7 +362,15 @@ def _removals_on_page(
                 raise _NoRemoval(0, "No model is installed: nothing to remove.")
         else:
             ids = list(dict.fromkeys(args.ids))
-        found = [ask("GET", f"/models/{urllib.parse.quote(i, safe='')}/remove") for i in ids]
+        found = []
+        for i in ids:
+            try:
+                found.append(ask("GET", f"/models/{urllib.parse.quote(i, safe='')}/remove"))
+            except Refused as e:
+                if e.code != "not_found":
+                    raise
+                said = f"There is no model {i!r}: `{typed('models list')}` lists them"
+                raise _NoRemoval(1, said + "; nothing was removed") from None
     except Refused as e:
         raise _NoRemoval(1, e.message) from None
     if missing := [f["model"] for f in found if not f["on_disk"]]:
@@ -502,7 +511,17 @@ def cmd_listen(args: argparse.Namespace) -> int:  # noqa: C901 - the command's o
 
         # The region chosen on the page counts here too, over the stations file's.
         region = (Settings().data.get("radio") or {}).get("region") or config.radio_region
-        tuning = parse_sdr_source(args.source, region)
+        # A station `radio tune` made is tuned as it made it, its receiver's gain too.
+        made = tuned[0].sdr if tuned else None
+        if made is None:
+            from urllib.parse import urlsplit
+
+            from wavescribe.radio.cli import read_tuner
+
+            if serial := urlsplit(args.source).path.partition("/")[0]:
+                rid = next((d.id for d in config.devices if d.serial == serial), "")
+                read_tuner(serial, rid)  # where it isn't known yet, so it is judged by what it is
+        tuning = made if made is not None else parse_sdr_source(args.source, region)
         # The frequency's class, not the configured station's, decides what is kept.
         privacy, band = radio_policy(tuning.freq_hz, tuning.mode, region, True, args.source)
         stations = [replace(stations[0], sdr=tuning, privacy=privacy, band=band)]
@@ -677,13 +696,16 @@ def cmd_serve(args: argparse.Namespace) -> int:  # noqa: C901 - the command's op
         base = StationsConfig(stations=(), path=path)
     settings = Settings(args.settings, set_aside=True)
     host = "0.0.0.0" if args.lan else args.host
-    auto = args.port if isinstance(args.port, AutoPort) else None
+    asked: int | AutoPort = args.port  # port_spec: a number, or auto
+    auto = asked if isinstance(asked, AutoPort) else None
     try:  # before loading anything
-        if auto is None:
-            check_port(host, args.port)
-        port = args.port if auto is None else choose(host, auto)
+        if isinstance(asked, AutoPort):
+            port = choose(host, asked)
+        else:
+            check_port(host, asked)
+            port = asked
     except PortInUseError as e:
-        return _port_taken(args.port, host) if auto is None else _no_port(e)
+        return _no_port(e) if isinstance(asked, AutoPort) else _port_taken(asked, host)
     if host in WILDCARD:
         look_up_lan()  # while the stations load: the start says the addresses, never waits
     # What is kept of each kind of radio and what leaves: one for the store and the app, which
@@ -873,7 +895,7 @@ def _alerts_replay(args: argparse.Namespace, db: Path) -> int:
     if per_day:
         print(_announced_per_day(config.actions, sev, per_day))
     for (s, rule), n in sorted(report.announced.items(), key=lambda kv: -kv[1]):
-        terms = report.terms.get(rule, {})
+        terms = report.terms[rule]  # an announced rule's hits were counted with their terms
         top = ", ".join(f"{t} x{c}" for t, c in terms.most_common(5))
         print(f"  {n:4} {s:<8} {rule:<22} hits {report.hits[rule]:<4} {top}")
     if args.examples:
@@ -917,7 +939,7 @@ def _alert_config(explicit: Path | None, settings: Path = SETTINGS_PATH) -> tupl
 def _notify_test_running() -> dict[str, Any] | None:
     """The test notification shown by the Wavescribe running on this machine, the way it shows
     a real alert (by the Mac app while the app shows them, by nobody while the person turned
-    them off): its answer (``POST /api/notify/test``), or None when none answers here."""
+    them off): its answer (``POST /api/v1/notify/test``), or None when none answers here."""
     from wavescribe.agent.client import Client, Refused, Unreachable
     from wavescribe.agent.home_cli import own_url
     from wavescribe.control import is_local_url
@@ -926,7 +948,7 @@ def _notify_test_running() -> dict[str, Any] | None:
     if not is_local_url(url):
         return None
     try:
-        answer = Client(url).post("/api/notify/test", {})
+        answer = Client(url).post("/api/v1/notify/test", {})
     except (Unreachable, Refused):
         return None
     return answer if isinstance(answer, dict) else None
@@ -1870,6 +1892,9 @@ def main(argv: list[str] | None = None) -> int:
         print(f"wavescribe: {e}", file=sys.stderr)
         return 2
     install_stop_signals()
+    from wavescribe.radio import tuners
+
+    tuners.keep_in(home.DATA_DIR)  # what the receivers said of their tuners, kept in the home
     gated = getattr(args, "terms_action", None)
     if gated:  # until the terms of use are accepted, nothing receives, downloads or processes
         from wavescribe.agent import terms_cli

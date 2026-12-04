@@ -22,8 +22,9 @@ def levels(raw: dict) -> dict[str, str]:
     return {r["band"]: r["level"] for r in build({"id": "x", **raw}).reach(BANDS)}
 
 
-def at(raw: dict, mhz: float, cls: str = "medium") -> dict:
-    """How likely a band of class ``cls`` 1 % wide around ``mhz`` is with that antenna."""
+def at(raw: dict, mhz: float, cls: str = "medium", tunes: tuple = (reach.SCALE,)) -> dict:
+    """How likely a band of class ``cls`` 1 % wide around ``mhz`` is with that antenna, on a
+    receiver that tunes ``tunes`` (MHz ranges)."""
     a = build({"id": "x", **raw})
     return reach.band_reach(
         a.shape,
@@ -33,7 +34,7 @@ def at(raw: dict, mhz: float, cls: str = "medium") -> dict:
         None,
         a.place,
         a.coated_glass,
-        (reach.SCALE,),
+        tunes,
         a.words,
     )
 
@@ -300,3 +301,26 @@ def test_the_lines_follow_the_place_and_those_said_alike_are_the_catalogues() ->
     assert not any("should" in x or "will " in x for x in said)  # no promises
     coated = build({"id": "x", "kind": "dipole", "place": "window", "coated_glass": True})
     assert coated.texts()["place"] == alike["coated"]
+
+
+# A receiver that reaches medium wave and shortwave: from 0.5 MHz up.
+DOWN_TO_MW = ((0.5, 1766.0),)
+
+
+@pytest.mark.parametrize("mhz", [1.0, 6.0, 25.0])
+@pytest.mark.parametrize("kind", ["wire", "loop"])
+def test_a_long_wire_and_a_loop_are_made_for_medium_wave_and_shortwave(kind, mhz) -> None:
+    got = at({"kind": kind}, mhz, "strong", DOWN_TO_MW)
+    assert (got["fit"], got["level"]) == ("tuned", LIKELY)
+
+
+@pytest.mark.parametrize("kind", sorted(set(kinds()) - {"wire", "loop", "glass"}))
+def test_every_other_kind_says_how_it_hears_shortwave(kind) -> None:
+    """Not made for below 30 MHz: a strong station is possible, never likely, as an antenna for
+    higher bands has brought one in but none has been measured to do it every time; a filter
+    keeps them out, and the line says that instead."""
+    sized = [{"kind": kind, "size_cm": 75}] if kinds()[kind].element is not None else []
+    for raw in [{"kind": kind}, *sized]:
+        got = at(raw, 6.0, "strong", DOWN_TO_MW)
+        assert got["fit"] != "tuned" and got["why"]
+        assert got["level"] == (UNLIKELY if got["fit"] == "deaf" else POSSIBLE)

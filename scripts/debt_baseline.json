@@ -1,0 +1,766 @@
+{
+  "imports inside functions": {
+    "src/wavescribe/admin.py": 60,
+    "src/wavescribe/agent/cli.py": 12,
+    "src/wavescribe/agent/client.py": 1,
+    "src/wavescribe/agent/home_cli.py": 20,
+    "src/wavescribe/agent/setup_cli.py": 2,
+    "src/wavescribe/agent/terms_cli.py": 8,
+    "src/wavescribe/alerts/__init__.py": 6,
+    "src/wavescribe/api_cli.py": 4,
+    "src/wavescribe/app.py": 75,
+    "src/wavescribe/cli.py": 103,
+    "src/wavescribe/config.py": 17,
+    "src/wavescribe/doctor.py": 34,
+    "src/wavescribe/downloads.py": 1,
+    "src/wavescribe/dsp/activity.py": 2,
+    "src/wavescribe/gate/yamnet.py": 1,
+    "src/wavescribe/guide_videos.py": 1,
+    "src/wavescribe/guide_videos_cli.py": 5,
+    "src/wavescribe/guides.py": 1,
+    "src/wavescribe/home.py": 1,
+    "src/wavescribe/log.py": 1,
+    "src/wavescribe/modelload.py": 1,
+    "src/wavescribe/models/backends.py": 6,
+    "src/wavescribe/outputs.py": 2,
+    "src/wavescribe/outside/assistant.py": 2,
+    "src/wavescribe/outside/cli.py": 20,
+    "src/wavescribe/outside/manage.py": 4,
+    "src/wavescribe/radio/antennas.py": 1,
+    "src/wavescribe/radio/bandplan.py": 3,
+    "src/wavescribe/radio/catalog.py": 1,
+    "src/wavescribe/radio/check.py": 10,
+    "src/wavescribe/radio/cli.py": 77,
+    "src/wavescribe/radio/confirmations.py": 5,
+    "src/wavescribe/radio/ear.py": 35,
+    "src/wavescribe/radio/history.py": 2,
+    "src/wavescribe/radio/holders.py": 1,
+    "src/wavescribe/radio/keeper.py": 23,
+    "src/wavescribe/radio/ladder.py": 7,
+    "src/wavescribe/radio/live.py": 9,
+    "src/wavescribe/radio/look.py": 7,
+    "src/wavescribe/radio/marking.py": 8,
+    "src/wavescribe/radio/offers.py": 1,
+    "src/wavescribe/radio/plan.py": 13,
+    "src/wavescribe/radio/probe.py": 1,
+    "src/wavescribe/radio/scan.py": 5,
+    "src/wavescribe/radio/service.py": 62,
+    "src/wavescribe/radio/views.py": 7,
+    "src/wavescribe/radio/watch_cli.py": 19,
+    "src/wavescribe/radio/weak.py": 2,
+    "src/wavescribe/radio/writer.py": 1,
+    "src/wavescribe/service.py": 13,
+    "src/wavescribe/settings.py": 4,
+    "src/wavescribe/setup.py": 21,
+    "src/wavescribe/sources/__init__.py": 4,
+    "src/wavescribe/sources/sdr.py": 3,
+    "src/wavescribe/sources/stream.py": 1,
+    "src/wavescribe/storage/database.py": 5,
+    "src/wavescribe/store.py": 3,
+    "src/wavescribe/system.py": 2,
+    "src/wavescribe/terms.py": 2,
+    "src/wavescribe/token_cli.py": 4,
+    "src/wavescribe/trials.py": 4,
+    "src/wavescribe/web/api.py": 26,
+    "src/wavescribe/web/digest.py": 1,
+    "src/wavescribe/web/feed.py": 6,
+    "src/wavescribe/web/server.py": 17,
+    "src/wavescribe/web/v1/core.py": 11,
+    "src/wavescribe/web/v1/digests.py": 9,
+    "src/wavescribe/web/v1/find.py": 1,
+    "src/wavescribe/web/v1/heard.py": 3,
+    "src/wavescribe/web/v1/jobs.py": 3,
+    "src/wavescribe/web/v1/journey.py": 1,
+    "src/wavescribe/web/v1/parity.py": 2,
+    "src/wavescribe/web/v1/plan.py": 3,
+    "src/wavescribe/web/v1/radio.py": 6,
+    "src/wavescribe/web/v1/settings.py": 3,
+    "src/wavescribe/web/v1/table.py": 6,
+    "src/wavescribe/web/v1/terms.py": 1,
+    "src/wavescribe/web/v1/tuner.py": 2
+  },
+  "page source read by tests": {
+    "frontend/tests/added.test.mjs": [
+      "shell/KeepDialog.tsx"
+    ],
+    "frontend/tests/antennas.test.mjs": [
+      "radio/setup/Column.tsx",
+      "radio/setup/MySetup.tsx",
+      "radio/setup/OneByOne.tsx",
+      "radio/setup/Picker.tsx",
+      "radio/setup/Strip.tsx",
+      "radio/setup/Yours.tsx",
+      "radio/setup/api.ts",
+      "radio/setup/light.ts"
+    ],
+    "frontend/tests/askWaiting.test.mjs": [
+      "reading/Ask.tsx"
+    ],
+    "frontend/tests/card.test.mjs": [
+      "shell/StationCard.tsx"
+    ],
+    "frontend/tests/colNote.test.mjs": [
+      "reading/Column.tsx"
+    ],
+    "frontend/tests/contextMenus.test.mjs": [
+      "reading/Alerts.tsx",
+      "reading/Column.tsx",
+      "reading/Rack.tsx",
+      "reading/StationMenu.tsx",
+      "shell/InternetPage.tsx",
+      "shell/StationCard.tsx"
+    ],
+    "frontend/tests/earlierAlerts.test.mjs": [
+      "reading/Alerts.tsx",
+      "shell/Earlier.tsx"
+    ],
+    "frontend/tests/firstScreen.test.mjs": [
+      "reading/FirstScreen.tsx",
+      "shell/ReadBar.tsx"
+    ],
+    "frontend/tests/firstVisit.test.mjs": [
+      "*",
+      "help/FirstVisit.tsx",
+      "help/Help.tsx",
+      "help/notes.ts",
+      "help/screens.ts",
+      "manage/Manage.tsx",
+      "radio/setup/MySetup.tsx",
+      "reading/Alerts.tsx",
+      "reading/Header.tsx",
+      "reading/Reading.tsx",
+      "shell/Earlier.tsx",
+      "shell/InternetPage.tsx"
+    ],
+    "frontend/tests/help.test.mjs": [
+      "help/Help.tsx"
+    ],
+    "frontend/tests/hookOrder.test.mjs": [
+      "*",
+      "manage/SummarySchedule.tsx"
+    ],
+    "frontend/tests/inAppTools.test.mjs": [
+      "*",
+      "manage/Receivers.tsx",
+      "radio/List.tsx",
+      "radio/Screen.tsx",
+      "radio/setup/MySetup.tsx"
+    ],
+    "frontend/tests/internet.test.mjs": [
+      "shell/InternetPage.tsx",
+      "shell/KeepDialog.tsx"
+    ],
+    "frontend/tests/journey.test.mjs": [
+      "App.tsx",
+      "journey/Journey.tsx",
+      "manage/About.tsx"
+    ],
+    "frontend/tests/journeyFindings.test.mjs": [
+      "components/ui.tsx",
+      "journey/Journey.tsx",
+      "manage/Radio.tsx",
+      "radio/look.ts"
+    ],
+    "frontend/tests/keepWords.test.mjs": [
+      "components/ui.tsx",
+      "shell/KeepDialog.tsx"
+    ],
+    "frontend/tests/kindNames.test.mjs": [
+      "*",
+      "lib/live.ts",
+      "manage/Radio.tsx",
+      "shell/StationCard.tsx",
+      "shell/card.ts"
+    ],
+    "frontend/tests/kindRules.test.mjs": [
+      "manage/WhereModels.tsx",
+      "shell/KeepDialog.tsx"
+    ],
+    "frontend/tests/modelDamaged.test.mjs": [
+      "manage/Models.tsx"
+    ],
+    "frontend/tests/modelRows.test.mjs": [
+      "manage/manage.css"
+    ],
+    "frontend/tests/models.test.mjs": [
+      "manage/Models.tsx"
+    ],
+    "frontend/tests/neverGrey.test.mjs": [
+      "manage/AlertRules.tsx",
+      "manage/Outputs.tsx",
+      "manage/Receivers.tsx",
+      "manage/SummarySchedule.tsx",
+      "reading/Column.tsx",
+      "reading/PhoneList.tsx",
+      "reading/Rack.tsx",
+      "shell/StationCard.tsx"
+    ],
+    "frontend/tests/placeWords.test.mjs": [
+      "*",
+      "manage/Models.tsx",
+      "manage/home.tsx"
+    ],
+    "frontend/tests/radioAddWords.test.mjs": [
+      "*",
+      "components/NowPlaying.tsx",
+      "components/playingBar.ts",
+      "radio/CaughtList.tsx",
+      "radio/List.tsx",
+      "radio/LookAround.tsx",
+      "radio/Panel.tsx",
+      "radio/PlanSheet.tsx",
+      "reading/strings.ts",
+      "shell/InternetPage.tsx",
+      "shell/KeepDialog.tsx",
+      "shell/card.ts",
+      "shell/keepWords.ts"
+    ],
+    "frontend/tests/radioArrive.test.mjs": [
+      "radio/Hear.tsx",
+      "radio/List.tsx",
+      "radio/Panel.tsx",
+      "radio/Screen.tsx"
+    ],
+    "frontend/tests/radioAside.test.mjs": [
+      "radio/Guard.tsx",
+      "radio/Lane.tsx",
+      "radio/List.tsx",
+      "radio/LookAround.tsx",
+      "radio/Map.tsx",
+      "radio/Panel.tsx",
+      "radio/RxMenu.tsx",
+      "radio/Screen.tsx",
+      "radio/aside.ts",
+      "radio/data.ts"
+    ],
+    "frontend/tests/radioAudioHeld.test.mjs": [
+      "components/NowPlaying.tsx"
+    ],
+    "frontend/tests/radioCaught.test.mjs": [
+      "radio/CaughtList.tsx",
+      "radio/List.tsx",
+      "radio/Panel.tsx",
+      "radio/Screen.tsx",
+      "radio/caught.ts",
+      "radio/data.ts"
+    ],
+    "frontend/tests/radioCheckPath.test.mjs": [
+      "lib/api-types.ts",
+      "radio/setup/Check.tsx",
+      "radio/setup/OneByOne.tsx",
+      "radio/setup/checkRun.ts"
+    ],
+    "frontend/tests/radioCovering.test.mjs": [
+      "radio/radio.css",
+      "styles/tokens.css"
+    ],
+    "frontend/tests/radioCtx.test.mjs": [
+      "radio/BandActs.tsx",
+      "radio/CaughtList.tsx",
+      "radio/CtxMenu.tsx",
+      "radio/Hear.tsx",
+      "radio/List.tsx",
+      "radio/Map.tsx",
+      "radio/Panel.tsx",
+      "radio/Screen.tsx"
+    ],
+    "frontend/tests/radioEar.test.mjs": [
+      "radio/Hear.tsx"
+    ],
+    "frontend/tests/radioEvents.test.mjs": [
+      "radio/CaughtList.tsx",
+      "radio/Events.tsx",
+      "radio/List.tsx",
+      "radio/Map.tsx",
+      "radio/Panel.tsx",
+      "radio/Screen.tsx",
+      "radio/data.ts",
+      "radio/eventMap.ts"
+    ],
+    "frontend/tests/radioFirstNotes.test.mjs": [
+      "radio/FirstNotes.tsx",
+      "radio/List.tsx",
+      "radio/LookAround.tsx",
+      "radio/NoReceiver.tsx",
+      "radio/Panel.tsx",
+      "radio/PlanSheet.tsx",
+      "radio/Screen.tsx",
+      "radio/setup/MySetup.tsx"
+    ],
+    "frontend/tests/radioFound.test.mjs": [
+      "components/NowPlaying.tsx",
+      "radio/AchievementNote.tsx",
+      "radio/FoundList.tsx",
+      "radio/Panel.tsx",
+      "radio/PlanSheet.tsx",
+      "radio/SaveHere.tsx",
+      "radio/Screen.tsx"
+    ],
+    "frontend/tests/radioGoTo.test.mjs": [
+      "components/NowPlaying.tsx",
+      "radio/GoToField.tsx",
+      "radio/List.tsx",
+      "radio/Panel.tsx",
+      "radio/Screen.tsx",
+      "radio/radio.css"
+    ],
+    "frontend/tests/radioGuide.test.mjs": [
+      "*",
+      "manage/bands.ts",
+      "radio/BandGuide.tsx",
+      "radio/List.tsx",
+      "radio/Map.tsx",
+      "radio/NoReceiver.tsx",
+      "radio/Panel.tsx",
+      "radio/Screen.tsx",
+      "radio/guide.ts",
+      "radio/setup/MySetup.tsx"
+    ],
+    "frontend/tests/radioHistory.test.mjs": [
+      "radio/Lane.tsx"
+    ],
+    "frontend/tests/radioKeep.test.mjs": [
+      "components/NowPlaying.tsx",
+      "radio/CaughtList.tsx",
+      "radio/List.tsx",
+      "radio/Panel.tsx",
+      "radio/keepMark.ts",
+      "shell/KeepDialog.tsx"
+    ],
+    "frontend/tests/radioKeptMove.test.mjs": [
+      "radio/Screen.tsx",
+      "shell/KeepDialog.tsx"
+    ],
+    "frontend/tests/radioKindRules.test.mjs": [
+      "*",
+      "components/NowPlaying.tsx",
+      "components/playingBar.ts",
+      "radio/need.tsx",
+      "radio/offers.ts"
+    ],
+    "frontend/tests/radioLadder.test.mjs": [
+      "radio/FindLadder.tsx",
+      "radio/Hear.tsx",
+      "radio/List.tsx",
+      "radio/LookAround.tsx",
+      "radio/Panel.tsx",
+      "radio/PlanSheet.tsx",
+      "radio/Screen.tsx",
+      "radio/data.ts",
+      "radio/marks.ts",
+      "radio/radio.css"
+    ],
+    "frontend/tests/radioLinks.test.mjs": [
+      "radio/CaughtList.tsx",
+      "radio/Events.tsx",
+      "radio/Screen.tsx",
+      "reading/Column.tsx"
+    ],
+    "frontend/tests/radioListHear.test.mjs": [
+      "radio/Hear.tsx",
+      "radio/List.tsx",
+      "radio/Panel.tsx"
+    ],
+    "frontend/tests/radioLook.test.mjs": [
+      "manage/Radio.tsx",
+      "radio/BandGuide.tsx",
+      "radio/Lane.tsx",
+      "radio/LookAround.tsx",
+      "radio/Screen.tsx",
+      "radio/Spectrum.tsx",
+      "radio/data.ts",
+      "radio/guide.ts",
+      "radio/look.ts"
+    ],
+    "frontend/tests/radioMarks.test.mjs": [
+      "radio/radio.css",
+      "styles/tokens.css"
+    ],
+    "frontend/tests/radioNeeds.test.mjs": [
+      "*",
+      "components/NowPlaying.tsx",
+      "components/ui.css",
+      "components/ui.tsx",
+      "radio/BandActs.tsx",
+      "radio/Hear.tsx",
+      "radio/List.tsx",
+      "radio/LookAround.tsx",
+      "radio/Panel.tsx",
+      "radio/WatchPanel.tsx",
+      "radio/need.tsx",
+      "radio/radio.css",
+      "radio/setup/Picker.tsx"
+    ],
+    "frontend/tests/radioNews.test.mjs": [
+      "radio/Lane.tsx",
+      "radio/LookAround.tsx",
+      "radio/Map.tsx",
+      "radio/Screen.tsx",
+      "radio/findSound.ts",
+      "radio/radio.css"
+    ],
+    "frontend/tests/radioNone.test.mjs": [
+      "radio/List.tsx",
+      "radio/Map.tsx",
+      "radio/NoReceiver.tsx",
+      "radio/Panel.tsx",
+      "radio/Screen.tsx"
+    ],
+    "frontend/tests/radioNowPlaying.test.mjs": [
+      "components/NowPlaying.tsx",
+      "components/nowPlaying.css"
+    ],
+    "frontend/tests/radioParity.test.mjs": [
+      "components/NowPlaying.tsx",
+      "radio/AchievementNote.tsx",
+      "radio/GoToField.tsx",
+      "radio/List.tsx",
+      "radio/LookAround.tsx",
+      "radio/Map.tsx",
+      "radio/Screen.tsx",
+      "radio/setup/AlongTheWay.tsx",
+      "shell/Earlier.tsx"
+    ],
+    "frontend/tests/radioPlan.test.mjs": [
+      "radio/List.tsx",
+      "radio/LookAround.tsx",
+      "radio/PlanSheet.tsx",
+      "radio/Screen.tsx"
+    ],
+    "frontend/tests/radioPointHear.test.mjs": [
+      "App.tsx",
+      "components/NowPlaying.tsx",
+      "radio/EarTakeSetting.tsx",
+      "radio/HearAskDialog.tsx",
+      "radio/HearDetails.tsx",
+      "radio/Lane.tsx",
+      "radio/Map.tsx",
+      "radio/Screen.tsx",
+      "radio/data.ts",
+      "radio/radio.css"
+    ],
+    "frontend/tests/radioReach.test.mjs": [
+      "radio/Map.tsx",
+      "radio/Panel.tsx",
+      "radio/Screen.tsx",
+      "radio/data.ts",
+      "radio/radio.css",
+      "radio/reach.ts"
+    ],
+    "frontend/tests/radioRxMenu.test.mjs": [
+      "lib/menu.tsx",
+      "radio/AddReceiver.tsx",
+      "radio/Lane.tsx",
+      "radio/List.tsx",
+      "radio/Map.tsx",
+      "radio/RxMenu.tsx",
+      "radio/Screen.tsx",
+      "radio/SetupLink.tsx",
+      "radio/data.ts",
+      "radio/radio.css"
+    ],
+    "frontend/tests/radioScale.test.mjs": [
+      "radio/Map.tsx",
+      "radio/setup/Column.tsx"
+    ],
+    "frontend/tests/radioScan.test.mjs": [
+      "*",
+      "components/NowPlaying.tsx",
+      "components/playingBar.ts",
+      "radio/BandActs.tsx",
+      "radio/CaughtList.tsx",
+      "radio/Hear.tsx",
+      "radio/Lane.tsx",
+      "radio/List.tsx",
+      "radio/Panel.tsx",
+      "radio/Screen.tsx",
+      "radio/WatchPanel.tsx",
+      "radio/caught.ts",
+      "radio/scan.ts"
+    ],
+    "frontend/tests/radioSharedSerial.test.mjs": [
+      "manage/Receivers.tsx",
+      "radio/data.ts"
+    ],
+    "frontend/tests/radioSweep.test.mjs": [
+      "radio/Lane.tsx",
+      "radio/Map.tsx",
+      "radio/Screen.tsx",
+      "radio/radio.css",
+      "radio/sweep.ts"
+    ],
+    "frontend/tests/radioTravel.test.mjs": [
+      "radio/Screen.tsx",
+      "radio/data.ts"
+    ],
+    "frontend/tests/radioTrialStop.test.mjs": [
+      "lib/audio.ts"
+    ],
+    "frontend/tests/radioTune.test.mjs": [
+      "components/NowPlaying.tsx",
+      "radio/HearDetails.tsx",
+      "radio/List.tsx",
+      "radio/Panel.tsx",
+      "radio/Screen.tsx"
+    ],
+    "frontend/tests/radioWalk.test.mjs": [
+      "radio/AddReceiver.tsx",
+      "radio/Lane.tsx",
+      "radio/List.tsx",
+      "radio/LookAround.tsx",
+      "radio/Map.tsx",
+      "radio/PlanSheet.tsx",
+      "radio/RxMenu.tsx",
+      "radio/Screen.tsx",
+      "radio/setup/MySetup.tsx",
+      "radio/setup/Picker.tsx",
+      "radio/setup/Yours.tsx",
+      "radio/setup/checkWords.ts"
+    ],
+    "frontend/tests/radioWaterfall.test.mjs": [
+      "radio/radio.css",
+      "styles/tokens.css"
+    ],
+    "frontend/tests/radioWords.test.mjs": [
+      "components/NowPlaying.tsx",
+      "components/playingBar.ts",
+      "radio/List.tsx",
+      "radio/Panel.tsx",
+      "radio/words.ts",
+      "shell/KeepDialog.tsx"
+    ],
+    "frontend/tests/readyStep.test.mjs": [
+      "journey/Journey.tsx"
+    ],
+    "frontend/tests/refusals.test.mjs": [
+      "components/NowPlaying.tsx",
+      "help/FirstVisit.tsx",
+      "help/Help.tsx",
+      "manage/AlertRules.tsx",
+      "manage/Confirm.tsx",
+      "manage/FeedApi.tsx",
+      "manage/ForgetHeard.tsx",
+      "manage/Internet.tsx",
+      "manage/Models.tsx",
+      "manage/MoveThere.tsx",
+      "manage/Outputs.tsx",
+      "manage/Receivers.tsx",
+      "manage/Stations.tsx",
+      "manage/WhereModels.tsx",
+      "radio/setup/Picker.tsx",
+      "reading/ruleMutes.ts",
+      "shell/InternetPage.tsx",
+      "shell/KeepDialog.tsx",
+      "terms/state.ts"
+    ],
+    "frontend/tests/retention.test.mjs": [
+      "manage/Status.tsx"
+    ],
+    "frontend/tests/settingsWords.test.mjs": [
+      "manage/Models.tsx",
+      "manage/Outputs.tsx",
+      "manage/Status.tsx",
+      "manage/SummarySchedule.tsx",
+      "manage/home.tsx"
+    ],
+    "frontend/tests/setupCheck.test.mjs": [
+      "radio/setup/Check.tsx",
+      "radio/setup/MySetup.tsx",
+      "radio/setup/checkRun.ts"
+    ],
+    "frontend/tests/setupLooking.test.mjs": [
+      "manage/Receivers.tsx",
+      "manage/manage.css",
+      "radio/setup/MySetup.tsx",
+      "radio/setup/OneByOne.tsx"
+    ],
+    "frontend/tests/setupReceivers.test.mjs": [
+      "components/ui.tsx",
+      "manage/Radio.tsx",
+      "manage/Receivers.tsx",
+      "radio/setup/Add.tsx",
+      "radio/setup/Details.tsx",
+      "radio/setup/Gone.tsx",
+      "radio/setup/MySetup.tsx",
+      "radio/setup/ReceiverParts.tsx"
+    ],
+    "frontend/tests/shortcuts.test.mjs": [
+      "App.tsx",
+      "components/NowPlaying.tsx",
+      "radio/HearDetails.tsx",
+      "radio/Map.tsx",
+      "radio/goto.ts"
+    ],
+    "frontend/tests/showReceiver.test.mjs": [
+      "radio/setup/MySetup.tsx"
+    ],
+    "frontend/tests/stampMargin.test.mjs": [
+      "main.tsx",
+      "reading/Column.tsx",
+      "reading/reading.css",
+      "styles/tokens.css"
+    ],
+    "frontend/tests/summaryWait.test.mjs": [
+      "reading/Summary.tsx"
+    ],
+    "frontend/tests/takeBack.test.mjs": [
+      "journey/Journey.tsx",
+      "manage/Confirm.tsx",
+      "manage/Radio.tsx",
+      "manage/WhereModels.tsx",
+      "manage/confirm.css"
+    ],
+    "frontend/tests/terms.test.mjs": [
+      "App.tsx",
+      "help/Doc.tsx",
+      "manage/Manage.tsx",
+      "terms/TermsPage.tsx",
+      "terms/state.ts",
+      "terms/terms.css"
+    ],
+    "frontend/tests/termsRefusal.test.mjs": [
+      "App.tsx",
+      "components/NowPlaying.tsx",
+      "components/ui.tsx",
+      "journey/Journey.tsx",
+      "radio/BandGuide.tsx",
+      "radio/CaughtList.tsx",
+      "radio/Hear.tsx",
+      "radio/List.tsx",
+      "radio/LookAround.tsx",
+      "radio/RxMenu.tsx",
+      "radio/Screen.tsx",
+      "radio/WatchPanel.tsx",
+      "radio/setup/Details.tsx",
+      "reading/Ask.tsx"
+    ],
+    "frontend/tests/usbListing.test.mjs": [
+      "journey/Journey.tsx",
+      "manage/Receivers.tsx",
+      "radio/AddReceiver.tsx",
+      "radio/setup/MySetup.tsx"
+    ],
+    "tests/radio/test_kind_rules.py": [
+      "*"
+    ],
+    "tests/setup/test_models_plan.py": [
+      "lib/recheck.ts",
+      "manage/Manage.tsx",
+      "manage/Models.tsx"
+    ],
+    "tests/setup/test_terms.py": [
+      "terms/words.ts"
+    ],
+    "tests/tooling/test_guides.py": [
+      "*"
+    ],
+    "tests/web/test_docs_routes.py": [
+      "lib/router.ts",
+      "manage/Manage.tsx"
+    ],
+    "tests/web/test_page_routes_exist.py": [
+      "*",
+      "lib/http.ts",
+      "radio/data.ts",
+      "radio/found.ts",
+      "radio/loan.ts",
+      "radio/marks.ts"
+    ],
+    "tests/web/test_route_literals.py": [
+      "*"
+    ]
+  },
+  "private names in tests": {
+    "tests/alerts/test_alerts.py": 2,
+    "tests/alerts/test_ntfy.py": 1,
+    "tests/alerts/test_outbox.py": 1,
+    "tests/alerts/test_outside.py": 7,
+    "tests/alerts/test_rules.py": 1,
+    "tests/conftest.py": 6,
+    "tests/core/test_app.py": 2,
+    "tests/pipeline/test_pipeline.py": 1,
+    "tests/radio/test_kind_rules.py": 1,
+    "tests/radio/test_live.py": 3,
+    "tests/radio/test_radio_claims.py": 3,
+    "tests/radio/test_radio_confirmations.py": 2,
+    "tests/radio/test_radio_ear.py": 2,
+    "tests/radio/test_radio_ear_hears.py": 3,
+    "tests/radio/test_radio_marks.py": 2,
+    "tests/radio/test_radio_marks_saved_last.py": 1,
+    "tests/radio/test_radio_marks_view.py": 1,
+    "tests/radio/test_radio_policies.py": 1,
+    "tests/radio/test_radio_privacy.py": 4,
+    "tests/radio/test_radio_private_finds.py": 1,
+    "tests/radio/test_radio_probe.py": 3,
+    "tests/radio/test_radio_probe_language.py": 1,
+    "tests/radio/test_radio_service.py": 4,
+    "tests/radio/test_radio_watch.py": 1,
+    "tests/radio/test_radio_waterfall.py": 1,
+    "tests/radio/test_sdr_source.py": 1,
+    "tests/setup/test_catalog_models.py": 3,
+    "tests/setup/test_modelfetch.py": 1,
+    "tests/story_serve.py": 2,
+    "tests/support/alerts.py": 1,
+    "tests/support/app.py": 1,
+    "tests/support/radio.py": 1,
+    "tests/tooling/test_guides.py": 1,
+    "tests/web/test_api_v1_radio.py": 2,
+    "tests/web/test_page_fields.py": 4,
+    "tests/web/test_token_cli.py": 1,
+    "tests/web/test_v1_radio_withheld.py": 2
+  },
+  "page Any": {
+    "frontend/src/components/MuteMenu.tsx": 3,
+    "frontend/src/journey/Journey.tsx": 7,
+    "frontend/src/lib/http.ts": 8,
+    "frontend/src/manage/AlertRules.tsx": 34,
+    "frontend/src/manage/FeedApi.tsx": 2,
+    "frontend/src/manage/Internet.tsx": 2,
+    "frontend/src/manage/Models.tsx": 34,
+    "frontend/src/manage/Outputs.tsx": 16,
+    "frontend/src/manage/Radio.tsx": 9,
+    "frontend/src/manage/Receivers.tsx": 3,
+    "frontend/src/manage/Remove.tsx": 2,
+    "frontend/src/manage/Stations.tsx": 21,
+    "frontend/src/manage/Status.tsx": 11,
+    "frontend/src/manage/SummarySchedule.tsx": 1,
+    "frontend/src/manage/WhereModels.tsx": 1,
+    "frontend/src/manage/api.ts": 1,
+    "frontend/src/manage/dial.ts": 1,
+    "frontend/src/radio/WatchPanel.tsx": 3,
+    "frontend/src/radio/setup/Add.tsx": 1,
+    "frontend/src/radio/setup/Details.tsx": 6,
+    "frontend/src/radio/setup/Gone.tsx": 2,
+    "frontend/src/radio/setup/MySetup.tsx": 5,
+    "frontend/src/radio/setup/OneByOne.tsx": 8,
+    "frontend/src/radio/setup/ReceiverParts.tsx": 10,
+    "frontend/src/reading/ruleMutes.ts": 3,
+    "frontend/src/shell/Earlier.tsx": 1,
+    "frontend/src/shell/InternetPage.tsx": 15,
+    "frontend/src/shell/KeepDialog.tsx": 7,
+    "frontend/src/shell/StationCard.tsx": 3
+  },
+  "one home: page requests": {},
+  "one home: API routes": {
+    "src/wavescribe/web/server.py": 18
+  },
+  "one home: files written whole": {
+    "src/wavescribe/radio/tuners.py": 1,
+    "src/wavescribe/registry.py": 2,
+    "src/wavescribe/storage/database.py": 1
+  },
+  "one home: waits in the parts that keep time": {},
+  "one home: frequency text in the page": {
+    "frontend/src/manage/MoveThere.tsx": 1,
+    "frontend/src/manage/catches.ts": 1,
+    "frontend/src/radio/BandActs.tsx": 1,
+    "frontend/src/radio/Map.tsx": 1,
+    "frontend/src/radio/WatchPanel.tsx": 1,
+    "frontend/src/radio/eventMap.ts": 1,
+    "frontend/src/radio/moved.ts": 1,
+    "frontend/src/radio/scan.ts": 1,
+    "frontend/src/radio/setup/ReceiverParts.tsx": 1,
+    "frontend/src/radio/setup/model.ts": 1,
+    "frontend/src/radio/setup/receivers.ts": 1
+  }
+}

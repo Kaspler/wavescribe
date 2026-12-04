@@ -5,11 +5,13 @@ first run's receiver step."""
 
 from __future__ import annotations
 
+import json
 from pathlib import Path
 from types import SimpleNamespace
 
 import pytest
 
+from tests.support.commands import held, run
 from tests.support.radio import A, B, radio_app, stations
 from tests.support.v1 import call, token
 from wavescribe.radio import roles, service
@@ -52,7 +54,7 @@ def test_with_several_one_with_stations_writes_them_the_rest_do_both_and_it_can_
         assert got == {"a": ("stations", True), "b": ("both", True), "c": ("both", True)}
         assert roles.colour_order(app) == ["a", "b", "c"]
 
-        status, v = r.call("POST", "/api/manage/receivers/c/role", {"role": "look"})
+        status, v = r.call("POST", "/api/v1/receivers/c/role", {"role": "look"})
         assert status == 200 and (v["role"], v["role_default"]) == ("look", False)
         assert app.settings.get("radio")["receiver"]["c"]["role"] == "look"
         got = {k: v["role"] for k, v in roles.roles(app).items()}
@@ -60,13 +62,13 @@ def test_with_several_one_with_stations_writes_them_the_rest_do_both_and_it_can_
         from wavescribe.radio import plan
 
         assert plan.role(app, "c") == "look"  # the plan reads the same place
-        for body, status_code, code in (({"role": "watch"}, 400, "bad_role"),):
-            status, out = r.call("POST", "/api/manage/receivers/c/role", body)
+        for body, status_code, code in (({"role": "watch"}, 400, "bad_request"),):
+            status, out = r.call("POST", "/api/v1/receivers/c/role", body)
             assert (status, out["code"]) == (status_code, code)
-        status, out = r.call("POST", "/api/manage/receivers/z/role", {"role": "look"})
-        assert (status, out["code"]) == (404, "unknown_receiver")
+        status, out = r.call("POST", "/api/v1/receivers/z/role", {"role": "look"})
+        assert (status, out["code"]) == (404, "not_found")
 
-        status, v = r.call("POST", "/api/manage/receivers/c/role", {"role": None})
+        status, v = r.call("POST", "/api/v1/receivers/c/role", {"role": None})
         assert (v["role"], v["role_default"]) == ("both", True)  # the default again
         kept = (app.settings.get("radio") or {}).get("receiver") or {}
         assert "role" not in kept.get("c", {})  # nothing kept for it in config/ui.toml
@@ -77,6 +79,37 @@ def test_with_several_one_with_stations_writes_them_the_rest_do_both_and_it_can_
             True,
             1,
         )
+    finally:
+        r.close()
+
+
+def test_the_command_sets_a_receivers_role_and_takes_it_back(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys
+) -> None:
+    """``radio role`` against the serve that holds this home, as the page sets it."""
+    r = radio_app(tmp_path, stations(ON_A, devices=(A, B, C)), [])
+    h = tmp_path / "h"
+    try:
+        with held(h, monkeypatch, url=f"{r.url}/"):
+            said = (0, "Receiver C looks around. Nothing was stopped or retuned.\n", "")
+            assert run(capsys, h, "radio", "role", "c", "look") == said
+            assert r.app.settings.get("radio")["receiver"]["c"]["role"] == "look"
+            code, out, err = run(capsys, h, "radio", "role", "A", "both", "--json")
+            assert (code, err) == (0, "")
+            v = json.loads(out)
+            assert (v["id"], v["role"], v["role_default"]) == ("a", "both", False)
+            assert v["role_when_default"] == "stations"
+            assert {k: v["role"] for k, v in roles.roles(r.app).items()} == {
+                "a": "both",
+                "b": "both",
+                "c": "look",
+            }
+            said = (0, "Receiver C does both (the default). Nothing was stopped or retuned.\n", "")
+            assert run(capsys, h, "radio", "role", "c", "default") == said
+            kept = (r.app.settings.get("radio") or {}).get("receiver") or {}
+            assert "role" not in kept.get("c", {})
+            code, out, err = run(capsys, h, "radio", "role", "z", "look")
+            assert (code, out) == (1, "") and err.startswith("wavescribe: "), err
     finally:
         r.close()
 

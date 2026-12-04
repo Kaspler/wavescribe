@@ -11,13 +11,13 @@ import {
   keyStep,
   keyTravel,
   nowCentre,
-  reachOf,
   rulerDrag,
   spanAt,
   toKhz,
   travelTo,
   widthOf,
 } from "../src/radio/travel.ts";
+import { reachOf } from "../src/lib/reach.ts";
 
 const TUNES = [[24, 1766]];
 /** A made-up tuner with a gap: it reaches 24–1100 MHz and 1250–1766 MHz. */
@@ -184,4 +184,40 @@ test("the screen draws and judges every receiver where it is now: its chip, its 
   );
   assert.match(screen, /bands=\{bands\}\s+receivers=\{here\}\s+heard=\{v\.heard\}/);
   assert.doesNotMatch(screen, /\?\? rx\.center_mhz;/);
+});
+
+test("across an upconverter's switch at 28.8 MHz a move takes its target's side by itself, a window below it ending short of it", () => {
+  // a V4's paths as the server sends them (tuner_reach.paths_mhz); a window 2.4 MHz wide
+  const V4 = [
+    [0.5, 28.8],
+    [28.8, 1766],
+  ];
+  // the switch is the upper path's: centred at 27.6 the window would end on it (path_switch)
+  assert.deepEqual(centreRanges(2.4, V4), [
+    [1.7, 27.599],
+    [30, 1764.8],
+  ]);
+  // to a frequency below the switch, from above or below: the lower side, holding it
+  assert.equal(travelTo(100, 28.5, 2.4, V4), 27.599);
+  assert.equal(travelTo(14, 28.5, 2.4, V4), 27.599);
+  // to one above it, from below or above: the upper side
+  assert.equal(travelTo(14, 29.5, 2.4, V4), 30);
+  assert.equal(travelTo(100, 29.5, 2.4, V4), 30);
+  // a drag across goes over as the pointer passes the switch; an arrow at the edge crosses it
+  assert.equal(rulerDrag(27, 27, 28.79, 2.4, V4), 27.599);
+  assert.equal(rulerDrag(27, 27, 28.85, 2.4, V4), 30);
+  assert.equal(keyTravel(27.599, "ArrowUp", 2.4, V4), 30);
+  assert.equal(keyTravel(30, "ArrowDown", 2.4, V4), 27.599);
+  // a tuner's gap too: the edge whose window still holds the target
+  const gap = [
+    [52, 1100],
+    [1250, 2200],
+  ];
+  assert.equal(travelTo(1500, 1099.5, 2.4, gap), 1098.8);
+  // the page reads the paths where the server gives them, else what it tunes
+  const data = readFileSync(new URL("../src/radio/data.ts", import.meta.url), "utf8");
+  assert.match(
+    data,
+    /tunes_mhz: reachOf\(r\.tuner_reach\?\.paths_mhz\?\.length \? r\.tuner_reach\.paths_mhz : r\.tunes_mhz\)/,
+  );
 });

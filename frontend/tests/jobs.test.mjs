@@ -2,8 +2,8 @@
 // true state, the line under an answer made elsewhere, what a test found, the write-only key, the
 // kinds that may go online asking their own confirmation, and the journey's another-way line.
 import assert from "node:assert/strict";
-import { readFileSync } from "node:fs";
 import { test } from "node:test";
+import { elements, hasClass, inside, page, render, text } from "./render.mjs";
 import {
   RUN_HASH,
   alertPlace,
@@ -19,7 +19,6 @@ import {
 } from "../src/lib/jobs.ts";
 import { anotherWay } from "../src/journey/words.ts";
 
-const src = (f) => readFileSync(new URL(`../src/${f}`, import.meta.url), "utf8");
 const base = {
   job: "assistant",
   source: "built_in",
@@ -246,88 +245,218 @@ test("what a test found, in a sentence; terms first", () => {
   assert.equal(keyWhere({ where: "keychain", ends: "4f2a" }), "in the Keychain");
 });
 
-test("the key is written, never read back: only where it is kept and its last four characters", () => {
-  const w = src("manage/WhereModels.tsx");
-  assert.match(w, /<Input\s+type="password"\s+value=\{key\}/, "typed only");
-  assert.doesNotMatch(w, /setKey\(s\.key|value=\{s\.key/, "never filled from the server");
-  assert.match(w, /kept\.ends/, "its last four characters");
-  assert.match(w, /setKey\(""\)/, "cleared once kept");
-  assert.match(w, /Not tested by Wavescribe/);
-  assert.match(w, /Its terms, and what it costs, are between you and whoever provides it\./);
+const online = {
+  ...base,
+  source: "online",
+  where: "online",
+  online: true,
+  leaves: true,
+  state: "ready",
+  address: "https://api.example.net/v1",
+  model: "m-1",
+};
+const setting = (s) => ({ s, v: { jobs: [s], classes: {} }, confs: null, builtIn: "Q" });
+
+/** The page's shared state (lib/live's S, lib/view's V), its fields as they were put back after the
+ * test, so that no test leans on another's or on their order. */
+async function shared(t) {
+  const { S } = await import("../src/lib/live.ts");
+  const { V } = await import("../src/lib/view.ts");
+  const was = {
+    status: S.status,
+    kindNames: S.kindNames,
+    byId: S.byId,
+    alerts: [...S.alerts],
+    alert: V.alert,
+  };
+  S.byId = { ...was.byId };
+  t.after(() => {
+    S.status = was.status;
+    S.kindNames = was.kindNames;
+    S.byId = was.byId;
+    S.alerts.clear();
+    for (const [id, a] of was.alerts) S.alerts.set(id, a);
+    V.alert = was.alert;
+  });
+  return { S, V };
+}
+
+test("the key is written, never read back: only where it is kept and its last four characters", async () => {
+  const { Change } = await page("manage/WhereModels.tsx");
+  const draw = (s) => render(Change, { ...setting(s), reload: async () => {}, close() {} });
+  const keys = (html) => elements(html, "input").filter((i) => i.type === "password");
+  assert.deepEqual(
+    keys(draw(online)).map((k) => k.value),
+    [""],
+    "typed only, starting empty",
+  );
+  const kept = draw({ ...online, key: { where: "keychain", ends: "4f2a" } });
+  assert.deepEqual(keys(kept), [], "a key kept is never put back in a field");
+  assert.deepEqual(inside(kept, "span", "mono").map(text), ["4f2a"], "only its last four");
 });
 
-test("a kind goes online only after its own confirmation, unticked, in the server's words", () => {
-  const w = src("manage/WhereModels.tsx");
-  assert.match(w, /askFor\(confs, cls, "send_out"\)/, "asked first when it isn't given");
-  assert.match(w, /classes\[cls\]\?\.confirmed/, "whether it is given, from the kind's own row");
-  assert.match(
-    w,
-    /row\.waits &&/,
-    "switched on but taken back since: it waits, with the tick to give it again",
+test("the online place carries its own line on terms and costs, there before it is chosen", async () => {
+  const { Change } = await page("manage/WhereModels.tsx");
+  // Each place drawn as a choice: its radio's value, and its description, picked by class.
+  const places = (s) =>
+    Object.fromEntries(
+      inside(
+        render(Change, { ...setting(s), reload: async () => {}, close() {} }),
+        "label",
+        "jb-place",
+      ).map((choice) => [
+        elements(choice, "input")[0].value,
+        inside(choice, "span", "jb-place-d").map(text),
+      ]),
+    );
+  const set = places(online);
+  assert.equal(set.online.length, 1, "the online place's description is drawn");
+  assert.ok(set.online[0].trim(), "and says something");
+  assert.deepEqual(
+    places(base).online,
+    set.online,
+    "the same while the built-in model is set: read before choosing online",
   );
-  assert.match(w, /askOf\(/, "and when the server refuses without it");
-  assert.match(w, /<ConfirmTick\s+ask=\{asking\.ask\}\s+then=\{\(\) => send\(cls, true\)\}/);
-  assert.match(
-    w,
-    /<ConfirmedLine\s+kind=\{cls\}\s+act="send_out"/,
-    "taken back where it was given",
+  for (const [place, said] of Object.entries(set)) {
+    if (place !== "online") assert.ok(!said.includes(set.online[0]), `not ${place}'s`);
+  }
+});
+
+test("a service Wavescribe hasn't tried is marked so beside where it runs; the built-in model isn't", async () => {
+  const { AssistantRow } = await page("manage/WhereModels.tsx");
+  const tags = (s) =>
+    inside(render(AssistantRow, { ...setting(s), reload: async () => {} }), "p", "jb-line")
+      .flatMap((line) => elements(line, "span"))
+      .filter((e) => hasClass(e, "tag"));
+  assert.equal(tags(online).length, 1);
+  assert.equal(tags(base).length, 0);
+});
+
+test("a kind goes online only by its own switch and confirmation, in the server's words", async (t) => {
+  const { KindsOnline } = await page("manage/WhereModels.tsx");
+  const { S } = await shared(t);
+  S.kindNames = { utility: { label: "Utility, as the server names it" } };
+  const confs = {
+    kinds: {
+      utility: { name: "u", acts: { send_out: null }, says: { send_out: "S-u, the server's." } },
+      amateur: { name: "a", acts: { send_out: { at: 1764417600, by: "page" } }, says: {} },
+    },
+    waiting: [],
+  };
+  const classes = {
+    broadcast: { switchable: false, online: true },
+    utility: { switchable: true, online: false, waits: true, warning: "W-u, the server's." },
+    amateur: { switchable: true, online: true, note: "N-a, the server's." },
+  };
+  const draw = (rows) =>
+    render(KindsOnline, { classes: rows, warning: "W, all kinds.", confs, reload: async () => {} });
+  const html = draw(classes);
+  assert.deepEqual(
+    inside(html, "span", "jb-kind-n").map(text),
+    ["Broadcast", "Utility, as the server names it", "A"],
+    "the server's table's names, the confirmations' as a fallback; none made up",
   );
-  assert.match(
-    w,
-    /kindLabel\(S\.kindNames, cls, confs\?\.kinds\?\.\[cls\]\?\.name\)/,
-    "the kinds' names are the server's table's (lib/kinds.ts), the confirmations' as a fallback",
+  const fixed = inside(html, "li", "jb-kind").find(
+    (row) => text(inside(row, "span", "jb-kind-n")[0]) === "Broadcast",
   );
-  assert.doesNotMatch(w, /`\$\{cls\} radio`/, "no name made up on the page");
-  assert.doesNotMatch(w, /TETRA|DAB/, "no list of systems that would teach something false");
-  assert.match(
-    w,
-    /\{warning && !Object\.values\(classes\)\.some\(\(r\) => r\?\.switchable && r\?\.warning\) &&\s+\(?\s*<p className="jb-kinds-warn">\{warning\}<\/p>\s*\)?\s*\}/,
-    "the line for all kinds only where no kind brings its own: said once",
+  assert.deepEqual(elements(fixed, "input"), [], "a kind the server fixes has no switch or tick");
+  assert.deepEqual(elements(fixed, "p"), [], "nor a sentence of the page's own");
+  assert.deepEqual(
+    inside(html, "p", "jb-kinds-warn").map(text),
+    ["W-u, the server's."],
+    "a kind's own warning beside its switch, and then no line for all kinds",
   );
-  assert.match(
-    w,
-    /\{row\.switchable && row\.warning &&\s+\(?\s*<p className="jb-kinds-warn jb-kind-warn">\{row\.warning\}<\/p>\s*\)?\s*\}/,
-    "and each kind's own beside its switch",
+  const { utility, ...others } = classes;
+  assert.deepEqual(
+    inside(
+      draw({ ...others, utility: { ...utility, warning: undefined } }),
+      "p",
+      "jb-kinds-warn",
+    ).map(text),
+    ["W, all kinds."],
+    "the line for all kinds, said once, where no kind brings its own",
   );
-  assert.match(
-    w,
-    /\{row\.note && <p className="jb-kind-v jb-kind-note">\{row\.note\}<\/p>\}/,
-    "a kind with nothing to send says so as a fact",
-  );
-  assert.doesNotMatch(w, /Never leaves this Mac|never_online/, "no kind is never");
-  assert.doesNotMatch(
-    w,
-    /against the law|take responsibility/,
-    "the page writes neither the warning nor the sentence itself",
+  assert.deepEqual(inside(html, "p", "jb-kind-note").map(text), ["N-a, the server's."]);
+  // switched on but taken back since: it waits, with the tick to give it again, unticked
+  assert.deepEqual(inside(html, "label", "check").map(text), ["S-u, the server's."]);
+  const tick = inside(html, "label", "check")[0];
+  assert.equal("checked" in elements(tick, "input")[0], false);
+  assert.equal(
+    elements(html, "li").filter((li) => hasClass(li, "cf-given")).length,
+    1,
+    "the confirmation given, with Take back, where it was given",
   );
 });
 
-test("the header shows the mark before the lamp, and it leads to the section", () => {
-  const h = src("reading/Header.tsx");
-  assert.match(h, /\{!gated && <JobMark \/>\}\n\s*\{!gated && <Conn \/>\}/);
-  assert.match(h, /markOf\(b\)/);
-  assert.match(h, /href=\{RUN_HASH\}/);
+test("the header shows the mark before the lamp, in the mark's word, only while something leaves", async (t) => {
+  const { S } = await shared(t);
+  const { Header } = await page("reading/Header.tsx");
+  const leaving = { where: "online", online: true, leaves: true, state: "on_built_in" };
+  S.status = { jobs: { assistant: leaving } };
+  const html = render(Header, { here: "read" });
+  const spans = elements(html, "span");
+  const at = (name) => spans.findIndex((e) => hasClass(e, name));
+  assert.ok(at("job-mark") >= 0 && at("job-mark") < at("conn"), "the mark, then the lamp");
+  assert.deepEqual(inside(html, "span", "job-mark-t").map(text), [markOf(leaving).label]);
+  S.status = { jobs: { assistant: { ...base } } };
+  assert.equal(
+    elements(render(Header, { here: "read" }), "span").some((e) => hasClass(e, "job-mark")),
+    false,
+  );
   assert.equal(RUN_HASH, "#/settings/languages/run");
-  assert.match(src("manage/WhereModels.tsx"), /location\.hash === RUN_HASH/);
 });
 
-test("Ask and summaries say where an answer was made", () => {
-  const a = src("reading/Ask.tsx");
-  assert.match(
-    a,
-    /turn\.by = turn\.meta \? answeredBy\(turn\.meta, S\.status\?\.jobs\?\.assistant\) : null/,
-    "said when it was answered",
-  );
-  assert.match(a, /turn\.left = leftOutLine\(/);
-  assert.match(
-    src("reading/Summary.tsx"),
-    /const by = answeredBy\(a\)/,
-    "a summary's own place, never today's",
-  );
-  assert.match(
-    src("reading/Alerts.tsx"),
-    /\{alertPlace\(a\) && <p className="alert-note">\{alertPlace\(a\)\}<\/p>\}/,
-  );
+test("an answer says where its model ran, as it was made, and which stations it didn't read", async (t) => {
+  const { S } = await shared(t);
+  const fetchWas = globalThis.fetch;
+  t.after(() => {
+    globalThis.fetch = fetchWas;
+  });
+  S.status = { jobs: { assistant: { ...base } } }; // today's setting: the built-in model
+  S.byId.harbour = { id: "harbour", name: "Harbour VHF" };
+  const meta = { place: "online", place_words: "online", model: "m-1", left_out: ["harbour"] };
+  const events = `event: text\ndata: {"text":"An answer."}\n\nevent: done\ndata: ${JSON.stringify(meta)}\n\n`;
+  globalThis.fetch = async () => new Response(events, { status: 200 });
+  const { Ask, sendQuestion } = await page("reading/Ask.tsx");
+  sendQuestion("What was said?");
+  let html = render(Ask);
+  for (let i = 0; i < 100 && !/turn-(where|err)/.test(html); i++) {
+    await new Promise(setImmediate); // the answer's stream, read in turn
+    html = render(Ask);
+  }
+  const by = answeredBy(meta, S.status.jobs.assistant);
+  assert.deepEqual(inside(html, "p", "turn-where").map(text), [`${by.text} ${by.model}`]);
+  assert.deepEqual(inside(html, "p", "turn-left").map(text), [leftOutLine(["Harbour VHF"])]);
+});
+
+test("a summary and an alert say where their model ran, each its own place, never today's", async (t) => {
+  const { S, V } = await shared(t);
+  S.status = { jobs: { assistant: { ...base } } };
+  const { AnswerView } = await page("reading/Summary.tsx");
+  const made = { place: "online", place_words: "online", model: "m-1" };
+  const sum = render(AnswerView, {
+    a: { ...made, text: "Said.", sources: [], alerts: [] },
+    took: null,
+  });
+  assert.deepEqual(inside(sum, "p", "sum-foot").map(text), [`answered online by m-1`]);
+  const { AlertList } = await page("reading/Alerts.tsx");
+  const alert = {
+    ...made,
+    id: 7,
+    kind: "llm",
+    rule: "r1",
+    terms: [],
+    stations: ["harbour"],
+    first_at: 1764417600,
+    last_at: 1764417600,
+    severity: "high",
+    status: "new",
+    reason: "R.",
+    language: "es",
+  };
+  S.alerts.set(alert.id, alert);
+  V.alert = alert; // opened, as from a link to it
+  assert.deepEqual(inside(render(AlertList, {}), "p", "alert-note").map(text), [alertPlace(alert)]);
 });
 
 test("the journey offers another way only where the server lists more than one", () => {
@@ -337,10 +466,5 @@ test("the journey offers another way only where the server lists more than one",
   assert.match(
     anotherWay({ sources: ["built_in", "program", "online"], declined: false }),
     /^It can also run in a model program you already run, or on an online service with your own key: set that up later/,
-  );
-  // Said once per model card, from the jobs it does (cardWays).
-  assert.match(
-    src("journey/Journey.tsx"),
-    /\{ways && <p className="jy-opt-x jy-job-way">\{ways\}<\/p>\}/,
   );
 });

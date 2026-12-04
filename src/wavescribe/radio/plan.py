@@ -54,8 +54,9 @@ from collections.abc import Collection, Iterable, Mapping, Sequence
 from dataclasses import dataclass, field, replace
 from typing import Any
 
-from wavescribe.radio import bandplan, kinds
-from wavescribe.radio.bandplan import TUNER_RANGE_HZ, mhz_text
+from wavescribe.radio import bandplan, kinds, offers
+from wavescribe.radio.bandplan import mhz_text
+from wavescribe.radio.catalog import heard_order
 from wavescribe.radio.cover import (
     ANTENNA_UNSUITED,
     NO_ANTENNA,
@@ -141,8 +142,6 @@ def may_listen(cls: str) -> bool:
 def ruled_out(cls: str) -> str | None:
     """The fact that keeps finds of this kind of radio from being added as stations, whatever
     is confirmed (digital radio: nothing decodes it), or None: radio/offers.py's ``add``."""
-    from wavescribe.radio import offers
-
     return offers.offer(cls, "add")["fact"]
 
 
@@ -155,8 +154,6 @@ def addable(cls: str) -> bool:
 def may_add(cls: str) -> bool:
     """Whether a find of this kind of radio may be added now: radio/offers.py's ``add``, the
     rule the page reads (open, or open once listening is confirmed)."""
-    from wavescribe.radio import offers
-
     return bool(offers.offer(cls, "add")["now"])
 
 
@@ -179,6 +176,10 @@ class Find:
     snr_db: float | None = None
     level_db: float | None = None
     same_as: str | None = None
+    listen_first: bool = False  # a signal below 30 MHz, not a station until heard
+    sidebands: bool = False  # something seen beside its carrier: higher in the list
+    note: str | None = None  # with listen_first: what was seen, and to listen to it
+    wide: bool = False  # as wide as the detector notes a wide signal
 
     @property
     def weak(self) -> bool:
@@ -226,12 +227,28 @@ class Find:
             "strength": self.strength,
             "same_as": self.same_as,
             "asks_first": asks_first(self.privacy),
+            "listen_first": self.listen_first,
+            "note": self.note,
+            "hear_note": offers.hear_note(self.privacy, wide=self.wide, fm=self.mode == "wfm"),
         }
+
+    @property
+    def order(self) -> tuple[bool, int]:
+        """Where it stands in a list (``catalog.heard_order``)."""
+        return heard_order(
+            {
+                "freq_hz": self.freq_hz,
+                "listen_first": self.listen_first,
+                "sidebands": self.sidebands,
+            }
+        )
 
 
 def finds_of(entries: Iterable[Mapping[str, Any]], region: str) -> list[Find]:
-    """The heard list's entries as finds, lowest first, each programme heard on several
-    frequencies pointing at the one heard most strongly (``same_as``)."""
+    """The heard list's entries as finds in its order (``catalog.heard_order``: lowest first,
+    but among the signals on medium wave and shortwave those with sidebands first), each
+    programme heard on several frequencies pointing at the one heard most strongly
+    (``same_as``)."""
     out = []
     for e in entries:
         rds = e.get("rds") or {}
@@ -253,6 +270,10 @@ def finds_of(entries: Iterable[Mapping[str, Any]], region: str) -> list[Find]:
                 kind(pty, region),
                 e.get("snr_db"),
                 e.get("level_db"),
+                listen_first=bool(e.get("listen_first")),
+                sidebands=bool(e.get("sidebands")),
+                note=e.get("note") if e.get("listen_first") else None,
+                wide=bool(e.get("wide")),
             )
         )
     best: dict[tuple[str, str], Find] = {}
@@ -265,7 +286,7 @@ def finds_of(entries: Iterable[Mapping[str, Any]], region: str) -> list[Find]:
         key = ("pi", f.pi) if f.pi else ("name", f.name) if f.name and f.mode == "wfm" else None
         if key is not None and best[key].id != f.id:
             same[f.id] = best[key].id
-    return sorted((replace(f, same_as=same.get(f.id)) for f in out), key=lambda f: f.freq_hz)
+    return sorted((replace(f, same_as=same.get(f.id)) for f in out), key=lambda f: f.order)
 
 
 @dataclass(frozen=True)
@@ -305,8 +326,13 @@ class Setup:
         return any(feasible(k, r) for r in self.receivers)
 
 
-def _rank(f: Find) -> tuple[int, float, int]:
-    return (_KIND_ORDER[f.kind], -(f.snr_db if f.snr_db is not None else -math.inf), f.freq_hz)
+def _rank(f: Find) -> tuple[int, bool, float, int]:
+    return (
+        _KIND_ORDER[f.kind],
+        f.listen_first and not f.sidebands,
+        -(f.snr_db if f.snr_db is not None else -math.inf),
+        f.freq_hz,
+    )
 
 
 # Kinds of radio never ticked for the person, even where they may be added: they tick them
@@ -322,9 +348,16 @@ def _kind(cls: str) -> str:
 def proposable(f: Find) -> bool:
     """Proposed unasked (ticked for the person): a find that may be added now (``may_add``), of
     a kind ticked for them (not ``NEVER_TICKED``; a kind no band plan has counts as private),
-    not weak, and not the same programme as a stronger find."""
+    not weak, not a signal on medium wave or shortwave nobody has listened to yet, and not the
+    same programme as a stronger find."""
     kind = _kind(f.privacy)
-    return may_add(kind) and kind not in NEVER_TICKED and not f.weak and f.same_as is None
+    return (
+        may_add(kind)
+        and kind not in NEVER_TICKED
+        and not f.weak
+        and not f.listen_first
+        and f.same_as is None
+    )
 
 
 def propose(finds: Sequence[Find], setup: Setup) -> list[str]:
@@ -413,7 +446,14 @@ def _more(wanted: Sequence[Find], setup: Setup) -> list[list[str]]:
         return []
     like = setup.receivers[0] if setup.receivers else Receiver("", 100_000_000)
     extra = [
-        Receiver(f"+{n}", like.center_hz, like.sample_rate, tunes=(TUNER_RANGE_HZ,), since=math.inf)
+        Receiver(
+            f"+{n}",
+            like.center_hz,
+            like.sample_rate,
+            tunes=like.tunes,
+            since=math.inf,
+            switch_hz=like.switch_hz,
+        )
         for n in range(1, len(wanted) + 1)
     ]
     more = replace(setup, receivers=[*setup.receivers, *extra], antennas=None)

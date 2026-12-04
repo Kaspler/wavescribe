@@ -38,6 +38,9 @@ import {
   lengthUnsaid,
   reachQuery,
   refusal,
+  hfAdvice,
+  scaleOf,
+  stripEnds,
 } from "./model";
 import { Strip } from "./Strip";
 import "./setup.css";
@@ -87,6 +90,7 @@ export function AntennaPicker({
 }) {
   const { kinds, antennas, groups } = setup;
   const me = setup.receivers.find((r) => r.id === rx);
+  const scale = scaleOf(me?.tunes_mhz);
   const colours = rxColours(setup.receivers.map((r) => r.id));
   const current = antennas.find((a) => a.id === (at ?? me?.antenna)) || null;
   const kindOf = (key: string | null) => kinds.find((k) => k.key === key);
@@ -324,7 +328,7 @@ export function AntennaPicker({
         onClick={() => choose(t.p)}
       >
         <AntennaPicture picture={t.picture} small cm={t.cm} />
-        <Strip rows={t.rows} bands={setup.bands} rx={rx} colours={colours} />
+        <Strip rows={t.rows} bands={setup.bands} rx={rx} colours={colours} scale={scale} />
         <span className="ant-tile-name">{t.title}</span>
         {sub && <span className="ant-tile-sub">{sub}</span>}
       </button>
@@ -361,8 +365,9 @@ export function AntennaPicker({
           </h4>
           <p className="m-hint">
             Each is drawn to scale, beside a person or a hand. The strip under it is what is likely
-            with it, from 24 MHz on the left to 1766 on the right.
+            with it, {stripEnds(scale)}.
           </p>
+          {hfAdvice(scale) && <p className="m-hint ant-hf">{hfAdvice(scale)}</p>}
         </div>
         <Button
           size="sm"
@@ -381,6 +386,7 @@ export function AntennaPicker({
           big
           rx={rx}
           colours={colours}
+          scale={scale}
         />
         <p className="ant-sentence">{sentence}</p>
       </div>

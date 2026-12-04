@@ -28,7 +28,7 @@ from typing import TYPE_CHECKING, Any
 from wavescribe.clock import REAL, Clock, pause
 from wavescribe.dsp import NARROW_MARGIN_HZ
 from wavescribe.log import event
-from wavescribe.radio.bandplan import AUTO, logged_centre
+from wavescribe.radio.bandplan import AUTO, HF_SWITCH_HZ, logged_centre
 from wavescribe.radio.receiver import FIRST_LOOK_S
 
 if TYPE_CHECKING:
@@ -53,7 +53,13 @@ def span_hz(sample_rate: int) -> int:
 
 
 def windows(lo_hz: int, hi_hz: int, span: int) -> list[int]:
-    """The centres of the fewest windows of ``span`` that cover ``lo_hz``..``hi_hz``, evenly."""
+    """The centres of the fewest windows of ``span`` that cover ``lo_hz``..``hi_hz``, evenly,
+    none of them across an upconverter's switch (``HF_SWITCH_HZ``): a stretch across it is
+    covered on each side, by windows wholly on that side."""
+    s, half = HF_SWITCH_HZ, span // 2
+    if lo_hz < s < hi_hz:
+        below = [min(c, s - half - 1) for c in windows(lo_hz, s, span)]
+        return below + [max(c, s + half) for c in windows(s, hi_hz, span)]
     n = max(1, math.ceil((hi_hz - lo_hz) / span))
     step = (hi_hz - lo_hz) / n
     return [round(lo_hz + step * (k + 0.5)) for k in range(n)]
@@ -87,13 +93,16 @@ def at_places(freqs: Sequence[int], span: int) -> list[Window]:
     """The fewest windows, lowest first, that hold each of ``freqs`` (``run`` -1): one with
     the lowest place not yet held just inside its low edge, and on."""
     out: list[Window] = []
-    half = span / 2
+    half, s = span / 2, HF_SWITCH_HZ
     for f in sorted(freqs):
-        if out and f <= out[-1].center_hz + half - PLACE_GUARD_HZ:
+        same = out and (f < s) == (out[-1].center_hz < s)  # never across the switch
+        if same and f <= out[-1].center_hz + half - PLACE_GUARD_HZ:
             last = out[-1]
             out[-1] = Window(last.center_hz, last.run, last.finds + 1)
             continue
-        out.append(Window(round(f + half - PLACE_GUARD_HZ), -1, 1))
+        c = f + half - PLACE_GUARD_HZ
+        c = min(c, s - half - 1) if f < s else max(c, s + half)  # wholly on f's side
+        out.append(Window(round(c), -1, 1))
     return out
 
 

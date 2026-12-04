@@ -209,6 +209,16 @@ function parseBlocks(lines: string[]): Block[] {
       out.push({ t: "code", lang: f.lang, v: body.join("\n") });
       continue;
     }
+    // a block that is only an HTML comment, on one line or several, is a note for whoever edits
+    // the file: it isn't shown (any other raw HTML is shown as text)
+    if (/^ {0,3}<!--/.test(line)) {
+      let j = i;
+      while (j < n && !lines[j].includes("-->")) j++;
+      if (j < n && /^\s*<!--[\s\S]*?-->\s*$/.test(lines.slice(i, j + 1).join("\n"))) {
+        i = j + 1;
+        continue;
+      }
+    }
     let m = ATX.exec(line);
     if (m) {
       out.push(heading(m[1].length, m[2] ?? ""));

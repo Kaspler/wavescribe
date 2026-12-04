@@ -400,7 +400,7 @@ const readVideos = () => v1("GET", "/api/v1/guides/videos");
 /** The screens' videos, on the Wavescribe machine, once a version lists any: how many are here,
  * and the one download for the rest (never part of the models' downloads), its progress and Stop;
  * Remove only for a downloaded copy, never one that came with this version. */
-function VideosRow() {
+export function VideosRow() {
   useTopics("videos");
   useEffect(() => {
     loadVideos(readVideos);

@@ -86,6 +86,9 @@ export interface KindOffer {
   after: "listen" | "keep_more" | null;
   fact: string | null;
   setting?: string | null;
+  /** The server's note said beside the act where it is open (hear on digital radio: what it will
+   * sound like); none elsewhere. */
+  note?: string | null;
 }
 /** A kind's days as the server writes them: a number of days (more than 0), "keep" (as long as
  * the store keeps any text) or "never" (nothing kept). An older answer said 0 and null. */

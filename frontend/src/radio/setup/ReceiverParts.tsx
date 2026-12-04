@@ -31,7 +31,7 @@ import { andWords } from "../../lib/words";
 import type { RxStation } from "../data";
 import { fallRgb, fallStops } from "../../lib/fall";
 import { retrying } from "../../lib/retry";
-import { rxName } from "./receivers";
+import { gainInUse, rxName } from "./receivers";
 
 // The reading view loads it on its own when a column offers the move: it stays its own piece.
 const MoveThere = lazy(retrying(() => import("../../manage/MoveStation")));
@@ -139,8 +139,10 @@ export function useTuning(d: Receiver, reload: () => Promise<void>) {
 }
 export type Tuning = ReturnType<typeof useTuning>;
 
-/** Where it is tuned and its gain. */
+/** Where it is tuned and its gain: its own, and the gain it runs at there where that differs,
+ * with the server's reason (gainInUse). */
 export function TuningFields({ d, t }: { d: Receiver; t: Tuning }) {
+  const use = gainInUse(d);
   return (
     <div className="m-form m-form-4">
       <Field
@@ -168,6 +170,12 @@ export function TuningFields({ d, t }: { d: Receiver; t: Tuning }) {
           value={t.gain}
           onChange={(e) => t.setGain(e.target.value)}
         />
+        {use && (
+          <p className="m-hint su-gain-use">
+            <span className="num">{use.db} dB</span> where it is tuned now.
+            {use.why && <> {use.why}</>}
+          </p>
+        )}
       </Field>
     </div>
   );

@@ -6,7 +6,8 @@
 // goes to whichever one someone talks on. Here: its answers read, what the screen knows of it,
 // and what the Selected panel says about one frequency. No page in it, so it can be tested
 // without one.
-import type { ConfirmRadioKind, HearWhoeverTalks } from "../lib/api-types";
+import type { HearWhoeverTalks } from "../lib/api-types";
+import { confirmKind } from "../lib/confirmations";
 import { ApiError, v1 } from "../lib/http";
 import { openNow } from "../lib/kinds";
 import {
@@ -19,7 +20,9 @@ import {
   type WouldStop,
   wouldStopOf,
 } from "./loan";
-import { offering, type Rules, UNLISTED } from "./offers";
+import { hearNote, offering, type Rules, UNLISTED } from "./offers";
+import { hasSquelch } from "./tune";
+import { findNoun } from "./words";
 
 /** The ear's stream, as the page's player names a source (/audio/ear.pcm). */
 export const EAR_SOURCE = "ear";
@@ -53,6 +56,10 @@ export interface Ear {
    * (nearestOffer). */
   nearest_mark: { mhz: number; name: string | null } | null;
   squelch_open: boolean | null;
+  /** While the squelch keeps it quiet, the server's sentence for it; null otherwise. */
+  squelch_words: string | null;
+  /** The lowest fixed squelch level, in dB: what Open the squelch asks for. */
+  squelch_lowest_db: number | null;
   /** Its name off the air (RDS), if it sends one. */
   rds: string | null;
   /** All it sends along with its sound (RDS), as the server sends it: lib/rds.ts reads it. */
@@ -67,8 +74,13 @@ export interface Ear {
   /** While it does: how many of the channels asked for its receiver's window leaves out (after a
    * move of it, those the new window doesn't hold). */
   skipped: number | null;
+  /** While it does: how many of its channels are digital radio, left out wherever they are. */
+  skipped_digital: number | null;
   /** A receiver lent to it, where no window held the frequency (loan.ts); null for none. */
   loan?: Loan | null;
+  /** What to know first where it plays, in the server's words (where voice is single sideband,
+   * that AM gives noise rather than words); absent for nothing to say. */
+  note?: string;
 }
 
 /** Hearing whoever talks, as the server says it (`scan` of the ear's view). */
@@ -141,13 +153,17 @@ export function earOf(v: unknown): Ear | null {
     over_floor_db: num(e.over_floor_db),
     nearest_mark: e.hears === "noise" ? nearestOf(e.nearest_mark) : null,
     squelch_open: typeof e.squelch_open === "boolean" ? e.squelch_open : null,
+    squelch_words: str(e.squelch_words),
+    squelch_lowest_db: num(e.squelch_lowest_db),
     rds: str(e.rds) ?? (rds ? str(rds.ps) : null),
     rds_info: rds,
     started: num(e.started),
     stopped: str(e.stopped),
     scan: scanOf(e.scan),
     skipped: num(e.skipped),
+    skipped_digital: num(e.skipped_digital),
     loan: loanOf(e),
+    ...((note) => (note ? { note } : {}))(str(e.note)),
   };
 }
 
@@ -322,10 +338,14 @@ export function earStep(m: EarModel, e: EarEvent): EarModel {
 
 // -- talking to the server, and to the page's player ---------------------------------------------
 
+/** What every place that offers Hear it says where the server has no ear: a click on the map,
+ * Selected, a band's list, At. */
+export const NO_EAR = "This Wavescribe can't play a frequency yet.";
+
 /** The server has no ear yet: its route isn't there. */
 export class NoEar extends Error {
   constructor() {
-    super("This Wavescribe can't play a frequency yet.");
+    super(NO_EAR);
   }
 }
 
@@ -411,7 +431,7 @@ export type ScanBody = HearWhoeverTalks["body"] & { acknowledge: string | null }
 
 /** Hear whoever talks, through /api/v1, which takes a whole band's channels in one request. The
  * person's tick is never part of it there: refused for the very kind they ticked, that kind is
- * confirmed by its own call (POST /api/v1/radio/confirmations/<kind>/listen), once, and the scan
+ * confirmed by its own call (lib/confirmations confirmKind), once, and the scan
  * asked again. A refusal for any other kind is thrown, so its own sentence is shown: a tick
  * confirms only the kind it was shown for. */
 export async function scanThroughV1({ acknowledge, ...ask }: ScanBody): Promise<unknown> {
@@ -424,9 +444,7 @@ export async function scanThroughV1({ acknowledge, ...ask }: ScanBody): Promise<
         kind = d?.kind ?? d?.privacy;
       if (confirmed || !acknowledge || kind !== acknowledge) throw e;
       confirmed = true;
-      await v1("POST", "/api/v1/radio/confirmations/{kind}/{act}", {
-        params: { kind: kind as ConfirmRadioKind["params"]["kind"], act: "listen" },
-      });
+      await confirmKind(kind, "listen");
     }
   }
 }
@@ -450,8 +468,9 @@ export function earClient(
         mhz: req.mhz,
         mode: req.mode || undefined,
         acknowledge: !!req.acknowledge,
-        // only what is asked for: else the server's own (the automatic squelch, the band's width)
-        ...(req.squelch_db != null ? { squelch_db: req.squelch_db } : {}),
+        // only what is asked for: else the server's own (the band's squelch, the band's width);
+        // a squelch of null is the automatic one, chosen
+        ...(req.squelch_db !== undefined ? { squelch_db: req.squelch_db } : {}),
         ...(req.channel_khz != null ? { channel_khz: req.channel_khz } : {}),
         ...loanAsk(req),
       };
@@ -646,6 +665,63 @@ export const earBusy = (m: EarModel) => m.asking != null || m.sound || (!!m.ear 
 /** The same frequency, to the channel: within 6 kHz. */
 export const sameMhz = (a: number, b: number) => Math.abs(a - b) <= 0.006 + 1e-9;
 
+/** The squelch the person chose for this listen (in Details, or Open the squelch), and where:
+ * sent with each ask that goes on hearing it that way. Otherwise none is sent, and the server
+ * takes the band's own. Kept here, beside the ear's asks, rather than in the ear's model: the
+ * model is what the server says plays, which can't tell a level chosen from the band's own, and
+ * the choice must outlive Details (drawn anew for each frequency) and be read by the bar's step,
+ * which has no Details at all. */
+let squelchChosen: { mhz: number; mode: string; db: number | null } | null = null;
+/** The person chose a squelch here (null: none chosen any more). */
+export function chooseSquelch(c: { mhz: number; mode: string; db: number | null } | null): void {
+  squelchChosen = c;
+}
+/** What an ask at `mhz` heard as `mode` says of the squelch: the one chosen for it, else nothing. */
+export function chosenSquelch(mhz: number, mode: string): { squelch_db?: number | null } {
+  const c = squelchChosen;
+  return c && hasSquelch(mode) && c.mode === mode && sameMhz(c.mhz, mhz)
+    ? { squelch_db: c.db }
+    : {};
+}
+/** Open the squelch: the lowest fixed level the server names (`squelch_lowest_db`), asked of
+ * the ear playing `e` (`ask`: retune under Hear it, the ear itself in the bar), and chosen for
+ * this listen. No level named (wide FM), nothing is asked. */
+export function openSquelch(
+  ask: (req: HearAsk) => Promise<unknown>,
+  e: Ear,
+  label: string,
+  acknowledge = false,
+): Promise<unknown> {
+  const db = e.squelch_lowest_db;
+  if (db == null) return Promise.resolve(null);
+  chooseSquelch({ mhz: e.mhz, mode: e.mode ?? "", db });
+  return ask({ mhz: e.mhz, mode: e.mode, acknowledge, squelch_db: db, label });
+}
+
+/** What an ask from Details at `mhz` heard as `mode` says of the squelch: the one the person
+ * chooses with it (`o.squelch_db` given, null for Automatic), recorded for this listen; else the
+ * one chosen before, else nothing. */
+export function squelchAsk(
+  mhz: number,
+  mode: string,
+  o: { squelch_db?: number | null } = {},
+): { squelch_db?: number | null } {
+  if ("squelch_db" in o) chooseSquelch({ mhz, mode, db: o.squelch_db ?? null });
+  return chosenSquelch(mhz, mode);
+}
+
+/** A step from `from` to `to`, heard as `mode`: it goes on with the squelch chosen there, and
+ * says it (else nothing). Details' arrows and the bar's step both ask this way. */
+export function squelchStep(
+  from: number,
+  to: number,
+  mode: string | null,
+): { squelch_db?: number | null } {
+  if (squelchChosen && sameMhz(squelchChosen.mhz, from))
+    squelchChosen = { ...squelchChosen, mhz: to };
+  return chosenSquelch(to, mode ?? "");
+}
+
 /** Where one frequency stands with the ear, for the Selected panel. */
 export type HearState =
   | "idle"
@@ -670,6 +746,8 @@ export interface HearView {
   kept: string | null;
   /** A receiver that could go there, with where, for "Move <it> there". */
   move: { rx: string; mhz: number } | null;
+  /** While it plays: the server's note for where it is (single sideband); absent for none. */
+  note?: string;
 }
 
 /** What the ear hears, in words, beside what plays: nothing for a clear station (or where the
@@ -686,7 +764,8 @@ export interface Nearest {
   words: string;
 }
 
-/** The nearest station the server names while the ear hears only noise, to offer as one click:
+/** The nearest station the server names while the ear hears only noise, to offer as one click
+ * (unnamed below 30 MHz, a signal: findNoun):
  * only where its kind, as the page knows it there (`classOf`: the band's, or the mark's), may be
  * offered so now (the server's table, `ear`: offers.ts), never one whose kind it doesn't know,
  * even if the server sent it; never where the ear already is. Its name is the server's, else the
@@ -702,7 +781,8 @@ export function nearestOffer(
   if (!n || sameMhz(n.mhz, e.mhz)) return null;
   if (!openNow(rules, classOf(n.mhz), "ear")) return null;
   const name = n.name ?? (nameAt?.(n.mhz)?.trim() || null);
-  return { mhz: n.mhz, name, words: `Nearest station: ${name ?? fmt(n.mhz)}` };
+  const words = name ? `Nearest station: ${name}` : `Nearest ${findNoun(n.mhz)}: ${fmt(n.mhz)}`;
+  return { mhz: n.mhz, name, words };
 }
 
 const letter = (id: string) => id.toUpperCase();
@@ -815,6 +895,14 @@ export function hearView(m: EarModel, mhz: number, f: string, o: HearAround = {}
         };
       case "set_aside":
         return { ...none, state: "held", words: asideRefusal(r.message || "") };
+      // no receiver's tuner goes there (the ear's 400 below what any tunes; v1's hand tuner says
+      // the same code with 409): refused in the server's words whatever the status, never busy
+      case "not_reached":
+        return {
+          ...none,
+          state: "refused",
+          words: stop(r.message || `${f} MHz can't be heard just now`),
+        };
     }
     if (r.status === 409)
       return { ...none, state: "held", words: stop(r.message || "Its receiver is busy just now") };
@@ -864,6 +952,7 @@ export function hearView(m: EarModel, mhz: number, f: string, o: HearAround = {}
         hears: hears && stop(hears),
         nearest,
         kept: e.retention ? keptLabel(e.retention) : null,
+        ...(e.note ? { note: stop(e.note) } : {}),
       };
     }
   }
@@ -877,13 +966,22 @@ export function hearView(m: EarModel, mhz: number, f: string, o: HearAround = {}
 export function hearRule(
   cls: string | null | undefined,
   policies: Rules,
-): { offer: boolean; tick: string | null; warning: string | null; fact: string | null } {
+): {
+  offer: boolean;
+  tick: string | null;
+  warning: string | null;
+  fact: string | null;
+  note: string | null;
+} {
   const o = offering(policies, cls ?? UNLISTED, "hear");
   return {
-    offer: o.state === "open" || o.state === "tick",
+    // a kind the table doesn't carry is offered too: the server answers when it is pressed
+    offer: o.state !== "fact",
     tick: o.state === "tick" ? o.says : null,
     warning: o.state === "tick" ? o.warning : null,
     fact: o.state === "fact" ? o.fact : null,
+    // said beside Hear it, never in its place
+    note: hearNote(policies, cls),
   };
 }
 

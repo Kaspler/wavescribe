@@ -110,6 +110,15 @@ test("the station nearest is offered only while only noise, only where the table
     ).words,
     "Nearest station: 145.5",
   );
+  // below 30 MHz, unnamed, it is a signal until listened to; a name still makes it a station
+  const hf = (name) =>
+    nearestOffer(
+      ear({ mhz: 6.06, hears: "noise", nearest_mark: { freq_hz: 6_070_000, name } }),
+      () => "broadcast",
+      (mhz) => `${mhz * 1000} kHz`,
+    ).words;
+  assert.equal(hf(null), "Nearest signal: 6070 kHz");
+  assert.equal(hf("Coast Radio"), "Nearest station: Coast Radio");
   // no name from the server: the one the page knows there (a kept station's); the server's first
   const kept = (mhz) => (Math.abs(mhz - 98.3) < 0.006 ? "Sample Talk" : null);
   assert.deepEqual(nearestOffer(noise({ freq_hz: 98_300_000, name: null }), classOf, fmt, kept), {

@@ -296,8 +296,8 @@ def test_station_on_a_device_gets_the_frequency_it_can_hear() -> None:
             "94000000 looks like Hz; frequencies are in MHz: 94",
         ),
         (
-            {"device": [{"id": "a", "serial": "00001234", "center_mhz": 5.0, "gain_db": 20}]},
-            "tunes 24 to 1766 MHz",
+            {"device": [{"id": "a", "serial": "00001234", "center_mhz": 0.3, "gain_db": 20}]},
+            "long wave isn't received",
         ),
         (
             {"station": [{"id": "s", "mhz": 446_006_250, "device": "a"}]},

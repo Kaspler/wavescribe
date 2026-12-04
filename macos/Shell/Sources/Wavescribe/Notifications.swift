@@ -35,7 +35,8 @@ final class Notifications: NSObject, UNUserNotificationCenterDelegate {
     func check(ask: Bool) {
         Task {
             var status = await center.notificationSettings().authorizationStatus
-            let mayAsk = UserDefaults.standard.object(forKey: "AskForNotifications") == nil
+            let mayAsk =
+                UserDefaults.standard.object(forKey: "AskForNotifications") == nil
                 || UserDefaults.standard.bool(forKey: "AskForNotifications")
             if status == .notDetermined, ask, mayAsk {
                 ShellLog.shared.write("asking macOS whether Wavescribe may show notifications")

@@ -77,9 +77,7 @@ fi
 no_local_paths "${OUT}"
 # Only macOS's own libraries and frameworks may be linked.
 for exe in ffmpeg ffprobe; do
-    if otool -L "${OUT}/bin/${exe}" | tail -n +2 | grep -vE '^\s+(/usr/lib/|/System/Library/)'; then
-        die "${exe} links a library outside macOS"
-    fi
+    foreign_links "${OUT}/bin/${exe}" || die "${exe} links a library outside macOS"
 done
 
 # The licence texts, the exact configuration and the sources the binaries were built from.

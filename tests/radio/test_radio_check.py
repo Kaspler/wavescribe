@@ -3,6 +3,7 @@
 sweeps of FM broadcast; and the page's route, which stops what runs on a receiver for the
 check and starts it again."""
 
+import json
 import threading
 from collections.abc import Sequence
 from pathlib import Path
@@ -13,6 +14,8 @@ import pytest
 
 from tests.support.app import Running, make_app
 from tests.support.check import OWN, SERIAL, STATIONS, FakeProbe, deaf, heard_world, run, stopped_at
+from tests.support.commands import held
+from tests.support.commands import run as command
 from tests.support.look import LOOK, power_on_path
 from tests.support.wait import wait_for
 from wavescribe.radio import check, service
@@ -489,3 +492,30 @@ def test_the_clients_read_of_a_check_carries_the_header_the_server_asks_for(
     assert client.manage("/api/v1/radio/receivers/x/check")["check"] is None
     with pytest.raises(Refused, match="this needs a token"):  # nobody's, without the header
         client.get("/api/v1/radio/receivers/x/check")  # what doctor did first
+
+
+def test_doctor_receiver_has_the_serve_of_its_home_check_it(
+    radio: Running, tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys
+) -> None:
+    """``doctor --receiver x``: the serve running in the home checks it, and doctor says each
+    step."""
+    monkeypatch.setattr(check, "Probe", lambda: FakeProbe())
+    h = tmp_path / "h"
+    (h / "config").mkdir(parents=True)
+    (h / "config" / "stations.toml").write_text(
+        f'[[device]]\nid = "x"\nserial = "{SERIAL}"\ncenter_mhz = 98.0\ngain_db = 30\n'
+    )
+    with held(h, monkeypatch, url=f"{radio.url}/"):
+        code, out, err = command(capsys, h, "doctor", "--receiver", "x", "--json")
+    lines = [json.loads(line) for line in out.splitlines()]
+    summary = lines[-1]
+    assert summary["type"] == "summary", err
+    # Its exit code says whether anything failed: here only what this home lacks (models...).
+    failed = [c["check"] for c in lines[:-1] if c["status"] == "fail"]
+    assert summary["problems"] == len(failed) and code == (1 if failed else 0), (code, failed)
+    setup = [c for c in lines[:-1] if c["group"] == "setup"]
+    assert [c["check"].split()[0] for c in setup] == ["x"] * 7, setup
+    assert [c["status"] for c in setup] == ["ok"] * 7, setup
+    done = radio.call("GET", "/api/v1/radio/receivers/x/check")[1]["check"]
+    assert done["state"] == "done" and done["restored"]  # the serve's run, given back
+    assert [f"x {s['id']}" for s in done["steps"]] == [c["check"] for c in setup]

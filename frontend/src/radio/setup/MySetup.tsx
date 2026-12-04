@@ -5,7 +5,8 @@
 // not used yet comes first, each receiver's tuning, stations, antenna test and own signals wait
 // under its Details, and adding one by its serial number sits in a quiet line at the end.
 import { useEffect, useState } from "react";
-import { Segmented } from "../../components/ui";
+import { Segmented, Tag } from "../../components/ui";
+import { EXPERIMENTAL } from "../../manage/bands";
 import { type Any, v1 } from "../../lib/http";
 import { usePoll } from "../../lib/poll";
 import { forgetBandPlan } from "../../manage/bandplan";
@@ -17,7 +18,7 @@ import { setupOf, useCatalogue } from "./api";
 import { LightSide } from "./Column";
 import { CheckSetup } from "./Check";
 import { RxDetails } from "./Details";
-import { lengthUnsaid, type RxSetup, type Range, SCALE, type Setup } from "./model";
+import { lengthUnsaid, type Range, SCALE, scaleOf, type Setup, tunerWords } from "./model";
 import { type Preview, ReceiverAntenna, savedWords } from "./Picker";
 import { addPlace, freshDongles, heldByRegion, isGone, rxEvery, rxName } from "./receivers";
 import { useShownReceiver } from "./at";
@@ -28,14 +29,6 @@ import { FirstVisit } from "../../help/FirstVisit";
 import "../../manage/manage.css";
 import "./setup.css";
 import { rxColours } from "../words";
-
-/** "R828D tuner: 24 to 1766 MHz", or what's known before the stick has run once. */
-function tunerWords(r: RxSetup): string {
-  const span = r.tunes_mhz.map(([lo, hi]) => `${lo}–${hi}`).join(" and ");
-  if (!r.tuner_checked || !r.tuner)
-    return `Tunes about ${span} MHz; its tuner shows once it has run`;
-  return `${r.tuner} tuner: ${span} MHz`;
-}
 
 export default function MySetup() {
   // The radio view, polled, with the scan job learning takes.
@@ -154,6 +147,7 @@ export default function MySetup() {
         tuned={tuned}
         place={placeLine}
         truth={[setup.texts?.strong, setup.texts?.height]}
+        scale={scaleOf(cur?.tunes_mhz)}
       >
         {ids.length > 1 && cur && (
           <Segmented
@@ -188,6 +182,7 @@ export default function MySetup() {
             label={sentence}
             rx={cur?.id}
             colours={colours}
+            scale={scaleOf(cur?.tunes_mhz)}
           />
         </div>
         <p className="su-sentence" aria-live="polite">
@@ -242,7 +237,15 @@ export default function MySetup() {
                   {rxName(r.id)}
                 </span>
                 <h4 id={`su-rx-${r.id}`}>Receiver {rxName(r.id)}</h4>
-                <span className="m-hint su-tuner">{tunerWords(r)}</span>
+                <span className="m-hint su-tuner">
+                  {tunerWords(r)}
+                  {r.tuner_reach.known && r.tuner_reach.hf && (
+                    <>
+                      {" "}
+                      <Tag>{EXPERIMENTAL}</Tag>
+                    </>
+                  )}
+                </span>
               </div>
               {d && isGone(d, rv?.dongles) && <GoneReceiver d={d} reload={changed} />}
               <ReceiverAntenna

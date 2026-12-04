@@ -4,15 +4,21 @@
 from __future__ import annotations
 
 import argparse
+import dataclasses
+import math
 import sys
 import time
+from collections.abc import Callable
 from typing import Any, NamedTuple
+from urllib.parse import quote
 
 from wavescribe.home import DATA_DIR, given_path, holds
 from wavescribe.invocation import typed
 from wavescribe.radio.bandplan import (
     AUTO,
+    HEAR_OPEN_DB,
     REGIONS,
+    Tuner,
     assumed_words,
     default_region,
     mhz_text,
@@ -83,6 +89,44 @@ class Receiver(NamedTuple):
     ppm: int
     name: str  # how output names it: "receiver A", never by its serial (people paste output)
     id: str = ""  # its id in the config; "" for a dongle no receiver uses
+    hf_gain_db: float | None = None  # its gain below 30 MHz, as given there
+
+
+def read_tuner(serial: str, receiver_id: str = "") -> Tuner:
+    """``scan.read_tuner`` for receiver ``receiver_id`` (``""``: a dongle no receiver uses),
+    never opening one the person set aside for another program."""
+    from wavescribe.radio import scan
+    from wavescribe.settings import Settings, set_aside_receivers
+
+    saved = Settings().get("device_overrides") or {}
+    aside = bool(receiver_id) and receiver_id in set_aside_receivers(saved)
+    return scan.read_tuner(serial, aside)
+
+
+def _gain(args: argparse.Namespace, rx: Receiver, start: float, stop: float) -> float:
+    """The gain a sweep of ``start`` to ``stop`` runs at: ``--gain`` as given, else the
+    receiver's own, capped through its upconverter (``bandplan.gain_at``)."""
+    from wavescribe.radio.bandplan import gain_at, switch_of
+
+    if args.gain is not None:
+        return float(args.gain)
+    return gain_at(rx.gain_db, start, stop, rx.hf_gain_db, switch_of(rx.serial))[0]
+
+
+# Where a receiver's gain is capped by the band's (``bandplan.gain_at``), in the --gain help.
+UPCONVERTED = "through an upconverter, below 28.8 MHz,"
+
+
+def gain_db(text: str) -> float:
+    """An argparse type: a tuner gain in dB, above 0. 0 would be rtl_sdr's automatic gain to
+    one command and a manual 0 dB to another, and a receiver here never runs automatic."""
+    try:
+        value = float(text)
+    except ValueError:
+        value = math.nan
+    if not (math.isfinite(value) and value > 0):
+        raise argparse.ArgumentTypeError("must be above 0 dB, e.g. 30")
+    return value
 
 
 def resolve_receiver(name: str, config: Any) -> Receiver:
@@ -90,7 +134,14 @@ def resolve_receiver(name: str, config: Any) -> Receiver:
     if config is not None:
         for d in config.devices:
             if name in (d.id, d.serial):
-                return Receiver(d.serial, d.gain_db, d.ppm, f"receiver {receiver_name(d.id)}", d.id)
+                return Receiver(
+                    d.serial,
+                    d.gain_db,
+                    d.ppm,
+                    f"receiver {receiver_name(d.id)}",
+                    d.id,
+                    d.hf_gain_db,
+                )
     from wavescribe.sources.sdr import list_dongles
 
     serials = [d["serial"] for d in list_dongles()]
@@ -159,7 +210,9 @@ def busy(rx: Receiver, on_the_page: str | None, held: dict[str, Any] | None = No
 
 
 def cmd_bands(args: argparse.Namespace) -> int:
-    region = _region(args, _config(args))
+    config = _config(args)
+    region = _region(args, config)
+    reaches = {d.id: read_tuner(d.serial, d.id) for d in getattr(config, "devices", ())}
     if region == AUTO:
         print(
             f"# band plan for region {default_region()}, {assumed_words()}; until a region "
@@ -172,7 +225,7 @@ def cmd_bands(args: argparse.Namespace) -> int:
         chans = f", {len(b.channels)} channels" if b.channels else ""
         step = f", {b.step_hz / 1e3:g} kHz raster" if b.step_hz else ""
         how = b.mode or "digital: no decoder"
-        out = "" if b.to_dict()["tunable"] else " (outside the receiver's range)"
+        out = "" if b.to_dict(reaches)["tunable"] else " (outside what the receivers reach)"
         print(
             f"{b.id:18} {b.start_hz / 1e6:9.4f}-{b.stop_hz / 1e6:<9.4f} {how:15} "
             f"{b.privacy:9} {b.name}{step}{chans}{out}"
@@ -180,15 +233,18 @@ def cmd_bands(args: argparse.Namespace) -> int:
     return 0
 
 
-def _parse_range(spec: str, region: str) -> tuple[int, int, str]:
+def _parse_range(spec: str, region: str, tuner: Tuner | None = None) -> tuple[int, int, str]:
     from wavescribe.radio.scan import SWEEP_LIMITS_HZ, band_sweep
 
-    if spec in ("all", "everything"):
-        return SWEEP_LIMITS_HZ[0], SWEEP_LIMITS_HZ[1], "the whole tuner range"
+    if spec in ("all", "everything"):  # from 24 MHz up: shortwave is scanned by its bands
+        lo, hi = SWEEP_LIMITS_HZ
+        if tuner is not None:
+            lo, hi = max(lo, tuner.span[0]), min(hi, tuner.span[1])
+        return lo, hi, f"{mhz_text(lo / 1e6)} to {mhz_text(hi / 1e6)} MHz"
     if ":" in spec:  # labelled as the page labels it, since the page shows saved scans too
         lo, hi = (float(x) for x in spec.split(":", 1))
         return round(lo * 1e6), round(hi * 1e6), f"{mhz_text(lo)} to {mhz_text(hi)} MHz"
-    lo_hz, hi_hz = band_sweep(spec, region)  # its edge channels whole
+    lo_hz, hi_hz = band_sweep(spec, region, tuner)  # its edge channels whole
     band = region_band(spec, region)
     return lo_hz, hi_hz, band.name if band is not None else spec
 
@@ -203,13 +259,13 @@ def cmd_scan(args: argparse.Namespace) -> int:
     config = _config(args)
     region = _region(args, config)
     rx = resolve_receiver(args.receiver, config)
-    serial, gain, ppm = rx.serial, rx.gain_db, rx.ppm
-    if args.gain is not None:
-        gain = args.gain
+    serial, ppm = rx.serial, rx.ppm
     if args.ppm is not None:
         ppm = args.ppm
-    start, stop, what = _parse_range(args.range, region)
-    start, stop, cut = fit_range(start, stop)  # a range partly out of reach is said, not hidden
+    own = read_tuner(serial, rx.id)  # medium wave and shortwave too, with an upconverter
+    start, stop, what = _parse_range(args.range, region, own)
+    start, stop, cut = fit_range(start, stop, own)  # a range partly out of reach is said
+    gain = _gain(args, rx, start, stop)
     if cut:
         print(f"# {cut}", file=sys.stderr)
     print(f"# scanning {what} on {rx.name} at {gain:g} dB gain, region {region}", file=sys.stderr)
@@ -332,11 +388,17 @@ LEARN = "Radio → My setup, Learn them once under the receiver's own signals"
 
 def cmd_spurs(args: argparse.Namespace) -> int:
     from wavescribe.radio.catalog import Catalog
-    from wavescribe.radio.scan import Busy, Progress, Unplugged, fit_range, learn_spurs
+    from wavescribe.radio.scan import (
+        Busy,
+        Progress,
+        Unplugged,
+        fit_range,
+        learn_spurs,
+    )
 
     config = _config(args)
     rx = resolve_receiver(args.receiver, config)
-    serial, gain, ppm = rx.serial, rx.gain_db, rx.ppm
+    serial, ppm = rx.serial, rx.ppm
     if args.ppm is not None:
         ppm = args.ppm
     catalog = Catalog()
@@ -356,8 +418,10 @@ def cmd_spurs(args: argparse.Namespace) -> int:
         for f in freqs:
             print(f"{f / 1e6:10.5f} MHz")
         return 0
-    start, stop, what = _parse_range(args.range, _region(args, config))
-    start, stop, cut = fit_range(start, stop)
+    own = read_tuner(serial, rx.id)  # medium wave and shortwave too, with an upconverter
+    start, stop, what = _parse_range(args.range, _region(args, config), own)
+    start, stop, cut = fit_range(start, stop, own)
+    gain = _gain(args, rx, start, stop)
     if cut:
         print(f"# {cut}", file=sys.stderr)
     print(
@@ -371,9 +435,7 @@ def cmd_spurs(args: argparse.Namespace) -> int:
             sys.stderr.flush()
 
     try:
-        sw, freqs = learn_spurs(
-            serial, start, stop, gain_db=args.gain or gain, ppm=ppm, on_progress=progress
-        )
+        sw, freqs = learn_spurs(serial, start, stop, gain_db=gain, ppm=ppm, on_progress=progress)
     except Busy:
         raise busy(rx, LEARN) from None
     except Unplugged:
@@ -447,11 +509,12 @@ def cmd_rds(args: argparse.Namespace) -> int:
 
     config = _config(args)
     rx = resolve_receiver(args.receiver, config)
-    serial, gain, ppm = rx.serial, rx.gain_db, rx.ppm
+    serial, ppm = rx.serial, rx.ppm
     if args.ppm is not None:
         ppm = args.ppm
     rate, freq = 2_400_000, round(args.mhz * 1e6)
     centre = freq - OFF_CENTRE_HZ["wfm"]
+    gain = _gain(args, rx, centre - rate / 2, centre + rate / 2)  # as every command's
     if shutil.which("rtl_sdr") is None:
         raise ScanError(tool_missing("rtl_sdr"))
     from wavescribe import terms
@@ -469,7 +532,7 @@ def cmd_rds(args: argparse.Namespace) -> int:
             "-s",
             str(rate),
             "-g",
-            f"{args.gain or gain:g}",
+            f"{gain:g}",
             *ppm_args(ppm),
             "-n",
             str(int(args.seconds * rate)),
@@ -537,7 +600,7 @@ def events_hours(text: str) -> float:
 
 def cmd_events(args: argparse.Namespace) -> int:
     """What happened on the radio (radio/history.py), from what this machine's store keeps: as
-    ``GET /api/manage/radio/events`` gives it, without what a running serve holds in memory
+    ``GET /api/v1/radio/events`` gives it, without what a running serve holds in memory
     only (private radio, unless you keep it). Digital services: never."""
     from wavescribe.radio.history import History
     from wavescribe.retention import stored
@@ -615,11 +678,13 @@ def cmd_tune(args: argparse.Namespace) -> int:
     """Listen to and transcribe one frequency: the listen pipeline on a station made here."""
     from wavescribe.cli import cmd_listen
     from wavescribe.config import Station, parse_sdr_source
+    from wavescribe.radio.bandplan import given_gain
 
     config = _config(args)
     region = _region(args, config)
     rx = resolve_receiver(args.receiver, config)
     serial, gain, ppm = rx.serial, rx.gain_db, rx.ppm
+    read_tuner(serial, rx.id)  # where it isn't known yet, so 7.2 MHz is judged by what it is
     if args.ppm is not None:
         ppm = args.ppm
     mode = args.mode
@@ -628,12 +693,22 @@ def cmd_tune(args: argparse.Namespace) -> int:
 
         band = lookup(args.mhz * 1e6, region)
         mode = band.mode if band and band.mode else "nfm"
-    q = f"gain={args.gain or gain:g}&ppm={ppm}&mode={mode}"
+    q = f"ppm={ppm}&mode={mode}"
     q += "&ack=1" if args.acknowledge else ""
     if args.squelch is not None:
         q += f"&squelch={args.squelch:g}"
-    spec = f"sdr:{serial}/{mhz_text(args.mhz)}?{q}"
+    # The gain given there: --gain, else the receiver's for where it tunes (below 30 MHz
+    # only one given there; none takes the band's, ``bandplan.gain_at``).
+    window = parse_sdr_source(f"sdr:{serial}/{mhz_text(args.mhz)}?{q}", region).device
+    own = dataclasses.replace(window, gain_db=gain, hf_gain_db=rx.hf_gain_db)
+    given = args.gain if args.gain is not None else given_gain(own)
+    gain_q = f"gain={given:g}&" if given is not None else ""
+    spec = f"sdr:{serial}/{mhz_text(args.mhz)}?{gain_q}{q}"
     tuning = parse_sdr_source(spec, region)
+    if args.gain is None:  # its own, under the band's below 30 MHz: never the spec's default
+        tuning = dataclasses.replace(
+            tuning, device=dataclasses.replace(tuning.device, gain_db=gain)
+        )
     privacy, band_id = listen_policy(tuning.freq_hz, mode, region, args.acknowledge, spec)
     defaults = dict(config.defaults) if config is not None else {}
     station = Station(
@@ -664,6 +739,10 @@ def cmd_tune(args: argparse.Namespace) -> int:
         ),
         file=sys.stderr,
     )
+    from wavescribe.radio.bandplan import AUTO_NOTE, AUTO_NOTE_BELOW_HZ
+
+    if args.language == "auto" and tuning.freq_hz < AUTO_NOTE_BELOW_HZ:
+        print(f"# {AUTO_NOTE}", file=sys.stderr)
     args.stations, args.source, args.tuned_stations = ["tuned"], spec, [station]
     args.realtime = False
     return cmd_listen(args)
@@ -691,7 +770,7 @@ def _set_aside(args: argparse.Namespace, client: Any) -> int:
     answer = ask(
         client,
         "POST",
-        f"/api/manage/receivers/{quote(rid, safe='')}/set-aside",
+        f"/api/v1/receivers/{quote(rid, safe='')}/set-aside",
         {"on": not args.off},
     )
     if args.json:
@@ -716,7 +795,7 @@ def _set_aside(args: argparse.Namespace, client: Any) -> int:
 
 def cmd_set_aside(args: argparse.Namespace) -> int:
     """Set a receiver aside for another program, or use it again, in the Wavescribe running in
-    this home (``POST /api/manage/receivers/<id>/set-aside``, as the page does)."""
+    this home (``POST /api/v1/receivers/<id>/set-aside``, as the page does)."""
     from wavescribe.agent.home_cli import _run
 
     return _run(_set_aside, args)
@@ -748,13 +827,10 @@ def _plan(args: argparse.Namespace, client: Any) -> int:
                 )
                 return 2
             languages[fid] = tag
-        body = {
-            "finds": [x for x in args.add.split(",") if x],
-            "languages": languages,
-            "acknowledge": list(args.acknowledge or ()),
-            "by": "cli",
-        }
-        kept = ask(client, "POST", "/api/manage/radio/plan", body)
+        for kind in dict.fromkeys(args.acknowledge or ()):  # each its own call, kept as "cli"
+            _confirm_listening(ask, client, kind)
+        body = {"finds": [x for x in args.add.split(",") if x], "languages": languages}
+        kept = ask(client, "POST", "/api/v1/radio/plan", body)
         if args.json:
             print(to_json(kept))
             return 0
@@ -768,13 +844,16 @@ def _plan(args: argparse.Namespace, client: Any) -> int:
             print(f"  {row['name']}: {row['error']}")
         return 0 if kept["started"] or kept["waiting"] else 1
     query = {k: v for k, v in (("all", "1" if args.all else ""), ("finds", args.finds)) if v}
-    v = ask(client, "GET", "/api/manage/radio/plan" + (f"?{urlencode(query)}" if query else ""))
+    v = ask(client, "GET", "/api/v1/radio/plan" + (f"?{urlencode(query)}" if query else ""))
     if args.json:
         print(to_json(v))
         return 0
     finds = {f["id"]: f for f in v["found"]["finds"]}
     p = v["plan"]
     print(v["found"]["words"])
+    for f in v["found"]["finds"]:
+        if f.get("listen_first") and f.get("note"):
+            print(f"  {f['note']}")  # a signal: never proposed, heard to tell
     if not v["found"]["finds"] and not v["found"]["asks_first"]:
         return 0  # nothing found to add: those lines say it
     for cls in dict.fromkeys(row["class"] for row in v["found"]["asks_first"]):
@@ -800,7 +879,7 @@ def _plan(args: argparse.Namespace, client: Any) -> int:
 
 def cmd_plan(args: argparse.Namespace) -> int:
     """Stations you can add from here, from the Wavescribe running in this home, and add them
-    (``GET`` and ``POST /api/manage/radio/plan``, as the page's result of a look around)."""
+    (``GET`` and ``POST /api/v1/radio/plan``, as the page's result of a look around)."""
     from wavescribe.agent.home_cli import _run
 
     return _run(_plan, args)
@@ -814,9 +893,7 @@ def _role(args: argparse.Namespace, client: Any) -> int:
 
     rid = args.receiver.strip().lower()
     role = None if args.role == "default" else args.role
-    answer = ask(
-        client, "POST", f"/api/manage/receivers/{quote(rid, safe='')}/role", {"role": role}
-    )
+    answer = ask(client, "POST", f"/api/v1/receivers/{quote(rid, safe='')}/role", {"role": role})
     if args.json:
         print(to_json(answer))
         return 0
@@ -856,7 +933,7 @@ def _found_places(args: argparse.Namespace, client: Any) -> int:
         answer = ask(
             client,
             "POST",
-            "/api/manage/radio/found",
+            "/api/v1/radio/found",
             {"mhz": args.mhz, "name": args.name, "note": args.note},
         )
         at = mhz_text(answer["saved"]["freq_hz"] / 1e6)
@@ -864,12 +941,12 @@ def _found_places(args: argparse.Namespace, client: Any) -> int:
         print(to_json(answer) if args.json else f"{said} Saved is not listened to.")
         return 0
     if what == "forget":
-        answer = ask(client, "DELETE", f"/api/manage/radio/found/{_place_id(args.id)}")
+        answer = ask(client, "DELETE", f"/api/v1/radio/found/{_place_id(args.id)}")
         print(to_json(answer) if args.json else f"Forgot {mhz_text(answer['forgot'] / 1e6)} MHz.")
         return 0
     if what == "check":
         body = {"ids": [_place_id(x) for x in args.ids], "receivers": args.receiver or None}
-        answer = ask(client, "POST", "/api/manage/radio/found/check", body)
+        answer = ask(client, "POST", "/api/v1/radio/found/check", body)
         n = len(body["ids"])
         print(
             to_json(answer)
@@ -878,7 +955,7 @@ def _found_places(args: argparse.Namespace, client: Any) -> int:
         )
         return 0
     q = {k: v for k, v in (("band", args.band), ("limit", args.limit)) if v}
-    answer = ask(client, "GET", "/api/manage/radio/found" + (f"?{urlencode(q)}" if q else ""))
+    answer = ask(client, "GET", "/api/v1/radio/found" + (f"?{urlencode(q)}" if q else ""))
     if args.json:
         print(to_json(answer))
         return 0
@@ -900,7 +977,7 @@ def _found_places(args: argparse.Namespace, client: Any) -> int:
 
 def cmd_found(args: argparse.Namespace) -> int:
     """Everything found and the places saved by hand, in the Wavescribe running in this home:
-    list them, save a place, forget one, look again at some (``/api/manage/radio/found``, as
+    list them, save a place, forget one, look again at some (``/api/v1/radio/found``, as
     the page's Found does)."""
     from wavescribe.agent.home_cli import _run
 
@@ -909,10 +986,16 @@ def cmd_found(args: argparse.Namespace) -> int:
 
 def cmd_role(args: argparse.Namespace) -> int:
     """What a receiver is for, in the Wavescribe running in this home
-    (``POST /api/manage/receivers/<id>/role``, as the page does)."""
+    (``POST /api/v1/receivers/<id>/role``, as the page does)."""
     from wavescribe.agent.home_cli import _run
 
     return _run(_role, args)
+
+
+def _confirm_listening(ask: Callable[..., object], client: object, kind: str) -> None:
+    """Confirm listening to ``kind`` with its own call (``ask``: home_cli's), as the person on
+    this machine: the serve records it as given by the command (``cli``)."""
+    ask(client, "POST", f"/api/v1/radio/confirmations/{quote(kind, safe='')}/listen", {})
 
 
 def _hear(args: argparse.Namespace, client: Any) -> int:
@@ -921,11 +1004,11 @@ def _hear(args: argparse.Namespace, client: Any) -> int:
     from wavescribe.events import to_json
 
     if args.stop:
-        ask(client, "DELETE", "/api/manage/ear")
+        ask(client, "DELETE", "/api/v1/radio/ear")
         answer: Any = {"ear": None}
         said = "Hear it stopped; a receiver lent to it goes back where it was."
     elif args.keep:
-        answer = ask(client, "POST", "/api/manage/ear/keep", {})
+        answer = ask(client, "POST", "/api/v1/radio/ear/keep", {})
         said = answer["words"]
     else:
         if args.mhz is None:
@@ -935,23 +1018,28 @@ def _hear(args: argparse.Namespace, client: Any) -> int:
             "mhz": args.mhz,
             "take": args.take,
             "stop_look": args.stop_look,
-            "acknowledge": args.acknowledge,
             "receiver": args.receiver,
             "mode": args.mode,
         }
+        sent = {k: v for k, v in body.items() if v not in (None, False)}
+        if args.squelch is not None:  # left out, the band's; "auto" is null
+            sent["squelch_db"] = None if args.squelch == "auto" else args.squelch
         try:
-            answer = ask(
-                client,
-                "POST",
-                "/api/manage/ear",
-                {k: v for k, v in body.items() if v not in (None, False)},
-            )
+            try:
+                answer = ask(client, "POST", "/api/v1/radio/ear", sent)
+            except Refused as e:
+                kind = e.fields.get("kind") or e.fields.get("privacy")  # as the server reads it
+                if e.code != "acknowledge" or not args.acknowledge or not isinstance(kind, str):
+                    raise
+                _confirm_listening(ask, client, kind)  # the kind it named, then once more
+                answer = ask(client, "POST", "/api/v1/radio/ear", sent)
         except Refused as e:
             more = {
                 "would_stop": f" Pass --take to take it: `{typed('radio hear')} "
                 f"{mhz_text(args.mhz)} --take`.",
                 "looking": " Pass --stop-look to end the look first.",
-                "acknowledge": " Pass --acknowledge to confirm it.",
+                # Given --acknowledge, the server's sentence alone: what it asks is no flag.
+                "acknowledge": "" if args.acknowledge else " Pass --acknowledge to confirm it.",
             }.get(e.code or "", "")
             print(f"wavescribe: {e.message}{more}", file=sys.stderr)
             return 1
@@ -977,9 +1065,20 @@ def _hear(args: argparse.Namespace, client: Any) -> int:
     return 0
 
 
+def _squelch(text: str) -> str | float:
+    """``--squelch``: "auto", "open" (the lowest fixed level, as Open the squelch) or a level
+    in dBFS."""
+    if text in ("auto", "open"):
+        return HEAR_OPEN_DB if text == "open" else text
+    try:
+        return float(text)
+    except ValueError as e:
+        raise argparse.ArgumentTypeError("open, auto, or a level in dBFS such as -40") from e
+
+
 def cmd_hear(args: argparse.Namespace) -> int:
     """Hear a frequency in the Wavescribe running in this home, as the page's Hear it does
-    (``POST /api/manage/ear``): on a receiver that holds it, else on one borrowed for it, by the
+    (``POST /api/v1/radio/ear``): on a receiver that holds it, else on one borrowed for it, by the
     same rules. Its sound plays on the page; nothing plays here."""
     from wavescribe.agent.home_cli import _run
 
@@ -994,7 +1093,7 @@ def _move(args: argparse.Namespace, client: Any) -> int:
     from wavescribe.events import to_json
 
     rid = args.receiver.strip().lower()
-    url, name = f"/api/manage/receivers/{quote(rid, safe='')}", rid.upper()
+    url, name = f"/api/v1/receivers/{quote(rid, safe='')}", rid.upper()
     if args.back:
         answer: Any = ask(client, "DELETE", f"{url}/loan")
         said = f"Receiver {name} went back where it is saved; what it paused starts again."
@@ -1047,7 +1146,7 @@ def _move(args: argparse.Namespace, client: Any) -> int:
 
 def cmd_move(args: argparse.Namespace) -> int:
     """Move a receiver, or lend it to be looked at elsewhere, in the Wavescribe running in this
-    home (``POST /api/manage/receivers/<id>/move``, as the page does); send a lent one back or
+    home (``POST /api/v1/receivers/<id>/move``, as the page does); send a lent one back or
     keep it where it went."""
     from wavescribe.agent.home_cli import _run
 
@@ -1059,13 +1158,13 @@ def _look(args: argparse.Namespace, client: Any) -> int:
     from wavescribe.events import to_json
 
     if args.stop:
-        answer: Any = ask(client, "DELETE", "/api/manage/radio/look")
+        answer: Any = ask(client, "DELETE", "/api/v1/radio/look")  # allowed: JSON, read below
         said = "The look around stopped."
     else:
         body: dict[str, Any] = {"rds": not args.no_names, "walk": args.walk}
         if args.receiver:
             body["receivers"] = [r.strip().lower() for r in args.receiver]
-        answer = ask(client, "POST", "/api/manage/radio/look", body)
+        answer = ask(client, "POST", "/api/v1/radio/look", body)
         look = answer.get("look") or {}
         who = joined([receiver_name(w) for w in look.get("chosen") or []])
         said = "Looking around" + (f" with receiver {who}" if who else "")
@@ -1079,7 +1178,7 @@ def _look(args: argparse.Namespace, client: Any) -> int:
 
 def cmd_look(args: argparse.Namespace) -> int:
     """Start (or stop) a look around in the Wavescribe running in this home
-    (``POST /api/manage/radio/look``, as the page does), with every free receiver or only those
+    (``POST /api/v1/radio/look``, as the page does), with every free receiver or only those
     named."""
     from wavescribe.agent.home_cli import _run
 
@@ -1090,9 +1189,9 @@ def _take(args: argparse.Namespace, client: Any) -> int:
     from wavescribe.agent.home_cli import ask
 
     if args.choice is None:
-        answer = ask(client, "GET", "/api/manage/ear/take")
+        answer = ask(client, "GET", "/api/v1/radio/ear/take")
     else:
-        answer = ask(client, "POST", "/api/manage/ear/take", {"take": args.choice})
+        answer = ask(client, "POST", "/api/v1/radio/ear/take", {"take": args.choice})
     print(
         {
             "ask": "Hearing asks before it takes a receiver from what it runs.",
@@ -1119,7 +1218,7 @@ def _confirm(args: argparse.Namespace, client: Any) -> int:
     if args.withdraw and act == "keep_more" and not args.yes and not _sure(client, kind, act):
         return 1
     method = "DELETE" if args.withdraw else "POST"
-    answer = ask(client, method, f"/api/manage/radio/confirmations/{kind}/{act}", {"by": "cli"})
+    answer = ask(client, method, f"/api/v1/radio/confirmations/{kind}/{act}", {})
     if args.json:
         print(to_json(answer))
         return 0
@@ -1150,7 +1249,7 @@ def _sure(client: Any, kind: str, act: str) -> bool:
     it). On stderr, so ``--json`` keeps its one line; nobody to ask is a no."""
     from wavescribe.agent.home_cli import ask
 
-    view = ask(client, "GET", "/api/manage/radio/confirmations")
+    view = ask(client, "GET", "/api/v1/radio/confirmations")
     said = ((view.get("kinds") or {}).get(kind) or {}).get("taking_back", {}).get(act)
     if said is None:
         return True  # not given: the answer says there is nothing to take back
@@ -1166,7 +1265,7 @@ def _sure(client: Any, kind: str, act: str) -> bool:
 
 def cmd_confirm(args: argparse.Namespace) -> int:
     """Confirm, or take back, what Wavescribe asks once per kind of radio, in the Wavescribe
-    running in this home (``/api/manage/radio/confirmations/<kind>/<act>``, as the page does);
+    running in this home (``/api/v1/radio/confirmations/<kind>/<act>``, as the page does);
     each is the person's own act, said in one sentence (radio/confirmations.py)."""
     from wavescribe.agent.home_cli import _run
 
@@ -1197,7 +1296,7 @@ def _kept(args: argparse.Namespace, client: Any) -> int:
         return 2
     if changes:
         try:
-            ask(client, "POST", f"/api/manage/radio/policy/{args.kind}", changes)
+            ask(client, "POST", f"/api/v1/radio/policy/{args.kind}", changes)
         except Refused as e:
             if e.code != "unconfirmed":
                 raise
@@ -1208,7 +1307,7 @@ def _kept(args: argparse.Namespace, client: Any) -> int:
                 file=sys.stderr,
             )
             return 1
-    answer = ask(client, "GET", "/api/manage/radio/confirmations")
+    answer = ask(client, "GET", "/api/v1/radio/confirmations")
     rules = {k: r for k, r in answer["kind_rules"].items() if args.kind in (None, k)}
     if args.json:
         print(to_json({k: r["kept"] for k, r in rules.items()}))
@@ -1238,11 +1337,67 @@ def _days_given(value: str) -> float | str | None:
 
 def cmd_kept(args: argparse.Namespace) -> int:
     """What is kept of each kind of radio, or change it for one, in the Wavescribe running in
-    this home (``/api/manage/radio/policy/<kind>``, as Settings' What's kept does). Keeping more
+    this home (``/api/v1/radio/policy/<kind>``, as Settings' What's kept does). Keeping more
     than the default, or letting a kind leave, waits for its confirmation (``radio confirm``)."""
     from wavescribe.agent.home_cli import _run
 
     return _run(_kept, args)
+
+
+def _add_hear(rsub: argparse._SubParsersAction[argparse.ArgumentParser]) -> None:
+    """`radio hear`, as the page's Hear it."""
+    p = rsub.add_parser(
+        "hear",
+        help="hear a frequency on the page, borrowing a receiver if needed",
+        description="Hear a frequency in the Wavescribe running in this home, as the page's Hear "
+        "it does: on a receiver that holds it, else on one borrowed for it, which goes back when "
+        "listening ends. A receiver that would stop stations, a watch or their alerts is taken "
+        "only with --take (or `radio take always`). The sound plays on the page, not here. See "
+        "docs/RADIO.md.",
+    )
+    p.add_argument("mhz", type=float, nargs="?", help="the frequency in MHz, e.g. 145.5")
+    p.add_argument("--receiver", metavar="ID", help="only this receiver")
+    p.add_argument(
+        "--mode",
+        metavar="MODE",
+        choices=("wfm", "nfm", "am"),
+        help="`wfm`, `nfm` or `am` (default: the band plan's)",
+    )
+    p.add_argument(
+        "--squelch",
+        metavar="LEVEL",
+        type=_squelch,
+        help="`open` (hiss and all), `auto`, or a fixed level in dBFS such as -40 (default: the "
+        "band's: open on medium wave, shortwave broadcasting, single-sideband and digital bands, "
+        "else auto)",
+    )
+    p.add_argument(
+        "--take",
+        action="store_true",
+        help="take a receiver even if that stops what it runs, until listening stops",
+    )
+    p.add_argument(
+        "--stop-look",
+        action="store_true",
+        help="end a look around or scan that has the only receiver that can hear it",
+    )
+    p.add_argument(
+        "--acknowledge",
+        action="store_true",
+        help="confirm that you may listen to this kind of radio where you are, as for `radio tune`",
+    )
+    p.add_argument(
+        "--keep",
+        action="store_true",
+        help="keep the lent receiver where it went, as a move of yours",
+    )
+    p.add_argument(
+        "--stop",
+        action="store_true",
+        help="stop hearing; a lent receiver goes back",
+    )
+    p.add_argument("--json", action="store_true", help="the answer, as JSON")
+    p.set_defaults(func=cmd_hear)  # the running serve asks for the terms, as for the page
 
 
 def add_parser(sub: Any, add_store_args: Any, add_alert_args: Any) -> None:
@@ -1264,9 +1419,9 @@ def add_parser(sub: Any, add_store_args: Any, add_alert_args: Any) -> None:
         p.add_argument(
             "--gain",
             metavar="DB",
-            type=float,
-            help="tuner gain in dB (default: the receiver's own; for a dongle named by its "
-            "serial, 30)",
+            type=gain_db,
+            help="tuner gain in dB, above 0 (default: the receiver's own, 30 for a dongle named "
+            f"by its serial; {UPCONVERTED} the band's figure where that is lower)",
         )
 
     def common(p: argparse.ArgumentParser) -> None:
@@ -1532,50 +1687,7 @@ def add_parser(sub: Any, add_store_args: Any, add_alert_args: Any) -> None:
         '`"never"`), `sound` and `leaves`',
     )
     p.set_defaults(func=cmd_kept)
-    p = rsub.add_parser(
-        "hear",
-        help="hear a frequency on the page, borrowing a receiver if needed",
-        description="Hear a frequency in the Wavescribe running in this home, as the page's Hear "
-        "it does: on a receiver that holds it, else on one borrowed for it, which goes back when "
-        "listening ends. A receiver that would stop stations, a watch or their alerts is taken "
-        "only with --take (or `radio take always`). The sound plays on the page, not here. See "
-        "docs/RADIO.md.",
-    )
-    p.add_argument("mhz", type=float, nargs="?", help="the frequency in MHz, e.g. 145.5")
-    p.add_argument("--receiver", metavar="ID", help="only this receiver")
-    p.add_argument(
-        "--mode",
-        metavar="MODE",
-        choices=("wfm", "nfm", "am"),
-        help="`wfm`, `nfm` or `am` (default: the band plan's)",
-    )
-    p.add_argument(
-        "--take",
-        action="store_true",
-        help="take a receiver even if that stops what it runs, until listening stops",
-    )
-    p.add_argument(
-        "--stop-look",
-        action="store_true",
-        help="end a look around or scan that has the only receiver that can hear it",
-    )
-    p.add_argument(
-        "--acknowledge",
-        action="store_true",
-        help="confirm that you may listen to this kind of radio where you are, as for `radio tune`",
-    )
-    p.add_argument(
-        "--keep",
-        action="store_true",
-        help="keep the lent receiver where it went, as a move of yours",
-    )
-    p.add_argument(
-        "--stop",
-        action="store_true",
-        help="stop hearing; a lent receiver goes back",
-    )
-    p.add_argument("--json", action="store_true", help="the answer, as JSON")
-    p.set_defaults(func=cmd_hear)  # the running serve asks for the terms, as for the page
+    _add_hear(rsub)
 
     p = rsub.add_parser(
         "move",

@@ -2,6 +2,7 @@
 // takes.
 import assert from "node:assert/strict";
 import { test } from "node:test";
+import { ALERT_LANGUAGES_HINT } from "../src/manage/stationWords.ts";
 import {
   boxHeard,
   boxLanguage,
@@ -287,4 +288,13 @@ test("a station's name is as long as the server takes one: a longer one filled i
   assert.equal(Array.from(stationName(long)).length, STATION_NAME_MAX);
   assert.ok(long.startsWith(stationName(long)));
   assert.equal(stationName("Radio Valley"), "Radio Valley");
+});
+
+test("Translate alerts into says who reads them, and that a webhook gets other languages", () => {
+  assert.equal(
+    ALERT_LANGUAGES_HINT,
+    "Alerts above Low from this station are also translated into these, for everyone reading " +
+      "the page or the feed. A webhook gets an alert in the notification and voice languages.",
+  );
+  assert.doesNotMatch(ALERT_LANGUAGES_HINT, /receiving webhooks/);
 });

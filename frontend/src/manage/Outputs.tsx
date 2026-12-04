@@ -35,7 +35,7 @@ import {
   resultWord,
 } from "./connections";
 import { chatService } from "./chatHook";
-import { alertsLine, deliveryKey, eventLabel, maxAge, meshLine } from "./deliveries";
+import { alertsLine, deliveryKey, eventLabel, hasLog, maxAge, meshLine } from "./deliveries";
 
 const SECRET_HEADER = /auth|token|key|secret|cookie|password/i; // values shown as dots
 
@@ -123,7 +123,7 @@ export function Outputs() {
         )}
       </Section>
       {/* Nothing to log before the first connection: the log comes with it. */}
-      {(v.outputs.length > 0 || v.deliveries.length > 0) && (
+      {hasLog(v) && (
         <Section
           id="out-log"
           title="Delivery log"
@@ -293,7 +293,7 @@ const KIND_HINT: Record<Kind, string> = {
   mesh: "Experimental, not yet tried on real nodes. Alerts as direct messages to one Meshtastic node, through a node attached to this Mac and the meshtastic program: no internet or mobile network on the way. The node acknowledges what it gets; an alert can still fail to arrive.",
 };
 
-function OutputEditor({
+export function OutputEditor({
   o,
   v,
   onDone,

@@ -41,6 +41,10 @@ export interface PlanFind {
   /** The few words a label shows after its frequency, as a mark's ladder gives them; null where
    * there are none. */
   short: string | null;
+  /** A signal on medium wave or shortwave nobody has listened to yet: never ticked or added from
+   * here; `note` is the server's sentence for it. */
+  listen_first: boolean;
+  note: string | null;
 }
 export interface PlanWindow {
   receiver: string;
@@ -172,6 +176,8 @@ export function planOf(raw: unknown): PlanAnswer | null {
           asks_first: x.asks_first === true,
           kept: str(obj(x.kept).name),
           short: str(x.short),
+          listen_first: x.listen_first === true,
+          note: x.listen_first === true ? str(x.note) : null,
         })),
       asks_first: arr(f.asks_first)
         .map(obj)
@@ -216,32 +222,39 @@ export function addOffer(
  * or fits instead of something), and "Not with this setup" (no tick: each says why). Whatever
  * the server proposes, the kind's rule holds: a find whose adding a fact rules out (digital
  * radio) never has a tick box, and one whose adding waits on a confirmation is never ticked for
- * the person. */
+ * the person. A signal to hear first (`listen_first`: medium wave or shortwave) is in `listen`
+ * alone, with no tick box, wherever the server put it. */
 export function sheetRows(
   a: PlanAnswer,
   rules?: Rules | null,
-): { now: string[]; choose: string[]; not: string[]; ticked: string[] } {
+): { now: string[]; choose: string[]; not: string[]; listen: string[]; ticked: string[] } {
   const byId = new Map(a.found.finds.map((f) => [f.id, f]));
   const add = (id: string) => {
     const f = byId.get(id);
     return f ? addOffer(f, rules) : null;
   };
   const ruled = (id: string) => !!add(id)?.fact,
-    waits = (id: string) => !add(id)?.now;
+    waits = (id: string) => !add(id)?.now,
+    heard = (id: string) => !byId.get(id)?.listen_first;
   const fits = a.plan.choose
     .filter((c) => waits(c.find) && !ruled(c.find) && !c.instead_of.length)
     .map((c) => c.find);
   const not = a.plan.not.map((n) => n.find);
+  const all = [...a.plan.now, ...a.plan.choose.map((c) => c.find), ...not];
   return {
-    now: [...a.plan.now.filter((id) => !ruled(id)), ...fits],
-    choose: a.plan.choose.map((c) => c.find).filter((id) => !fits.includes(id) && !ruled(id)),
+    now: [...a.plan.now.filter((id) => !ruled(id)), ...fits].filter(heard),
+    choose: a.plan.choose
+      .map((c) => c.find)
+      .filter((id) => !fits.includes(id) && !ruled(id))
+      .filter(heard),
     not: [
       ...not,
       ...[...a.plan.now, ...a.plan.choose.map((c) => c.find)].filter(
         (id) => ruled(id) && !not.includes(id),
       ),
-    ],
-    ticked: a.plan.now.filter((id) => !ruled(id) && !waits(id)),
+    ].filter(heard),
+    listen: all.filter((id, i) => !heard(id) && all.indexOf(id) === i),
+    ticked: a.plan.now.filter((id) => !ruled(id) && !waits(id) && heard(id)),
   };
 }
 
@@ -252,7 +265,7 @@ export function chosenTicks(a: PlanAnswer, ids: readonly string[], rules?: Rules
   return ids.filter((id) => {
     const f = byId.get(id),
       o = f ? addOffer(f, rules) : null;
-    return !!o && !o.fact && !!o.now;
+    return !!o && !o.fact && !!o.now && !f?.listen_first;
   });
 }
 

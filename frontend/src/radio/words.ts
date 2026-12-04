@@ -11,6 +11,7 @@ import {
   kindWarning,
 } from "../lib/kinds";
 import { audioDaysOf, textDaysOf } from "../lib/retention";
+import { khzFirst } from "../manage/bands";
 import type { Heard, KeptStation, Policies, Policy, RadioReceiver, Retention } from "./data";
 import type { StayTeaches } from "./marks";
 import { foundWord as foundOf, keptNothing, offering, type Rules } from "./offers";
@@ -57,6 +58,38 @@ export function rxColours(ids: readonly string[]): Record<string, string> {
  * frequency is named: the dial, the panel, the list and the bar. */
 export function fmtMhz(mhz: number, mode?: string | null): string {
   return mhz.toFixed(5).replace(mode === "wfm" ? /(\.\d\d*?)0+$/ : /(\.\d{3}\d*?)0+$/, "$1");
+}
+
+/** A find the server says to hear first (`listen_first`: a signal on medium wave or shortwave,
+ * not yet listened to): never offered as a station, the one act on it is to hear it; `note` is
+ * the server's sentence for it, as it is. Null for any other find. */
+export function listenFirst(
+  h: Pick<Heard, "listen_first" | "note"> | null | undefined,
+): { note: string | null } | null {
+  return h?.listen_first ? { note: h.note?.trim() || null } : null;
+}
+
+/** A list of finds in order: those the server saw sidebands beside first, then by frequency;
+ * sidebands are never shown, only ordered by. */
+export const sidebandsFirst = (
+  a: { mhz: number; sidebands?: boolean },
+  b: { mhz: number; sidebands?: boolean },
+): number => Number(!!b.sidebands) - Number(!!a.sidebands) || a.mhz - b.mhz;
+
+/** What the page calls something found at `mhz` that has no name yet: below 30 MHz (medium wave,
+ * shortwave) a "signal" until it has been listened to, since much there is noise or data; above,
+ * a "station". 30 MHz is the server's AUTO_NOTE_BELOW_HZ (radio/bandplan.py), where a band's
+ * auto_note starts; no band straddles it, so the two agree. */
+export const findNoun = (mhz: number): "signal" | "station" => (mhz < 30 ? "signal" : "station");
+
+/** A place as a heading says it: in a medium wave or shortwave broadcast band (`band`, its id), in
+ * kHz alone, as people say it there ("6070 kHz"; MHz stays for copying and the title); elsewhere
+ * below 30 MHz, MHz with its kHz beside ("28.400 MHz (28400 kHz)"); else MHz ("94.1 MHz"). */
+export function mhzWords(mhz: number, mode?: string | null, band?: string | null): string {
+  const khz = `${+(mhz * 1000).toFixed(3)} kHz`;
+  if (mhz < 30 && khzFirst(band)) return khz;
+  const f = `${fmtMhz(mhz, mode)} MHz`;
+  return mhz < 30 ? `${f} (${khz})` : f;
 }
 
 /** A receiver's window, "92.22–94.38". */

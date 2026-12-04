@@ -290,6 +290,295 @@
         "x-core": true
       }
     },
+    "/api/v1/hello": {
+      "get": {
+        "operationId": "get_hello",
+        "summary": "Where this Wavescribe is and how it stands, for a program that started it or watches it; no token needed",
+        "tags": [
+          "status"
+        ],
+        "x-scope": null,
+        "security": [],
+        "responses": {
+          "200": {
+            "description": "Where this Wavescribe is and how it stands, for a program that started it or watches it; no token needed",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "app": {
+                      "type": "string",
+                      "const": "wavescribe"
+                    },
+                    "version": {
+                      "type": "string"
+                    },
+                    "pid": {
+                      "type": "integer",
+                      "description": "its process; only to this machine"
+                    },
+                    "host": {
+                      "type": "string"
+                    },
+                    "port": {
+                      "type": "integer"
+                    },
+                    "url": {
+                      "type": "string",
+                      "description": "its page, at this machine's loopback address"
+                    },
+                    "home": {
+                      "type": "string",
+                      "description": "its home folder; only to this machine"
+                    },
+                    "started": {
+                      "type": "string",
+                      "description": "when this run started (ISO 8601)"
+                    },
+                    "paused": {
+                      "type": "boolean"
+                    },
+                    "stations": {
+                      "type": "integer",
+                      "description": "how many stations there are: 0 in a new home"
+                    },
+                    "listening": {
+                      "type": "integer",
+                      "description": "how many of them run now"
+                    },
+                    "ready": {
+                      "type": "boolean",
+                      "description": "the models are loaded"
+                    },
+                    "state": {
+                      "type": "string",
+                      "enum": [
+                        "listening",
+                        "paused",
+                        "loading",
+                        "problem"
+                      ]
+                    },
+                    "problem": {
+                      "type": [
+                        "string",
+                        "null"
+                      ]
+                    },
+                    "downloads": {
+                      "type": "object",
+                      "properties": {},
+                      "description": "the model downloads now"
+                    },
+                    "mac_app": {
+                      "type": "boolean",
+                      "description": "the Mac app started it"
+                    },
+                    "notifier": {
+                      "type": "string",
+                      "description": "who shows notifications: app, server, or none while the program says they are turned off; only to this machine"
+                    }
+                  },
+                  "required": [
+                    "app",
+                    "version",
+                    "host",
+                    "port",
+                    "url",
+                    "started",
+                    "state",
+                    "stations",
+                    "listening"
+                  ]
+                },
+                "example": {
+                  "app": "wavescribe",
+                  "version": "0.1.0a1",
+                  "host": "127.0.0.1",
+                  "port": 8765,
+                  "url": "http://127.0.0.1:8765/",
+                  "started": "2026-11-29T08:00:00+00:00",
+                  "state": "listening",
+                  "stations": 3,
+                  "listening": 2
+                }
+              }
+            }
+          },
+          "default": {
+            "description": "a refusal (docs/API.md#refusals)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Refusal"
+                }
+              }
+            }
+          }
+        },
+        "description": "The ready file's fields and how things stand (web/server.py `Hub.hello`), as a program polls it while it waits for a start: to another machine, without the process, the home, who shows notifications, or why a download failed."
+      }
+    },
+    "/api/v1/notify/test": {
+      "post": {
+        "operationId": "test_notification",
+        "summary": "Send a test notification, sounding as a high alert does, the way a real one would be shown",
+        "tags": [
+          "status"
+        ],
+        "x-scope": null,
+        "security": [],
+        "responses": {
+          "200": {
+            "description": "Send a test notification, sounding as a high alert does, the way a real one would be shown",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "shown_by": {
+                      "type": "string",
+                      "enum": [
+                        "app",
+                        "server",
+                        "nobody"
+                      ]
+                    },
+                    "logged_only": {
+                      "type": "boolean",
+                      "description": "this machine can't show notifications: it was only written to the log"
+                    },
+                    "why": {
+                      "type": "string",
+                      "description": "why it isn't on screen, with logged_only, or while they are turned off"
+                    }
+                  },
+                  "required": [
+                    "shown_by"
+                  ]
+                },
+                "example": {
+                  "shown_by": "app"
+                }
+              }
+            }
+          },
+          "default": {
+            "description": "a refusal (docs/API.md#refusals)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Refusal"
+                }
+              }
+            }
+          }
+        },
+        "description": "Only from this machine with the page's header, not through a proxy unless the request carries this machine's control key, as a notification's answer is (403 `notify_here_only`); 409 `no_notifier` where this run shows none.\n\nRefusal codes: `notify_here_only`, `no_notifier`.",
+        "x-refusals": [
+          "notify_here_only",
+          "no_notifier"
+        ]
+      }
+    },
+    "/api/v1/notify/{id}/{answer}": {
+      "post": {
+        "operationId": "answer_notification",
+        "summary": "What became of a notification a program on this machine took over: shown, or failed with why (then Wavescribe posts it itself)",
+        "tags": [
+          "status"
+        ],
+        "x-scope": null,
+        "security": [],
+        "responses": {
+          "200": {
+            "description": "What became of a notification a program on this machine took over: shown, or failed with why (then Wavescribe posts it itself)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "shown_by": {
+                      "type": "string",
+                      "enum": [
+                        "app",
+                        "server"
+                      ]
+                    }
+                  },
+                  "required": [
+                    "shown_by"
+                  ]
+                },
+                "example": {
+                  "shown_by": "app"
+                }
+              }
+            }
+          },
+          "default": {
+            "description": "a refusal (docs/API.md#refusals)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Refusal"
+                }
+              }
+            }
+          }
+        },
+        "description": "Only from this machine with the page's header, not through a proxy unless the request carries this machine's control key, as the live feed hands the notifications over (docs/FEED.md): else 403 `notify_here_only`. An id never sent is 404 `not_found`; one settled already is 409 `late`, with who showed it.\n\nRefusal codes: `notify_here_only`, `not_found`, `late`, `no_notifier`.",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "pattern": "^[0-9a-f-]+$",
+              "maxLength": 36
+            }
+          },
+          {
+            "name": "answer",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "enum": [
+                "shown",
+                "failed"
+              ]
+            }
+          }
+        ],
+        "x-refusals": [
+          "notify_here_only",
+          "not_found",
+          "late",
+          "no_notifier"
+        ],
+        "requestBody": {
+          "required": false,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "why": {
+                    "type": "string",
+                    "description": "why it couldn't be shown",
+                    "maxLength": 500
+                  }
+                },
+                "additionalProperties": false
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/v1/health": {
       "get": {
         "operationId": "get_health",
@@ -432,6 +721,20 @@
                               "null"
                             ],
                             "description": "why a radio station kept on doesn't run now"
+                          },
+                          "band": {
+                            "type": [
+                              "string",
+                              "null"
+                            ],
+                            "description": "a radio station's band of the region's plan, by id"
+                          },
+                          "note": {
+                            "type": [
+                              "string",
+                              "null"
+                            ],
+                            "description": "what a listener there should know first: voices sent as single sideband, which can't be turned into speech yet, so a garbled hiss, not words"
                           }
                         },
                         "required": [
@@ -620,6 +923,20 @@
                       ],
                       "description": "why a radio station kept on doesn't run now"
                     },
+                    "band": {
+                      "type": [
+                        "string",
+                        "null"
+                      ],
+                      "description": "a radio station's band of the region's plan, by id"
+                    },
+                    "note": {
+                      "type": [
+                        "string",
+                        "null"
+                      ],
+                      "description": "what a listener there should know first: voices sent as single sideband, which can't be turned into speech yet, so a garbled hiss, not words"
+                    },
                     "receiver": {
                       "type": [
                         "object",
@@ -636,6 +953,14 @@
                         "moved": {
                           "type": "boolean",
                           "description": "it changed place for this"
+                        },
+                        "gain_db": {
+                          "type": "number",
+                          "description": "only when it took the gain the station was heard at by hand: that gain"
+                        },
+                        "gain_words": {
+                          "type": "string",
+                          "description": "with gain_db: what it says, naming the other stations that run at that gain too"
                         }
                       },
                       "description": "the receiver writing it now; null while it waits",
@@ -718,10 +1043,12 @@
             }
           }
         },
-        "description": "A kind of radio not confirmed for listening is refused (code `acknowledge`, with the call that confirms it). Radio on any receiver is always saved: where no receiver hears it now it waits, kept, and `waiting_why` says so; `receiver` is the receiver writing it, or null while it waits. On a receiver lent elsewhere whose window hears it, the loan is kept as the receiver's place when it starts (`loan_kept`). Where a receiver is, its own or a kept loan's, is left out for a kind of radio this token may not be given. A station is judged by the kind it would be made in (the band plan's kind at each of its frequencies, its channel as wide as it is made, the strictest kind a watch covers, its `privacy_floor`, a remote station's stated `privacy`): of a kind this token isn't given, it is refused (`not_given`) and nothing is made.\n\nRefusal codes: `acknowledge`, `retune`, `out_of_band`, `scope`, `not_given`, `stopping`, `terms`.",
+        "description": "A kind of radio not confirmed for listening is refused (code `acknowledge`, with the call that confirms it). Radio on any receiver is always saved: where no receiver hears it now it waits, kept, and `waiting_why` says so; `receiver` is the receiver writing it, or null while it waits. On a receiver lent elsewhere whose window hears it, the loan is kept as the receiver's place when it starts (`loan_kept`). Where a receiver is, its own or a kept loan's, is left out for a kind of radio this token may not be given. A station is judged by the kind it would be made in (the band plan's kind at each of its frequencies, its channel as wide as it is made, the strictest kind a watch covers, its `privacy_floor`, a remote station's stated `privacy`): of a kind this token isn't given, it is refused (`not_given`) and nothing is made.\n\nRefusal codes: `acknowledge`, `language`, `retune`, `not_reached`, `out_of_band`, `scope`, `not_given`, `stopping`, `terms`.",
         "x-refusals": [
           "acknowledge",
+          "language",
           "retune",
+          "not_reached",
           "out_of_band",
           "scope",
           "not_given",
@@ -859,7 +1186,7 @@
                   },
                   "mw_khz": {
                     "type": "number",
-                    "description": "a medium-wave frequency in kHz, kept with the station; nothing here receives it"
+                    "description": "a medium-wave frequency in kHz, kept with the station as a note; to hear it there, add a station at that frequency (mhz, am) on a receiver that reaches medium wave"
                   },
                   "languages": {
                     "type": "array",
@@ -1012,6 +1339,20 @@
                         "null"
                       ],
                       "description": "why a radio station kept on doesn't run now"
+                    },
+                    "band": {
+                      "type": [
+                        "string",
+                        "null"
+                      ],
+                      "description": "a radio station's band of the region's plan, by id"
+                    },
+                    "note": {
+                      "type": [
+                        "string",
+                        "null"
+                      ],
+                      "description": "what a listener there should know first: voices sent as single sideband, which can't be turned into speech yet, so a garbled hiss, not words"
                     }
                   },
                   "required": [
@@ -1164,6 +1505,20 @@
                         "null"
                       ],
                       "description": "why a radio station kept on doesn't run now"
+                    },
+                    "band": {
+                      "type": [
+                        "string",
+                        "null"
+                      ],
+                      "description": "a radio station's band of the region's plan, by id"
+                    },
+                    "note": {
+                      "type": [
+                        "string",
+                        "null"
+                      ],
+                      "description": "what a listener there should know first: voices sent as single sideband, which can't be turned into speech yet, so a garbled hiss, not words"
                     }
                   },
                   "required": [
@@ -1399,7 +1754,7 @@
                       "number",
                       "null"
                     ],
-                    "description": "a medium-wave frequency in kHz, kept with the station; nothing here receives it"
+                    "description": "a medium-wave frequency in kHz, kept with the station as a note; to hear it there, add a station at that frequency (mhz, am) on a receiver that reaches medium wave"
                   },
                   "languages": {
                     "type": [
@@ -1604,6 +1959,20 @@
                         "null"
                       ],
                       "description": "why a radio station kept on doesn't run now"
+                    },
+                    "band": {
+                      "type": [
+                        "string",
+                        "null"
+                      ],
+                      "description": "a radio station's band of the region's plan, by id"
+                    },
+                    "note": {
+                      "type": [
+                        "string",
+                        "null"
+                      ],
+                      "description": "what a listener there should know first: voices sent as single sideband, which can't be turned into speech yet, so a garbled hiss, not words"
                     }
                   },
                   "required": [
@@ -1785,6 +2154,14 @@
                         "moved": {
                           "type": "boolean",
                           "description": "it changed place for this"
+                        },
+                        "gain_db": {
+                          "type": "number",
+                          "description": "only when it took the gain the station was heard at by hand: that gain"
+                        },
+                        "gain_words": {
+                          "type": "string",
+                          "description": "with gain_db: what it says, naming the other stations that run at that gain too"
                         }
                       },
                       "description": "the receiver writing it now; null while it waits",
@@ -5855,7 +6232,7 @@
             }
           }
         },
-        "description": "It replaces what was set. A key isn't set here (`set_job_key`). Online, only broadcast radio's words are sent, and the kinds of radio an admin let go online. A source that is never taken (an address that isn't https without `plain_http`, say) is 400 `bad_source`, as a body that doesn't fit.\n\nRefusal codes: `unknown_job`.",
+        "description": "It replaces what was set. A key isn't set here (`set_job_key`). Online, only broadcast radio's words are sent, and the kinds of radio an admin let go online. A source that is never taken (an address that isn't https without `plain_http`, say) is 400 `bad_source`, as a body that doesn't fit.\n\nRefusal codes: `bad_source`.",
         "parameters": [
           {
             "name": "job",
@@ -5870,7 +6247,7 @@
           }
         ],
         "x-refusals": [
-          "unknown_job"
+          "bad_source"
         ],
         "requestBody": {
           "required": true,
@@ -5991,7 +6368,7 @@
             }
           }
         },
-        "description": "Without an admin token, the answer names no address.\n\nRefusal codes: `unknown_job`.",
+        "description": "Without an admin token, the answer names no address.",
         "parameters": [
           {
             "name": "job",
@@ -6004,9 +6381,6 @@
               ]
             }
           }
-        ],
-        "x-refusals": [
-          "unknown_job"
         ]
       }
     },
@@ -6133,7 +6507,7 @@
             }
           }
         },
-        "description": "For a headless set-up; the page and `wavescribe jobs key` (from standard input) do the same. No agent tool offers it.\n\nRefusal codes: `bad_key`, `no_source`, `unknown_job`.",
+        "description": "For a headless set-up; the page and `wavescribe jobs key` (from standard input) do the same. No agent tool offers it.\n\nRefusal codes: `bad_key`, `no_source`.",
         "parameters": [
           {
             "name": "job",
@@ -6149,8 +6523,7 @@
         ],
         "x-refusals": [
           "bad_key",
-          "no_source",
-          "unknown_job"
+          "no_source"
         ],
         "requestBody": {
           "required": true,
@@ -6241,7 +6614,6 @@
             }
           }
         },
-        "description": "Refusal codes: `unknown_job`.",
         "parameters": [
           {
             "name": "job",
@@ -6254,9 +6626,6 @@
               ]
             }
           }
-        ],
-        "x-refusals": [
-          "unknown_job"
         ]
       }
     },
@@ -8162,6 +8531,24 @@
                                 "type": "boolean",
                                 "description": "its kind of radio needs your confirmation before it is added"
                               },
+                              "listen_first": {
+                                "type": "boolean",
+                                "description": "a signal on medium wave or shortwave: never proposed as a station; hear it to tell"
+                              },
+                              "note": {
+                                "type": [
+                                  "string",
+                                  "null"
+                                ],
+                                "description": "with listen_first: what was seen, and to listen to it"
+                              },
+                              "hear_note": {
+                                "type": [
+                                  "string",
+                                  "null"
+                                ],
+                                "description": "the sentence beside its Hear it: a wide signal that isn't FM radio; null elsewhere"
+                              },
                               "kept": {
                                 "type": [
                                   "object",
@@ -8656,6 +9043,9 @@
                         "strength": "strong",
                         "same_as": null,
                         "asks_first": false,
+                        "listen_first": false,
+                        "note": null,
+                        "hear_note": null,
                         "kept": null,
                         "short": "Valley Talk"
                       }
@@ -9107,7 +9497,26 @@
                             "type": [
                               "number",
                               "null"
-                            ]
+                            ],
+                            "description": "its own gain, saved"
+                          },
+                          "hf_gain_db": {
+                            "type": [
+                              "number",
+                              "null"
+                            ],
+                            "description": "its gain through its upconverter, below 28.8 MHz, as you gave it there; null: capped as said"
+                          },
+                          "gain_in_use_db": {
+                            "type": "number",
+                            "description": "the gain it runs at where it is tuned now"
+                          },
+                          "gain_capped": {
+                            "type": [
+                              "string",
+                              "null"
+                            ],
+                            "description": "why the gain in use is lower than its own: through its upconverter, below 28.8 MHz, the band's measured gain; null when it isn't"
                           },
                           "span_mhz": {
                             "type": "array",
@@ -9143,6 +9552,43 @@
                           "monitoring": {
                             "type": "boolean",
                             "description": "kept running with no station, for its spectrum"
+                          },
+                          "tuner_reach": {
+                            "type": "object",
+                            "properties": {
+                              "tuner": {
+                                "type": [
+                                  "string",
+                                  "null"
+                                ],
+                                "description": "its tuner as librtlsdr names it; null until the dongle has said"
+                              },
+                              "known": {
+                                "type": "boolean",
+                                "description": "whether the dongle has said which tuner it has (taken as an R820T until then)"
+                              },
+                              "hf": {
+                                "type": "boolean",
+                                "description": "whether it reaches medium wave and shortwave, below 28.8 MHz"
+                              },
+                              "paths_mhz": {
+                                "type": "array",
+                                "items": {
+                                  "type": "array",
+                                  "items": {
+                                    "type": "number"
+                                  }
+                                },
+                                "description": "[lo, hi] in MHz, lowest first: a window lies on one, never across two (a V4's switch at 28.8 MHz, a tuner's gap)"
+                              }
+                            },
+                            "description": "where it can be tuned: medium wave and shortwave only on a receiver that reaches them, as librtlsdr says when it opens the dongle (an RTL-SDR Blog V4)",
+                            "required": [
+                              "tuner",
+                              "known",
+                              "hf",
+                              "paths_mhz"
+                            ]
                           },
                           "antenna": {
                             "type": [
@@ -9251,6 +9697,9 @@
                       "serial": "00000001",
                       "center_mhz": 92.0,
                       "gain_db": 20,
+                      "hf_gain_db": null,
+                      "gain_in_use_db": 20,
+                      "gain_capped": null,
                       "span_mhz": [
                         91.0,
                         93.0
@@ -9263,6 +9712,21 @@
                       "trouble": null,
                       "covering": null,
                       "monitoring": false,
+                      "tuner_reach": {
+                        "tuner": "R820T",
+                        "known": true,
+                        "hf": true,
+                        "paths_mhz": [
+                          [
+                            0.5,
+                            28.8
+                          ],
+                          [
+                            28.8,
+                            1766.0
+                          ]
+                        ]
+                      },
                       "antenna": null,
                       "origin": "page",
                       "stations": [
@@ -9349,7 +9813,26 @@
                       "type": [
                         "number",
                         "null"
-                      ]
+                      ],
+                      "description": "its own gain, saved"
+                    },
+                    "hf_gain_db": {
+                      "type": [
+                        "number",
+                        "null"
+                      ],
+                      "description": "its gain through its upconverter, below 28.8 MHz, as you gave it there; null: capped as said"
+                    },
+                    "gain_in_use_db": {
+                      "type": "number",
+                      "description": "the gain it runs at where it is tuned now"
+                    },
+                    "gain_capped": {
+                      "type": [
+                        "string",
+                        "null"
+                      ],
+                      "description": "why the gain in use is lower than its own: through its upconverter, below 28.8 MHz, the band's measured gain; null when it isn't"
                     },
                     "span_mhz": {
                       "type": "array",
@@ -9385,6 +9868,43 @@
                     "monitoring": {
                       "type": "boolean",
                       "description": "kept running with no station, for its spectrum"
+                    },
+                    "tuner_reach": {
+                      "type": "object",
+                      "properties": {
+                        "tuner": {
+                          "type": [
+                            "string",
+                            "null"
+                          ],
+                          "description": "its tuner as librtlsdr names it; null until the dongle has said"
+                        },
+                        "known": {
+                          "type": "boolean",
+                          "description": "whether the dongle has said which tuner it has (taken as an R820T until then)"
+                        },
+                        "hf": {
+                          "type": "boolean",
+                          "description": "whether it reaches medium wave and shortwave, below 28.8 MHz"
+                        },
+                        "paths_mhz": {
+                          "type": "array",
+                          "items": {
+                            "type": "array",
+                            "items": {
+                              "type": "number"
+                            }
+                          },
+                          "description": "[lo, hi] in MHz, lowest first: a window lies on one, never across two (a V4's switch at 28.8 MHz, a tuner's gap)"
+                        }
+                      },
+                      "description": "where it can be tuned: medium wave and shortwave only on a receiver that reaches them, as librtlsdr says when it opens the dongle (an RTL-SDR Blog V4)",
+                      "required": [
+                        "tuner",
+                        "known",
+                        "hf",
+                        "paths_mhz"
+                      ]
                     },
                     "antenna": {
                       "type": [
@@ -9477,6 +9997,9 @@
                   "serial": "00000001",
                   "center_mhz": 92.0,
                   "gain_db": 20,
+                  "hf_gain_db": null,
+                  "gain_in_use_db": 20,
+                  "gain_capped": null,
                   "span_mhz": [
                     91.0,
                     93.0
@@ -9489,6 +10012,21 @@
                   "trouble": null,
                   "covering": null,
                   "monitoring": false,
+                  "tuner_reach": {
+                    "tuner": "R820T",
+                    "known": true,
+                    "hf": true,
+                    "paths_mhz": [
+                      [
+                        0.5,
+                        28.8
+                      ],
+                      [
+                        28.8,
+                        1766.0
+                      ]
+                    ]
+                  },
                   "antenna": null,
                   "origin": "page",
                   "stations": [
@@ -9606,7 +10144,26 @@
                       "type": [
                         "number",
                         "null"
-                      ]
+                      ],
+                      "description": "its own gain, saved"
+                    },
+                    "hf_gain_db": {
+                      "type": [
+                        "number",
+                        "null"
+                      ],
+                      "description": "its gain through its upconverter, below 28.8 MHz, as you gave it there; null: capped as said"
+                    },
+                    "gain_in_use_db": {
+                      "type": "number",
+                      "description": "the gain it runs at where it is tuned now"
+                    },
+                    "gain_capped": {
+                      "type": [
+                        "string",
+                        "null"
+                      ],
+                      "description": "why the gain in use is lower than its own: through its upconverter, below 28.8 MHz, the band's measured gain; null when it isn't"
                     },
                     "span_mhz": {
                       "type": "array",
@@ -9642,6 +10199,43 @@
                     "monitoring": {
                       "type": "boolean",
                       "description": "kept running with no station, for its spectrum"
+                    },
+                    "tuner_reach": {
+                      "type": "object",
+                      "properties": {
+                        "tuner": {
+                          "type": [
+                            "string",
+                            "null"
+                          ],
+                          "description": "its tuner as librtlsdr names it; null until the dongle has said"
+                        },
+                        "known": {
+                          "type": "boolean",
+                          "description": "whether the dongle has said which tuner it has (taken as an R820T until then)"
+                        },
+                        "hf": {
+                          "type": "boolean",
+                          "description": "whether it reaches medium wave and shortwave, below 28.8 MHz"
+                        },
+                        "paths_mhz": {
+                          "type": "array",
+                          "items": {
+                            "type": "array",
+                            "items": {
+                              "type": "number"
+                            }
+                          },
+                          "description": "[lo, hi] in MHz, lowest first: a window lies on one, never across two (a V4's switch at 28.8 MHz, a tuner's gap)"
+                        }
+                      },
+                      "description": "where it can be tuned: medium wave and shortwave only on a receiver that reaches them, as librtlsdr says when it opens the dongle (an RTL-SDR Blog V4)",
+                      "required": [
+                        "tuner",
+                        "known",
+                        "hf",
+                        "paths_mhz"
+                      ]
                     },
                     "antenna": {
                       "type": [
@@ -9726,6 +10320,9 @@
                   "serial": "00000001",
                   "center_mhz": 92.0,
                   "gain_db": 20,
+                  "hf_gain_db": null,
+                  "gain_in_use_db": 20,
+                  "gain_capped": null,
                   "span_mhz": [
                     91.0,
                     93.0
@@ -9738,6 +10335,21 @@
                   "trouble": null,
                   "covering": null,
                   "monitoring": false,
+                  "tuner_reach": {
+                    "tuner": "R820T",
+                    "known": true,
+                    "hf": true,
+                    "paths_mhz": [
+                      [
+                        0.5,
+                        28.8
+                      ],
+                      [
+                        28.8,
+                        1766.0
+                      ]
+                    ]
+                  },
                   "antenna": null,
                   "origin": "page",
                   "stations": [
@@ -9825,7 +10437,7 @@
             }
           }
         },
-        "description": "Refusal codes: `not_found`, `retune`, `stopping`, `terms`.",
+        "description": "Refusal codes: `not_found`, `retune`, `not_reached`, `path_switch`, `stopping`, `terms`.",
         "parameters": [
           {
             "name": "id",
@@ -9841,6 +10453,8 @@
         "x-refusals": [
           "not_found",
           "retune",
+          "not_reached",
+          "path_switch",
           "stopping",
           "terms"
         ],
@@ -9990,7 +10604,7 @@
             }
           }
         },
-        "description": "Where the receiver goes, where it goes back to on Undo (`undo`), where another receiver could go instead (`instead`, on the `pinned` refusal too) and, with `look`, where the loan has it and where it is saved are each left out where the kind of radio there may not be given to this token.\n\nRefusal codes: `not_found`, `pinned`, `would_stop`, `out_of_reach`, `looking`, `held`, `set_aside`, `stopping`, `terms`.",
+        "description": "Where the receiver goes, where it goes back to on Undo (`undo`), where another receiver could go instead (`instead`, on the `pinned` refusal too) and, with `look`, where the loan has it and where it is saved are each left out where the kind of radio there may not be given to this token.\n\nRefusal codes: `not_found`, `pinned`, `would_stop`, `not_reached`, `path_switch`, `looking`, `held`, `set_aside`, `stopping`, `terms`.",
         "parameters": [
           {
             "name": "id",
@@ -10007,7 +10621,8 @@
           "not_found",
           "pinned",
           "would_stop",
-          "out_of_reach",
+          "not_reached",
+          "path_switch",
           "looking",
           "held",
           "set_aside",
@@ -10535,7 +11150,89 @@
                       "type": "array",
                       "items": {
                         "type": "object",
-                        "properties": {}
+                        "properties": {
+                          "id": {
+                            "type": "string"
+                          },
+                          "name": {
+                            "type": "string"
+                          },
+                          "start_mhz": {
+                            "type": "number"
+                          },
+                          "stop_mhz": {
+                            "type": "number"
+                          },
+                          "mode": {
+                            "type": [
+                              "string",
+                              "null"
+                            ]
+                          },
+                          "privacy": {
+                            "type": "string"
+                          },
+                          "tunable": {
+                            "type": "boolean",
+                            "description": "some receiver here reaches all of it (with no receiver here: one taken to be an R820T would)"
+                          },
+                          "tunable_by": {
+                            "type": "array",
+                            "items": {
+                              "type": "string"
+                            },
+                            "description": "the receivers here that reach all of it, by id"
+                          },
+                          "reach_note": {
+                            "type": [
+                              "string",
+                              "null"
+                            ],
+                            "description": "why no receiver here reaches it, and what kind would; null when one does"
+                          },
+                          "finds_note": {
+                            "type": [
+                              "string",
+                              "null"
+                            ],
+                            "description": "why a scan offers nothing found there yet (medium wave); null elsewhere"
+                          },
+                          "auto_note": {
+                            "type": [
+                              "string",
+                              "null"
+                            ],
+                            "description": "below 30 MHz: what leaving a station's language to be detected does; null elsewhere"
+                          },
+                          "voice": {
+                            "type": [
+                              "string",
+                              "null"
+                            ],
+                            "description": "ssb where voice there is mostly single sideband"
+                          },
+                          "gain_db": {
+                            "type": [
+                              "number",
+                              "null"
+                            ],
+                            "description": "a measured starting point for a receiver's gain there, in dB"
+                          },
+                          "note": {
+                            "type": [
+                              "string",
+                              "null"
+                            ],
+                            "description": "what a listener there should know first: voices sent as single sideband, which can't be turned into speech yet, so a garbled hiss, not words"
+                          }
+                        },
+                        "required": [
+                          "id",
+                          "name",
+                          "start_mhz",
+                          "stop_mhz",
+                          "tunable"
+                        ]
                       }
                     },
                     "receivers": {
@@ -10607,6 +11304,32 @@
                               "integer",
                               "null"
                             ]
+                          },
+                          "listen_first": {
+                            "type": "boolean",
+                            "description": "a signal on medium wave or shortwave: never proposed as a station; hear it to tell"
+                          },
+                          "sidebands": {
+                            "type": "boolean",
+                            "description": "something seen beside its carrier: only puts it higher in a list"
+                          },
+                          "note": {
+                            "type": [
+                              "string",
+                              "null"
+                            ],
+                            "description": "with listen_first: what was seen, and to listen to it"
+                          },
+                          "wide": {
+                            "type": "boolean",
+                            "description": "as wide as a wide signal (an FM station's, say)"
+                          },
+                          "hear_note": {
+                            "type": [
+                              "string",
+                              "null"
+                            ],
+                            "description": "the sentence beside its Hear it: a wide signal that isn't FM radio; null elsewhere"
                           },
                           "name": {
                             "type": [
@@ -11018,6 +11741,32 @@
                               "integer",
                               "null"
                             ]
+                          },
+                          "listen_first": {
+                            "type": "boolean",
+                            "description": "a signal on medium wave or shortwave: never proposed as a station; hear it to tell"
+                          },
+                          "sidebands": {
+                            "type": "boolean",
+                            "description": "something seen beside its carrier: only puts it higher in a list"
+                          },
+                          "note": {
+                            "type": [
+                              "string",
+                              "null"
+                            ],
+                            "description": "with listen_first: what was seen, and to listen to it"
+                          },
+                          "wide": {
+                            "type": "boolean",
+                            "description": "as wide as a wide signal (an FM station's, say)"
+                          },
+                          "hear_note": {
+                            "type": [
+                              "string",
+                              "null"
+                            ],
+                            "description": "the sentence beside its Hear it: a wide signal that isn't FM radio; null elsewhere"
                           },
                           "name": {
                             "type": [
@@ -11786,11 +12535,12 @@
             }
           }
         },
-        "description": "A scan finds; it confirms nothing and makes no station.\n\nRefusal codes: `paused`, `busy`, `scanning`, `terms`.",
+        "description": "A scan finds; it confirms nothing and makes no station.\n\nRefusal codes: `paused`, `busy`, `scanning`, `not_reached`, `terms`.",
         "x-refusals": [
           "paused",
           "busy",
           "scanning",
+          "not_reached",
           "terms"
         ],
         "requestBody": {
@@ -12635,7 +13385,7 @@
                     "kind_rules": {
                       "type": "object",
                       "properties": {},
-                      "description": "what may be done with each kind of radio now. offers: add, hear, scan, watch, ear (the nearest station, a moment's listening) and caught (Read's Caught on the air), each {now, after, fact, setting}: now, whether it may be done now; after, the confirmation that gives it (listen, keep_more) or null; fact, why it can't be whatever is confirmed, or null; setting, the sentence when one of the person's settings closes it now (what is kept), or null. kept: line (what is kept, in a few words), found_line (how long the frequency and time of its finds are kept, a sentence; null for digital radio), days (a number of days, \"never\": nothing kept, or \"keep\": as long as the general retention keeps text), sound, leaves (may leave this Mac now). fact: the kind's fact line, or null. marks_quiet: its marks show only as seen on the dial until listening to it is confirmed"
+                      "description": "what may be done with each kind of radio now. offers: add, hear, scan, watch, ear (the nearest station, a moment's listening) and caught (Read's Caught on the air), each {now, after, fact, setting, note}: now, whether it may be done now; after, the confirmation that gives it (listen, keep_more) or null; fact, why it can't be whatever is confirmed, or null; setting, the sentence when one of the person's settings closes it now (what is kept), or null; note, the sentence that goes beside it where it is offered (digital radio's hear: it sounds like noise), or null. kept: line (what is kept, in a few words), found_line (how long the frequency and time of its finds are kept, a sentence; null for digital radio), days (a number of days, \"never\": nothing kept, or \"keep\": as long as the general retention keeps text), sound, leaves (may leave this Mac now). fact: the kind's fact line, or null. marks_quiet: its marks show only as seen on the dial until listening to it is confirmed"
                     },
                     "taking_back": {
                       "type": [
@@ -12743,7 +13493,7 @@
                     "kind_rules": {
                       "type": "object",
                       "properties": {},
-                      "description": "what may be done with each kind of radio now. offers: add, hear, scan, watch, ear (the nearest station, a moment's listening) and caught (Read's Caught on the air), each {now, after, fact, setting}: now, whether it may be done now; after, the confirmation that gives it (listen, keep_more) or null; fact, why it can't be whatever is confirmed, or null; setting, the sentence when one of the person's settings closes it now (what is kept), or null. kept: line (what is kept, in a few words), found_line (how long the frequency and time of its finds are kept, a sentence; null for digital radio), days (a number of days, \"never\": nothing kept, or \"keep\": as long as the general retention keeps text), sound, leaves (may leave this Mac now). fact: the kind's fact line, or null. marks_quiet: its marks show only as seen on the dial until listening to it is confirmed"
+                      "description": "what may be done with each kind of radio now. offers: add, hear, scan, watch, ear (the nearest station, a moment's listening) and caught (Read's Caught on the air), each {now, after, fact, setting, note}: now, whether it may be done now; after, the confirmation that gives it (listen, keep_more) or null; fact, why it can't be whatever is confirmed, or null; setting, the sentence when one of the person's settings closes it now (what is kept), or null; note, the sentence that goes beside it where it is offered (digital radio's hear: it sounds like noise), or null. kept: line (what is kept, in a few words), found_line (how long the frequency and time of its finds are kept, a sentence; null for digital radio), days (a number of days, \"never\": nothing kept, or \"keep\": as long as the general retention keeps text), sound, leaves (may leave this Mac now). fact: the kind's fact line, or null. marks_quiet: its marks show only as seen on the dial until listening to it is confirmed"
                     },
                     "taking_back": {
                       "type": [
@@ -12889,7 +13639,7 @@
                     "kind_rules": {
                       "type": "object",
                       "properties": {},
-                      "description": "what may be done with each kind of radio now. offers: add, hear, scan, watch, ear (the nearest station, a moment's listening) and caught (Read's Caught on the air), each {now, after, fact, setting}: now, whether it may be done now; after, the confirmation that gives it (listen, keep_more) or null; fact, why it can't be whatever is confirmed, or null; setting, the sentence when one of the person's settings closes it now (what is kept), or null. kept: line (what is kept, in a few words), found_line (how long the frequency and time of its finds are kept, a sentence; null for digital radio), days (a number of days, \"never\": nothing kept, or \"keep\": as long as the general retention keeps text), sound, leaves (may leave this Mac now). fact: the kind's fact line, or null. marks_quiet: its marks show only as seen on the dial until listening to it is confirmed"
+                      "description": "what may be done with each kind of radio now. offers: add, hear, scan, watch, ear (the nearest station, a moment's listening) and caught (Read's Caught on the air), each {now, after, fact, setting, note}: now, whether it may be done now; after, the confirmation that gives it (listen, keep_more) or null; fact, why it can't be whatever is confirmed, or null; setting, the sentence when one of the person's settings closes it now (what is kept), or null; note, the sentence that goes beside it where it is offered (digital radio's hear: it sounds like noise), or null. kept: line (what is kept, in a few words), found_line (how long the frequency and time of its finds are kept, a sentence; null for digital radio), days (a number of days, \"never\": nothing kept, or \"keep\": as long as the general retention keeps text), sound, leaves (may leave this Mac now). fact: the kind's fact line, or null. marks_quiet: its marks show only as seen on the dial until listening to it is confirmed"
                     },
                     "taking_back": {
                       "type": [
@@ -13034,6 +13784,14 @@
                         "moved": {
                           "type": "boolean",
                           "description": "it changed place for this"
+                        },
+                        "gain_db": {
+                          "type": "number",
+                          "description": "only when it took the gain the station was heard at by hand: that gain"
+                        },
+                        "gain_words": {
+                          "type": "string",
+                          "description": "with gain_db: what it says, naming the other stations that run at that gain too"
                         }
                       },
                       "description": "the receiver writing it now; null while it waits",
@@ -13106,11 +13864,12 @@
             }
           }
         },
-        "description": "A kind of radio not confirmed for listening is refused (code `acknowledge`, with the call that confirms it). Digital radio asks nothing: it is never decoded. On any receiver the station is always saved: where none hears it now it waits, kept, until one is there. `receiver` is the receiver writing it (`id`, `center_mhz`, `moved`), or null while it waits. A receiver lent elsewhere whose window hears it, the one named or any, keeps the loan as its place, so writing starts at once (`loan_kept`: the move's line with Undo). Where a receiver is, its own or a kept loan's, is left out for a kind of radio this token may not be given, as a saved centre is (`GET /receivers`), though it chose the frequency.\n\nRefusal codes: `acknowledge`, `retune`, `bad_frequency`, `out_of_band`, `bad_mode`, `language`, `not_given`, `stopping`, `terms`.",
+        "description": "A kind of radio not confirmed for listening is refused (code `acknowledge`, with the call that confirms it). Digital radio asks nothing: it is never decoded. On any receiver the station is always saved: where none hears it now it waits, kept, until one is there. `receiver` is the receiver writing it (`id`, `center_mhz`, `moved`), or null while it waits. A receiver lent elsewhere whose window hears it, the one named or any, keeps the loan as its place, so writing starts at once (`loan_kept`: the move's line with Undo). Where a receiver is, its own or a kept loan's, is left out for a kind of radio this token may not be given, as a saved centre is (`GET /receivers`), though it chose the frequency.\n\nRefusal codes: `acknowledge`, `retune`, `bad_frequency`, `not_reached`, `out_of_band`, `bad_mode`, `language`, `not_given`, `stopping`, `terms`.",
         "x-refusals": [
           "acknowledge",
           "retune",
           "bad_frequency",
+          "not_reached",
           "out_of_band",
           "bad_mode",
           "language",
@@ -13207,7 +13966,15 @@
                         "object",
                         "null"
                       ],
-                      "properties": {},
+                      "properties": {
+                        "note": {
+                          "type": [
+                            "string",
+                            "null"
+                          ],
+                          "description": "what a listener there should know first: voices sent as single sideband, which can't be turned into speech yet, so a garbled hiss, not words"
+                        }
+                      },
                       "description": "what the ear plays, or played until it stopped by itself (stopped says why); null when nothing plays"
                     }
                   },
@@ -13258,7 +14025,15 @@
                         "object",
                         "null"
                       ],
-                      "properties": {},
+                      "properties": {
+                        "note": {
+                          "type": [
+                            "string",
+                            "null"
+                          ],
+                          "description": "what a listener there should know first: voices sent as single sideband, which can't be turned into speech yet, so a garbled hiss, not words"
+                        }
+                      },
                       "description": "what the ear plays, or played until it stopped by itself (stopped says why); null when nothing plays"
                     }
                   },
@@ -13283,7 +14058,7 @@
             }
           }
         },
-        "description": "Nothing of the ear is written down or kept. Its sound goes to the page, never to this API. A receiver that would stop stations, a watch or the alerts on them is borrowed only with `take` or the remembered choice \"always\" (`radio_ear_take`); else `would_stop` names what would stop. An agent's call follows the same rules as the page's. A frequency of a kind of radio this token isn't given is refused (`not_given`); nothing plays. The terms of use answer first, as for the hand tuner.\n\nRefusal codes: `acknowledge`, `would_stop`, `looking`, `held`, `set_aside`, `no_receiver`, `bad_frequency`, `out_of_band`, `paused`, `fact`, `not_given`, `terms`.",
+        "description": "Nothing of the ear is written down or kept. Its sound goes to the page, never to this API. A receiver that would stop stations, a watch or the alerts on them is borrowed only with `take` or the remembered choice \"always\" (`radio_ear_take`); else `would_stop` names what would stop. An agent's call follows the same rules as the page's. A frequency of a kind of radio this token isn't given is refused (`not_given`); nothing plays. The terms of use answer first, as for the hand tuner.\n\nRefusal codes: `acknowledge`, `would_stop`, `looking`, `held`, `set_aside`, `no_receiver`, `bad_frequency`, `not_reached`, `paused`, `not_given`, `terms`.",
         "x-refusals": [
           "acknowledge",
           "would_stop",
@@ -13292,9 +14067,8 @@
           "set_aside",
           "no_receiver",
           "bad_frequency",
-          "out_of_band",
+          "not_reached",
           "paused",
-          "fact",
           "not_given",
           "terms"
         ],
@@ -13319,7 +14093,11 @@
                     "description": "only this receiver"
                   },
                   "squelch_db": {
-                    "type": "number"
+                    "type": [
+                      "number",
+                      "null"
+                    ],
+                    "description": "a fixed squelch level in dBFS (-99: open); null, automatic; left out, the band's: open on medium wave, shortwave broadcasting, single-sideband and digital bands, else automatic"
                   },
                   "channel_khz": {
                     "type": "number"
@@ -13366,7 +14144,15 @@
                         "object",
                         "null"
                       ],
-                      "properties": {},
+                      "properties": {
+                        "note": {
+                          "type": [
+                            "string",
+                            "null"
+                          ],
+                          "description": "what a listener there should know first: voices sent as single sideband, which can't be turned into speech yet, so a garbled hiss, not words"
+                        }
+                      },
                       "description": "what the ear plays, or played until it stopped by itself (stopped says why); null when nothing plays"
                     }
                   },
@@ -13419,7 +14205,15 @@
                         "object",
                         "null"
                       ],
-                      "properties": {},
+                      "properties": {
+                        "note": {
+                          "type": [
+                            "string",
+                            "null"
+                          ],
+                          "description": "what a listener there should know first: voices sent as single sideband, which can't be turned into speech yet, so a garbled hiss, not words"
+                        }
+                      },
                       "description": "what the ear plays, or played until it stopped by itself (stopped says why); null when nothing plays"
                     },
                     "moved": {
@@ -13629,7 +14423,15 @@
                         "object",
                         "null"
                       ],
-                      "properties": {},
+                      "properties": {
+                        "note": {
+                          "type": [
+                            "string",
+                            "null"
+                          ],
+                          "description": "what a listener there should know first: voices sent as single sideband, which can't be turned into speech yet, so a garbled hiss, not words"
+                        }
+                      },
                       "description": "what the ear plays, or played until it stopped by itself (stopped says why); null when nothing plays"
                     }
                   },
@@ -13732,7 +14534,15 @@
                         "object",
                         "null"
                       ],
-                      "properties": {},
+                      "properties": {
+                        "note": {
+                          "type": [
+                            "string",
+                            "null"
+                          ],
+                          "description": "what a listener there should know first: voices sent as single sideband, which can't be turned into speech yet, so a garbled hiss, not words"
+                        }
+                      },
                       "description": "what the ear plays, or played until it stopped by itself (stopped says why); null when nothing plays"
                     }
                   },
@@ -13785,7 +14595,15 @@
                         "object",
                         "null"
                       ],
-                      "properties": {},
+                      "properties": {
+                        "note": {
+                          "type": [
+                            "string",
+                            "null"
+                          ],
+                          "description": "what a listener there should know first: voices sent as single sideband, which can't be turned into speech yet, so a garbled hiss, not words"
+                        }
+                      },
                       "description": "what the ear plays, or played until it stopped by itself (stopped says why); null when nothing plays"
                     }
                   },
@@ -14040,6 +14858,13 @@
                               "ignored",
                               "stay_teaches"
                             ]
+                          },
+                          "hear_note": {
+                            "type": [
+                              "string",
+                              "null"
+                            ],
+                            "description": "the sentence beside its Hear it: a wide signal that isn't FM radio; null elsewhere"
                           }
                         },
                         "required": [
@@ -16391,7 +17216,7 @@
             }
           }
         },
-        "description": "A setting, so an admin token's own call, named in the audit line (`act=retention`). A shorter time takes effect within a minute. Broadcast radio is kept like any station. More than the default, or letting a kind leave, waits for its confirmation (`unconfirmed`, with the call that gives it): never confirmed by this call. Whether a kind of radio may go to a model online isn't set here (`own_switch`): it is `set_online_class`.\n\nRefusal codes: `unconfirmed`, `own_switch`, `nothing_to_keep`.",
+        "description": "A setting, so an admin token's own call, named in the audit line (`act=retention`). A shorter time takes effect within a minute. Broadcast radio is kept like any station. More than the default, or letting a kind leave, waits for its confirmation (`unconfirmed`, with the call that gives it): never confirmed by this call. Whether a kind of radio may go to a model online isn't set here (`own_switch`): it is `set_online_class`. Broadcast radio has no rule of its own to set, ever, and a key other than these is none: 400 `bad_request`.\n\nRefusal codes: `bad_request`, `unconfirmed`, `own_switch`, `nothing_to_keep`.",
         "parameters": [
           {
             "name": "cls",
@@ -16411,6 +17236,7 @@
           }
         ],
         "x-refusals": [
+          "bad_request",
           "unconfirmed",
           "own_switch",
           "nothing_to_keep"
@@ -16436,8 +17262,13 @@
                   "export": {
                     "type": "boolean",
                     "description": "its text may leave this Mac (feed, webhooks, followers)"
+                  },
+                  "online": {
+                    "type": "boolean",
+                    "description": "never set here: whether a kind may go to a model online is its own call (own_switch)"
                   }
-                }
+                },
+                "additionalProperties": false
               }
             }
           }
@@ -16616,7 +17447,26 @@
                           "type": [
                             "number",
                             "null"
-                          ]
+                          ],
+                          "description": "its own gain, saved"
+                        },
+                        "hf_gain_db": {
+                          "type": [
+                            "number",
+                            "null"
+                          ],
+                          "description": "its gain through its upconverter, below 28.8 MHz, as you gave it there; null: capped as said"
+                        },
+                        "gain_in_use_db": {
+                          "type": "number",
+                          "description": "the gain it runs at where it is tuned now"
+                        },
+                        "gain_capped": {
+                          "type": [
+                            "string",
+                            "null"
+                          ],
+                          "description": "why the gain in use is lower than its own: through its upconverter, below 28.8 MHz, the band's measured gain; null when it isn't"
                         },
                         "span_mhz": {
                           "type": "array",
@@ -16652,6 +17502,43 @@
                         "monitoring": {
                           "type": "boolean",
                           "description": "kept running with no station, for its spectrum"
+                        },
+                        "tuner_reach": {
+                          "type": "object",
+                          "properties": {
+                            "tuner": {
+                              "type": [
+                                "string",
+                                "null"
+                              ],
+                              "description": "its tuner as librtlsdr names it; null until the dongle has said"
+                            },
+                            "known": {
+                              "type": "boolean",
+                              "description": "whether the dongle has said which tuner it has (taken as an R820T until then)"
+                            },
+                            "hf": {
+                              "type": "boolean",
+                              "description": "whether it reaches medium wave and shortwave, below 28.8 MHz"
+                            },
+                            "paths_mhz": {
+                              "type": "array",
+                              "items": {
+                                "type": "array",
+                                "items": {
+                                  "type": "number"
+                                }
+                              },
+                              "description": "[lo, hi] in MHz, lowest first: a window lies on one, never across two (a V4's switch at 28.8 MHz, a tuner's gap)"
+                            }
+                          },
+                          "description": "where it can be tuned: medium wave and shortwave only on a receiver that reaches them, as librtlsdr says when it opens the dongle (an RTL-SDR Blog V4)",
+                          "required": [
+                            "tuner",
+                            "known",
+                            "hf",
+                            "paths_mhz"
+                          ]
                         },
                         "antenna": {
                           "type": [
@@ -16749,6 +17636,9 @@
                     "serial": "00000001",
                     "center_mhz": 92.0,
                     "gain_db": 20,
+                    "hf_gain_db": null,
+                    "gain_in_use_db": 20,
+                    "gain_capped": null,
                     "span_mhz": [
                       91.0,
                       93.0
@@ -16761,6 +17651,21 @@
                     "trouble": null,
                     "covering": null,
                     "monitoring": false,
+                    "tuner_reach": {
+                      "tuner": "R820T",
+                      "known": true,
+                      "hf": true,
+                      "paths_mhz": [
+                        [
+                          0.5,
+                          28.8
+                        ],
+                        [
+                          28.8,
+                          1766.0
+                        ]
+                      ]
+                    },
                     "antenna": null,
                     "origin": "page",
                     "stations": [
@@ -16913,7 +17818,7 @@
             }
           }
         },
-        "description": "A preference, not a wall: a look around takes the free receivers set to look (or both) while there is one, else whatever is free, and says so; a plan never moves a receiver set to look; a station can still be given to one. Nothing is stopped or retuned.\n\nRefusal codes: `not_found`.",
+        "description": "A preference, not a wall: a look around takes the free receivers set to look (or both) while there is one, else whatever is free, and says so; a plan never moves a receiver set to look; a station can still be given to one. Nothing is stopped or retuned.\n\nRefusal codes: `not_found`, `bad_request`.",
         "parameters": [
           {
             "name": "id",
@@ -16927,7 +17832,8 @@
           }
         ],
         "x-refusals": [
-          "not_found"
+          "not_found",
+          "bad_request"
         ],
         "requestBody": {
           "required": true,
@@ -18665,8 +19571,15 @@
                   "description": "the removal, as the page shows it; its fields can change with the page"
                 },
                 "example": {
-                  "bytes": 1200000000,
-                  "refusal": null
+                  "model": "parakeet-tdt-0.6b-v3",
+                  "on_disk": true,
+                  "size": 1200000000,
+                  "shared": 0,
+                  "places": [
+                    "~/.cache/huggingface/hub/models--example--parakeet"
+                  ],
+                  "refusal": null,
+                  "code": null
                 }
               }
             }
@@ -20428,7 +21341,7 @@
       },
       "post": {
         "operationId": "make_token",
-        "summary": "Make a read, control or push token, never wider than the one asking; an admin token, or one used from other machines, only for the person on the Wavescribe machine; shown once",
+        "summary": "Make a read, control or push token, never wider than the one asking: an admin token only by the person on the Wavescribe machine, one used from other machines by them or by a token that is one itself; shown once",
         "tags": [
           "tokens"
         ],
@@ -20440,7 +21353,7 @@
         ],
         "responses": {
           "201": {
-            "description": "Make a read, control or push token, never wider than the one asking; an admin token, or one used from other machines, only for the person on the Wavescribe machine; shown once",
+            "description": "Make a read, control or push token, never wider than the one asking: an admin token only by the person on the Wavescribe machine, one used from other machines by them or by a token that is one itself; shown once",
             "content": {
               "application/json": {
                 "schema": {
@@ -20986,7 +21899,7 @@
     "/api/v1/radio/hand": {
       "get": {
         "operationId": "list_hand_tuned",
-        "summary": "Each receiver as Radio's hand tuner has it",
+        "summary": "Each receiver as the hand tuner has it",
         "tags": [
           "radio"
         ],
@@ -20998,7 +21911,7 @@
         ],
         "responses": {
           "200": {
-            "description": "Each receiver as Radio's hand tuner has it",
+            "description": "Each receiver as the hand tuner has it",
             "content": {
               "application/json": {
                 "schema": {
@@ -21027,6 +21940,102 @@
                               }
                             },
                             "description": "its power from start_hz to stop_hz (db), and the floor (noise_db). Where a slot reaches a kind of radio this token may not be given, its level is null, and the floor is left out; where the receiver's window is left out, so is where the picture reaches (start_hz, stop_hz), and no level has a value"
+                          },
+                          "band": {
+                            "type": [
+                              "object",
+                              "null"
+                            ],
+                            "properties": {
+                              "id": {
+                                "type": "string"
+                              },
+                              "name": {
+                                "type": "string"
+                              },
+                              "start_mhz": {
+                                "type": "number"
+                              },
+                              "stop_mhz": {
+                                "type": "number"
+                              },
+                              "mode": {
+                                "type": [
+                                  "string",
+                                  "null"
+                                ]
+                              },
+                              "privacy": {
+                                "type": "string"
+                              },
+                              "tunable": {
+                                "type": "boolean",
+                                "description": "some receiver here reaches all of it (with no receiver here: one taken to be an R820T would)"
+                              },
+                              "tunable_by": {
+                                "type": "array",
+                                "items": {
+                                  "type": "string"
+                                },
+                                "description": "the receivers here that reach all of it, by id"
+                              },
+                              "reach_note": {
+                                "type": [
+                                  "string",
+                                  "null"
+                                ],
+                                "description": "why no receiver here reaches it, and what kind would; null when one does"
+                              },
+                              "finds_note": {
+                                "type": [
+                                  "string",
+                                  "null"
+                                ],
+                                "description": "why a scan offers nothing found there yet (medium wave); null elsewhere"
+                              },
+                              "auto_note": {
+                                "type": [
+                                  "string",
+                                  "null"
+                                ],
+                                "description": "below 30 MHz: what leaving a station's language to be detected does; null elsewhere"
+                              },
+                              "voice": {
+                                "type": [
+                                  "string",
+                                  "null"
+                                ],
+                                "description": "ssb where voice there is mostly single sideband"
+                              },
+                              "gain_db": {
+                                "type": [
+                                  "number",
+                                  "null"
+                                ],
+                                "description": "a measured starting point for a receiver's gain there, in dB"
+                              },
+                              "note": {
+                                "type": [
+                                  "string",
+                                  "null"
+                                ],
+                                "description": "what a listener there should know first: voices sent as single sideband, which can't be turned into speech yet, so a garbled hiss, not words"
+                              }
+                            },
+                            "required": [
+                              "id",
+                              "name",
+                              "start_mhz",
+                              "stop_mhz",
+                              "tunable"
+                            ]
+                          },
+                          "note": {
+                            "type": [
+                              "string",
+                              "null"
+                            ],
+                            "description": "what a listener there should know first: voices sent as single sideband, which can't be turned into speech yet, so a garbled hiss, not words"
                           }
                         },
                         "description": "a receiver as the hand tuner has it: open, where it is tuned (mhz, mode, its kind of radio as privacy, its band), its signal, the scan on it, and what it stopped (paused)",
@@ -21111,6 +22120,102 @@
                         }
                       },
                       "description": "its power from start_hz to stop_hz (db), and the floor (noise_db). Where a slot reaches a kind of radio this token may not be given, its level is null, and the floor is left out; where the receiver's window is left out, so is where the picture reaches (start_hz, stop_hz), and no level has a value"
+                    },
+                    "band": {
+                      "type": [
+                        "object",
+                        "null"
+                      ],
+                      "properties": {
+                        "id": {
+                          "type": "string"
+                        },
+                        "name": {
+                          "type": "string"
+                        },
+                        "start_mhz": {
+                          "type": "number"
+                        },
+                        "stop_mhz": {
+                          "type": "number"
+                        },
+                        "mode": {
+                          "type": [
+                            "string",
+                            "null"
+                          ]
+                        },
+                        "privacy": {
+                          "type": "string"
+                        },
+                        "tunable": {
+                          "type": "boolean",
+                          "description": "some receiver here reaches all of it (with no receiver here: one taken to be an R820T would)"
+                        },
+                        "tunable_by": {
+                          "type": "array",
+                          "items": {
+                            "type": "string"
+                          },
+                          "description": "the receivers here that reach all of it, by id"
+                        },
+                        "reach_note": {
+                          "type": [
+                            "string",
+                            "null"
+                          ],
+                          "description": "why no receiver here reaches it, and what kind would; null when one does"
+                        },
+                        "finds_note": {
+                          "type": [
+                            "string",
+                            "null"
+                          ],
+                          "description": "why a scan offers nothing found there yet (medium wave); null elsewhere"
+                        },
+                        "auto_note": {
+                          "type": [
+                            "string",
+                            "null"
+                          ],
+                          "description": "below 30 MHz: what leaving a station's language to be detected does; null elsewhere"
+                        },
+                        "voice": {
+                          "type": [
+                            "string",
+                            "null"
+                          ],
+                          "description": "ssb where voice there is mostly single sideband"
+                        },
+                        "gain_db": {
+                          "type": [
+                            "number",
+                            "null"
+                          ],
+                          "description": "a measured starting point for a receiver's gain there, in dB"
+                        },
+                        "note": {
+                          "type": [
+                            "string",
+                            "null"
+                          ],
+                          "description": "what a listener there should know first: voices sent as single sideband, which can't be turned into speech yet, so a garbled hiss, not words"
+                        }
+                      },
+                      "required": [
+                        "id",
+                        "name",
+                        "start_mhz",
+                        "stop_mhz",
+                        "tunable"
+                      ]
+                    },
+                    "note": {
+                      "type": [
+                        "string",
+                        "null"
+                      ],
+                      "description": "what a listener there should know first: voices sent as single sideband, which can't be turned into speech yet, so a garbled hiss, not words"
                     }
                   },
                   "description": "a receiver as the hand tuner has it: open, where it is tuned (mhz, mode, its kind of radio as privacy, its band), its signal, the scan on it, and what it stopped (paused)",
@@ -21217,6 +22322,102 @@
                         }
                       },
                       "description": "its power from start_hz to stop_hz (db), and the floor (noise_db). Where a slot reaches a kind of radio this token may not be given, its level is null, and the floor is left out; where the receiver's window is left out, so is where the picture reaches (start_hz, stop_hz), and no level has a value"
+                    },
+                    "band": {
+                      "type": [
+                        "object",
+                        "null"
+                      ],
+                      "properties": {
+                        "id": {
+                          "type": "string"
+                        },
+                        "name": {
+                          "type": "string"
+                        },
+                        "start_mhz": {
+                          "type": "number"
+                        },
+                        "stop_mhz": {
+                          "type": "number"
+                        },
+                        "mode": {
+                          "type": [
+                            "string",
+                            "null"
+                          ]
+                        },
+                        "privacy": {
+                          "type": "string"
+                        },
+                        "tunable": {
+                          "type": "boolean",
+                          "description": "some receiver here reaches all of it (with no receiver here: one taken to be an R820T would)"
+                        },
+                        "tunable_by": {
+                          "type": "array",
+                          "items": {
+                            "type": "string"
+                          },
+                          "description": "the receivers here that reach all of it, by id"
+                        },
+                        "reach_note": {
+                          "type": [
+                            "string",
+                            "null"
+                          ],
+                          "description": "why no receiver here reaches it, and what kind would; null when one does"
+                        },
+                        "finds_note": {
+                          "type": [
+                            "string",
+                            "null"
+                          ],
+                          "description": "why a scan offers nothing found there yet (medium wave); null elsewhere"
+                        },
+                        "auto_note": {
+                          "type": [
+                            "string",
+                            "null"
+                          ],
+                          "description": "below 30 MHz: what leaving a station's language to be detected does; null elsewhere"
+                        },
+                        "voice": {
+                          "type": [
+                            "string",
+                            "null"
+                          ],
+                          "description": "ssb where voice there is mostly single sideband"
+                        },
+                        "gain_db": {
+                          "type": [
+                            "number",
+                            "null"
+                          ],
+                          "description": "a measured starting point for a receiver's gain there, in dB"
+                        },
+                        "note": {
+                          "type": [
+                            "string",
+                            "null"
+                          ],
+                          "description": "what a listener there should know first: voices sent as single sideband, which can't be turned into speech yet, so a garbled hiss, not words"
+                        }
+                      },
+                      "required": [
+                        "id",
+                        "name",
+                        "start_mhz",
+                        "stop_mhz",
+                        "tunable"
+                      ]
+                    },
+                    "note": {
+                      "type": [
+                        "string",
+                        "null"
+                      ],
+                      "description": "what a listener there should know first: voices sent as single sideband, which can't be turned into speech yet, so a garbled hiss, not words"
                     }
                   },
                   "description": "a receiver as the hand tuner has it: open, where it is tuned (mhz, mode, its kind of radio as privacy, its band), its signal, the scan on it, and what it stopped (paused)",
@@ -21250,7 +22451,7 @@
             }
           }
         },
-        "description": "Nothing tuned by hand is written down or kept. Digital radio asks nothing: it is never decoded, and an analogue mode makes only noise of it. A frequency of a kind of radio this token isn't given is refused (`not_given`); nothing is tuned.\n\nRefusal codes: `acknowledge`, `not_found`, `paused`, `set_aside`, `scanning`, `looking`, `closed`, `band`, `bad_frequency`, `out_of_band`, `bad_mode`, `bad_channel`, `not_given`, `terms`.",
+        "description": "Nothing tuned by hand is written down or kept. Digital radio asks nothing: it is never decoded, and an analogue mode makes only noise of it. A frequency of a kind of radio this token isn't given is refused (`not_given`); nothing is tuned.\n\nRefusal codes: `acknowledge`, `not_found`, `paused`, `set_aside`, `scanning`, `looking`, `closed`, `band`, `bad_frequency`, `out_of_band`, `not_reached`, `bad_mode`, `bad_channel`, `not_given`, `terms`.",
         "parameters": [
           {
             "name": "id",
@@ -21274,6 +22475,7 @@
           "band",
           "bad_frequency",
           "out_of_band",
+          "not_reached",
           "bad_mode",
           "bad_channel",
           "not_given",
@@ -21296,8 +22498,11 @@
                     "description": "wfm, nfm or am (the band's own by default)"
                   },
                   "squelch_db": {
-                    "type": "number",
-                    "description": "the level below which it stays quiet, in dB"
+                    "type": [
+                      "number",
+                      "null"
+                    ],
+                    "description": "a fixed squelch level in dBFS (-99: open); null, automatic; left out, the band's: open on medium wave, shortwave broadcasting, single-sideband and digital bands, else automatic"
                   },
                   "channel_khz": {
                     "type": "number"
@@ -21357,6 +22562,102 @@
                         }
                       },
                       "description": "its power from start_hz to stop_hz (db), and the floor (noise_db). Where a slot reaches a kind of radio this token may not be given, its level is null, and the floor is left out; where the receiver's window is left out, so is where the picture reaches (start_hz, stop_hz), and no level has a value"
+                    },
+                    "band": {
+                      "type": [
+                        "object",
+                        "null"
+                      ],
+                      "properties": {
+                        "id": {
+                          "type": "string"
+                        },
+                        "name": {
+                          "type": "string"
+                        },
+                        "start_mhz": {
+                          "type": "number"
+                        },
+                        "stop_mhz": {
+                          "type": "number"
+                        },
+                        "mode": {
+                          "type": [
+                            "string",
+                            "null"
+                          ]
+                        },
+                        "privacy": {
+                          "type": "string"
+                        },
+                        "tunable": {
+                          "type": "boolean",
+                          "description": "some receiver here reaches all of it (with no receiver here: one taken to be an R820T would)"
+                        },
+                        "tunable_by": {
+                          "type": "array",
+                          "items": {
+                            "type": "string"
+                          },
+                          "description": "the receivers here that reach all of it, by id"
+                        },
+                        "reach_note": {
+                          "type": [
+                            "string",
+                            "null"
+                          ],
+                          "description": "why no receiver here reaches it, and what kind would; null when one does"
+                        },
+                        "finds_note": {
+                          "type": [
+                            "string",
+                            "null"
+                          ],
+                          "description": "why a scan offers nothing found there yet (medium wave); null elsewhere"
+                        },
+                        "auto_note": {
+                          "type": [
+                            "string",
+                            "null"
+                          ],
+                          "description": "below 30 MHz: what leaving a station's language to be detected does; null elsewhere"
+                        },
+                        "voice": {
+                          "type": [
+                            "string",
+                            "null"
+                          ],
+                          "description": "ssb where voice there is mostly single sideband"
+                        },
+                        "gain_db": {
+                          "type": [
+                            "number",
+                            "null"
+                          ],
+                          "description": "a measured starting point for a receiver's gain there, in dB"
+                        },
+                        "note": {
+                          "type": [
+                            "string",
+                            "null"
+                          ],
+                          "description": "what a listener there should know first: voices sent as single sideband, which can't be turned into speech yet, so a garbled hiss, not words"
+                        }
+                      },
+                      "required": [
+                        "id",
+                        "name",
+                        "start_mhz",
+                        "stop_mhz",
+                        "tunable"
+                      ]
+                    },
+                    "note": {
+                      "type": [
+                        "string",
+                        "null"
+                      ],
+                      "description": "what a listener there should know first: voices sent as single sideband, which can't be turned into speech yet, so a garbled hiss, not words"
                     }
                   },
                   "description": "a receiver as the hand tuner has it: open, where it is tuned (mhz, mode, its kind of radio as privacy, its band), its signal, the scan on it, and what it stopped (paused)",
@@ -21440,6 +22741,102 @@
                         }
                       },
                       "description": "its power from start_hz to stop_hz (db), and the floor (noise_db). Where a slot reaches a kind of radio this token may not be given, its level is null, and the floor is left out; where the receiver's window is left out, so is where the picture reaches (start_hz, stop_hz), and no level has a value"
+                    },
+                    "band": {
+                      "type": [
+                        "object",
+                        "null"
+                      ],
+                      "properties": {
+                        "id": {
+                          "type": "string"
+                        },
+                        "name": {
+                          "type": "string"
+                        },
+                        "start_mhz": {
+                          "type": "number"
+                        },
+                        "stop_mhz": {
+                          "type": "number"
+                        },
+                        "mode": {
+                          "type": [
+                            "string",
+                            "null"
+                          ]
+                        },
+                        "privacy": {
+                          "type": "string"
+                        },
+                        "tunable": {
+                          "type": "boolean",
+                          "description": "some receiver here reaches all of it (with no receiver here: one taken to be an R820T would)"
+                        },
+                        "tunable_by": {
+                          "type": "array",
+                          "items": {
+                            "type": "string"
+                          },
+                          "description": "the receivers here that reach all of it, by id"
+                        },
+                        "reach_note": {
+                          "type": [
+                            "string",
+                            "null"
+                          ],
+                          "description": "why no receiver here reaches it, and what kind would; null when one does"
+                        },
+                        "finds_note": {
+                          "type": [
+                            "string",
+                            "null"
+                          ],
+                          "description": "why a scan offers nothing found there yet (medium wave); null elsewhere"
+                        },
+                        "auto_note": {
+                          "type": [
+                            "string",
+                            "null"
+                          ],
+                          "description": "below 30 MHz: what leaving a station's language to be detected does; null elsewhere"
+                        },
+                        "voice": {
+                          "type": [
+                            "string",
+                            "null"
+                          ],
+                          "description": "ssb where voice there is mostly single sideband"
+                        },
+                        "gain_db": {
+                          "type": [
+                            "number",
+                            "null"
+                          ],
+                          "description": "a measured starting point for a receiver's gain there, in dB"
+                        },
+                        "note": {
+                          "type": [
+                            "string",
+                            "null"
+                          ],
+                          "description": "what a listener there should know first: voices sent as single sideband, which can't be turned into speech yet, so a garbled hiss, not words"
+                        }
+                      },
+                      "required": [
+                        "id",
+                        "name",
+                        "start_mhz",
+                        "stop_mhz",
+                        "tunable"
+                      ]
+                    },
+                    "note": {
+                      "type": [
+                        "string",
+                        "null"
+                      ],
+                      "description": "what a listener there should know first: voices sent as single sideband, which can't be turned into speech yet, so a garbled hiss, not words"
                     }
                   },
                   "description": "a receiver as the hand tuner has it: open, where it is tuned (mhz, mode, its kind of radio as privacy, its band), its signal, the scan on it, and what it stopped (paused)",
@@ -21473,7 +22870,7 @@
             }
           }
         },
-        "description": "Channels outside what the receiver hears now are left out (the scan's `skipped` counts them); one on the receiver's own spurs starts skipped. A list holding a channel of a kind of radio this token isn't given is refused (`not_given`, naming the kind); nothing starts.\n\nRefusal codes: `acknowledge`, `not_found`, `paused`, `set_aside`, `scanning`, `looking`, `closed`, `band`, `bad_frequency`, `out_of_band`, `bad_mode`, `bad_channel`, `not_given`, `terms`.",
+        "description": "Channels outside what the receiver hears now are left out (the scan's `skipped` counts them); one on the receiver's own spurs starts skipped. A list holding a channel of a kind of radio this token isn't given is refused (`not_given`, naming the kind); nothing starts.\n\nRefusal codes: `acknowledge`, `not_found`, `paused`, `set_aside`, `scanning`, `looking`, `closed`, `band`, `bad_frequency`, `out_of_band`, `not_reached`, `bad_mode`, `bad_channel`, `not_given`, `terms`.",
         "parameters": [
           {
             "name": "id",
@@ -21497,6 +22894,7 @@
           "band",
           "bad_frequency",
           "out_of_band",
+          "not_reached",
           "bad_mode",
           "bad_channel",
           "not_given",
@@ -21580,6 +22978,102 @@
                         }
                       },
                       "description": "its power from start_hz to stop_hz (db), and the floor (noise_db). Where a slot reaches a kind of radio this token may not be given, its level is null, and the floor is left out; where the receiver's window is left out, so is where the picture reaches (start_hz, stop_hz), and no level has a value"
+                    },
+                    "band": {
+                      "type": [
+                        "object",
+                        "null"
+                      ],
+                      "properties": {
+                        "id": {
+                          "type": "string"
+                        },
+                        "name": {
+                          "type": "string"
+                        },
+                        "start_mhz": {
+                          "type": "number"
+                        },
+                        "stop_mhz": {
+                          "type": "number"
+                        },
+                        "mode": {
+                          "type": [
+                            "string",
+                            "null"
+                          ]
+                        },
+                        "privacy": {
+                          "type": "string"
+                        },
+                        "tunable": {
+                          "type": "boolean",
+                          "description": "some receiver here reaches all of it (with no receiver here: one taken to be an R820T would)"
+                        },
+                        "tunable_by": {
+                          "type": "array",
+                          "items": {
+                            "type": "string"
+                          },
+                          "description": "the receivers here that reach all of it, by id"
+                        },
+                        "reach_note": {
+                          "type": [
+                            "string",
+                            "null"
+                          ],
+                          "description": "why no receiver here reaches it, and what kind would; null when one does"
+                        },
+                        "finds_note": {
+                          "type": [
+                            "string",
+                            "null"
+                          ],
+                          "description": "why a scan offers nothing found there yet (medium wave); null elsewhere"
+                        },
+                        "auto_note": {
+                          "type": [
+                            "string",
+                            "null"
+                          ],
+                          "description": "below 30 MHz: what leaving a station's language to be detected does; null elsewhere"
+                        },
+                        "voice": {
+                          "type": [
+                            "string",
+                            "null"
+                          ],
+                          "description": "ssb where voice there is mostly single sideband"
+                        },
+                        "gain_db": {
+                          "type": [
+                            "number",
+                            "null"
+                          ],
+                          "description": "a measured starting point for a receiver's gain there, in dB"
+                        },
+                        "note": {
+                          "type": [
+                            "string",
+                            "null"
+                          ],
+                          "description": "what a listener there should know first: voices sent as single sideband, which can't be turned into speech yet, so a garbled hiss, not words"
+                        }
+                      },
+                      "required": [
+                        "id",
+                        "name",
+                        "start_mhz",
+                        "stop_mhz",
+                        "tunable"
+                      ]
+                    },
+                    "note": {
+                      "type": [
+                        "string",
+                        "null"
+                      ],
+                      "description": "what a listener there should know first: voices sent as single sideband, which can't be turned into speech yet, so a garbled hiss, not words"
                     }
                   },
                   "description": "a receiver as the hand tuner has it: open, where it is tuned (mhz, mode, its kind of radio as privacy, its band), its signal, the scan on it, and what it stopped (paused)",
@@ -21670,6 +23164,102 @@
                         }
                       },
                       "description": "its power from start_hz to stop_hz (db), and the floor (noise_db). Where a slot reaches a kind of radio this token may not be given, its level is null, and the floor is left out; where the receiver's window is left out, so is where the picture reaches (start_hz, stop_hz), and no level has a value"
+                    },
+                    "band": {
+                      "type": [
+                        "object",
+                        "null"
+                      ],
+                      "properties": {
+                        "id": {
+                          "type": "string"
+                        },
+                        "name": {
+                          "type": "string"
+                        },
+                        "start_mhz": {
+                          "type": "number"
+                        },
+                        "stop_mhz": {
+                          "type": "number"
+                        },
+                        "mode": {
+                          "type": [
+                            "string",
+                            "null"
+                          ]
+                        },
+                        "privacy": {
+                          "type": "string"
+                        },
+                        "tunable": {
+                          "type": "boolean",
+                          "description": "some receiver here reaches all of it (with no receiver here: one taken to be an R820T would)"
+                        },
+                        "tunable_by": {
+                          "type": "array",
+                          "items": {
+                            "type": "string"
+                          },
+                          "description": "the receivers here that reach all of it, by id"
+                        },
+                        "reach_note": {
+                          "type": [
+                            "string",
+                            "null"
+                          ],
+                          "description": "why no receiver here reaches it, and what kind would; null when one does"
+                        },
+                        "finds_note": {
+                          "type": [
+                            "string",
+                            "null"
+                          ],
+                          "description": "why a scan offers nothing found there yet (medium wave); null elsewhere"
+                        },
+                        "auto_note": {
+                          "type": [
+                            "string",
+                            "null"
+                          ],
+                          "description": "below 30 MHz: what leaving a station's language to be detected does; null elsewhere"
+                        },
+                        "voice": {
+                          "type": [
+                            "string",
+                            "null"
+                          ],
+                          "description": "ssb where voice there is mostly single sideband"
+                        },
+                        "gain_db": {
+                          "type": [
+                            "number",
+                            "null"
+                          ],
+                          "description": "a measured starting point for a receiver's gain there, in dB"
+                        },
+                        "note": {
+                          "type": [
+                            "string",
+                            "null"
+                          ],
+                          "description": "what a listener there should know first: voices sent as single sideband, which can't be turned into speech yet, so a garbled hiss, not words"
+                        }
+                      },
+                      "required": [
+                        "id",
+                        "name",
+                        "start_mhz",
+                        "stop_mhz",
+                        "tunable"
+                      ]
+                    },
+                    "note": {
+                      "type": [
+                        "string",
+                        "null"
+                      ],
+                      "description": "what a listener there should know first: voices sent as single sideband, which can't be turned into speech yet, so a garbled hiss, not words"
                     }
                   },
                   "description": "a receiver as the hand tuner has it: open, where it is tuned (mhz, mode, its kind of radio as privacy, its band), its signal, the scan on it, and what it stopped (paused)",
@@ -21784,6 +23374,14 @@
                         "moved": {
                           "type": "boolean",
                           "description": "it changed place for this"
+                        },
+                        "gain_db": {
+                          "type": "number",
+                          "description": "only when it took the gain the station was heard at by hand: that gain"
+                        },
+                        "gain_words": {
+                          "type": "string",
+                          "description": "with gain_db: what it says, naming the other stations that run at that gain too"
                         }
                       },
                       "description": "the receiver writing it now; null while it waits",
@@ -21916,7 +23514,7 @@
                   },
                   "retune": {
                     "type": "boolean",
-                    "description": "yes to moving its receiver, when the answer asked (code retune)"
+                    "description": "yes to moving its receiver or changing its gain, when the answer asked (code retune)"
                   }
                 }
               }

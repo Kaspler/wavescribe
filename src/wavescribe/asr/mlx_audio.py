@@ -25,13 +25,13 @@ class _SpeechModel(Protocol):
     """What is called on an mlx-audio speech model: ``generate`` on each family's, the rest on
     Whisper's only (``identify_language``)."""
 
-    dtype: Any
+    dtype: Any  # allowed: mlx-audio ships no types; its arrays are mlx's own
 
-    def generate(self, audio: Any, **kwargs: Any) -> Any: ...
+    def generate(self, audio: Any, **kwargs: Any) -> Any: ...  # allowed: as dtype, untyped
 
-    def _prepare_audio(self, audio: Any) -> tuple[Any, Any]: ...
+    def _prepare_audio(self, audio: Any) -> tuple[Any, Any]: ...  # allowed: as dtype, untyped
 
-    def detect_language(self, mel: Any) -> tuple[Any, dict[str, float]]: ...
+    def detect_language(self, mel: Any) -> tuple[Any, dict[str, float]]: ...  # allowed: untyped
 
 
 class MlxAudioTranscriber:
@@ -41,7 +41,7 @@ class MlxAudioTranscriber:
         limit_cache()
         self.model_id = model_id
         # The family's own model class, which load_model's nn.Module doesn't show.
-        self._model = cast(_SpeechModel, load_model(str(model_path)))
+        self._model = cast(_SpeechModel, load_model(str(model_path)))  # allowed: see above
         self._family = type(self._model).__module__.split(".")[-2]  # e.g. "whisper"
         self.transcribe(np.zeros(16_000, dtype=np.float32), "en")  # compile Metal kernels now
 

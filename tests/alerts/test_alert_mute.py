@@ -55,7 +55,7 @@ def test_a_muted_rule_keeps_its_alerts_and_announces_nothing(tmp_path: Path) -> 
     delivered: list = []
     alerter.on_delivered = lambda a, sev, text, tr: delivered.append(a["rule"])
     alerter.mute({"water": clock.now + 600})
-    alerter.on_transcript(result("a", "Corte de água em Vila Nova amanhã.", 1000.0))
+    alerter.on_transcript(result("a", "Corte de água em Vila Exemplo amanhã.", 1000.0))
     alerter.drain()
     [alert] = newest(seen).values()
     # On record at the severity it would have had, sent nowhere: no notification, no sound, no
@@ -71,7 +71,7 @@ def test_a_muted_rule_keeps_its_alerts_and_announces_nothing(tmp_path: Path) -> 
 
     # The mute ends by itself: the next mention, inside the cooldown, announces it at once.
     clock.now += 600
-    alerter.on_transcript(result("a", "Ainda sem água em Vila Nova.", 1020.0))
+    alerter.on_transcript(result("a", "Ainda sem água em Vila Exemplo.", 1020.0))
     wait_for(lambda: latest(seen)["status"] == "delivered")
     alerter.drain()
     assert [c[0] for c in actions.calls][:1] == ["notify"]
@@ -83,7 +83,7 @@ def test_a_muted_rule_keeps_its_alerts_and_announces_nothing(tmp_path: Path) -> 
 def test_a_muted_rule_covers_no_other_alert_of_the_same_sentence(tmp_path: Path) -> None:
     alerter, actions, clock, _requests, seen = make(tmp_path)
     alerter.mute({"water": None})  # until switched back on, and more severe than conflict
-    alerter.on_transcript(result("a", "Corte de água em Vila Nova, sabotagem.", 1000.0))
+    alerter.on_transcript(result("a", "Corte de água em Vila Exemplo, sabotagem.", 1000.0))
     settle(seen, 2)
     alerter.drain()
     by_rule = {e["rule"]: e for e in newest(seen).values()}

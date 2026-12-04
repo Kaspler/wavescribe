@@ -98,7 +98,7 @@ def test_the_pipeline_flags_a_hissy_fm_line_once_and_keeps_it() -> None:
 
 def test_a_match_on_a_weak_line_is_capped_at_low(tmp_path: Path) -> None:
     rules = RuleSet.load(RULES, [pack(tmp_path)])
-    text = "Corte de água em Vila Nova amanhã."
+    text = "Corte de água em Vila Exemplo amanhã."
     [clear] = rules.evaluate(text, "pt-PT")
     [weak] = rules.evaluate(text, "pt-PT", flags=(WEAK,))
     assert (clear.severity, clear.capped) == ("critical", None)
@@ -114,7 +114,7 @@ def test_a_match_on_a_weak_line_is_capped_at_low(tmp_path: Path) -> None:
 
 def test_a_weak_lines_alert_is_low_says_why_and_is_never_announced(tmp_path: Path) -> None:
     alerter, actions, clock, requests, seen = make(tmp_path)
-    r = result("a", "Corte de água em Vila Nova amanhã.", 1000.0)
+    r = result("a", "Corte de água em Vila Exemplo amanhã.", 1000.0)
     r.flags = (WEAK,)
     alerter.on_transcript(r)
     alerter.drain()
@@ -122,12 +122,12 @@ def test_a_weak_lines_alert_is_low_says_why_and_is_never_announced(tmp_path: Pat
     assert actions.calls == [] and requests == []  # low: logged only, nothing to translate
     # Heard clearly within the cooldown: raised, and the note goes.
     clock.now += 60
-    alerter.on_transcript(result("a", "Corte de água em Vila Nova amanhã.", clock.now))
+    alerter.on_transcript(result("a", "Corte de água em Vila Exemplo amanhã.", clock.now))
     alerter.drain()
     assert (seen[-1]["severity"], seen[-1]["reason"]) == ("critical", None)
     # A weak line folding into an alert above low doesn't say it holds it at low.
     clock.now += 60
-    again = result("a", "Corte de água em Vila Nova.", clock.now)
+    again = result("a", "Corte de água em Vila Exemplo.", clock.now)
     again.flags = (WEAK,)
     alerter.on_transcript(again)
     alerter.drain()

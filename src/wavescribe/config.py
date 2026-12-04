@@ -29,7 +29,10 @@ from wavescribe.dsp import (
 )
 from wavescribe.home import CONFIG_DIR
 from wavescribe.languages import translation_targets
-from wavescribe.radio import bandplan  # loaded with dsp; it names config for types only
+from wavescribe.radio import (
+    bandplan,  # loaded with dsp; it names config for types only
+    tuners,
+)
 from wavescribe.radio.bandplan import (
     AUTO,
     PRIVACY,
@@ -81,7 +84,7 @@ _STATION_KEYS = _DEFAULT_KEYS | {
     "accept_invalid_certificate",
 }
 _RADIO_KEYS = {"region", "policy", "receiver", "confirmed"}
-_DEVICE_KEYS = {"id", "serial", "center_mhz", "gain_db", "sample_rate", "ppm"}
+_DEVICE_KEYS = {"id", "serial", "center_mhz", "gain_db", "sample_rate", "ppm", "hf_gain_db"}
 MAX_PPM = 500  # far beyond any dongle's crystal (a cheap one is within 100)
 DEFAULT_SAMPLE_RATE = 2_400_000
 # The sample rates an RTL2832U takes (librtlsdr refuses any other, and rtl_sdr then exits).
@@ -94,7 +97,7 @@ EXAMPLE_STATIONS_PATH = CONFIG_DIR / "stations.example.toml"
 class ConfigError(Refusal):
     """The configuration file is missing, malformed or inconsistent. A technical refusal of a
     radio station or watch has a ``code`` beside the sentence (wavescribe/refusal.py):
-    ``bad_frequency``, ``out_of_band``, ``bad_mode``, ``bad_channel``, ``bad_squelch``,
+    ``bad_frequency``, ``not_reached``, ``bad_mode``, ``bad_channel``, ``bad_squelch``,
     ``no_receiver``, ``acknowledge`` (with ``privacy``), and for a watch ``unknown_band``,
     ``bad_window``, ``no_channels``, ``bad_threshold`` and ``too_wide`` (with ``slice_mhz``)."""
 
@@ -112,6 +115,9 @@ class SdrDevice:
     # correct the tuning and the sample rate with it (-p). 0 suits a dongle with a TCXO; an
     # uncorrected 50 ppm is 22 kHz at 446 MHz, two channels away from a 12.5 kHz one.
     ppm: int = 0
+    # Its gain below 30 MHz, as the person gave it there; None: the lower of ``gain_db`` and
+    # the band's measured one (``bandplan.gain_at``).
+    hf_gain_db: float | None = None
 
 
 @dataclass(frozen=True)
@@ -447,7 +453,23 @@ def build_device(d: Mapping[str, Any], where: str) -> SdrDevice:
             f"{where}: 'ppm', the receiver's clock correction, must be a whole number from "
             f"-{MAX_PPM} to {MAX_PPM}, e.g. 52, or be left out (rtl_test -p measures it)"
         )
-    return SdrDevice(device_id, serial, round(center * 1e6), float(gain), rate, ppm)
+    hf_gain = d.get("hf_gain_db")
+    if hf_gain is not None and (
+        not isinstance(hf_gain, int | float) or isinstance(hf_gain, bool) or not hf_gain > 0
+    ):
+        raise ConfigError(
+            f"{where}: 'hf_gain_db' must be a number above 0: its gain below 28.8 MHz, in dB, "
+            "e.g. 8.7, or be left out"
+        )
+    return SdrDevice(
+        device_id,
+        serial,
+        round(center * 1e6),
+        float(gain),
+        rate,
+        ppm,
+        None if hf_gain is None else float(hf_gain),
+    )
 
 
 def _check_serial(serial: str, where: str) -> None:
@@ -466,7 +488,7 @@ def _check_mhz(mhz: object, where: str, tunable: bool = False) -> None:
         try:
             check_tunable(hz)
         except ValueError as e:
-            raise ConfigError(f"{where}: {e}", "out_of_band") from e
+            raise ConfigError(f"{where}: {e}", "not_reached") from e
 
 
 def _pick_frequency(fm_mhz: tuple[float, ...], device: SdrDevice, mode: str = "wfm") -> int | None:
@@ -714,7 +736,11 @@ def parse_sdr_source(spec: str, region: str | None = None) -> SdrTuning:
     }
     if unknown:
         raise ConfigError(f"{spec!r}: unknown options {sorted(unknown)}")
-    _check_mhz(mhz, spec, tunable=True)
+    _check_mhz(mhz, spec)
+    try:
+        check_tunable(frequency_hz(mhz), tuners.reach(serial))  # that receiver's, as it said
+    except ValueError as e:
+        raise ConfigError(f"{spec}: {e}", "not_reached") from e
     try:
         freq = float(mhz)
         mode = q.get("mode") or default_mode(freq * 1e6, region)
@@ -747,6 +773,9 @@ def parse_sdr_source(spec: str, region: str | None = None) -> SdrTuning:
         },
         spec,
     )
+    # A gain given for a window below 30 MHz is its gain there (``bandplan.gain_at``).
+    if "gain" in q and bandplan.takes_hf(device):
+        device = replace(device, hf_gain_db=gain)
     tuning_hz = _pick_frequency((freq,), device, mode)
     if tuning_hz is None:
         raise ConfigError(

@@ -12,8 +12,9 @@
 // and beside them the kept stations, what the store keeps, Keep itself, and what a reader on
 // another machine may see (/api/state, since /api/manage answers only this machine).
 import { fetchRead } from "../lib/auth";
-import type { ConfirmRadioKind } from "../lib/api-types";
-import { ApiError, api, v1 } from "../lib/http";
+import { confirmKind, takeBack } from "../lib/confirmations";
+import { list, obj, text } from "../lib/guards";
+import { ApiError, api } from "../lib/http";
 import type { Retention } from "../lib/retention";
 import type { KeptDays, KindRule, KindRules } from "../lib/kinds";
 import { S } from "../lib/live";
@@ -48,7 +49,7 @@ import { type Followed, followedOf, findsQuery, type PlanAnswer, planOf } from "
 import type { Span } from "./scale";
 import { type Achievement, achievementsFrom } from "./setup/achievements";
 import type { Antenna, AntennaKind, ReachRow, Texts } from "./setup/model";
-import { type Reach, reachOf } from "./travel";
+import { type Reach, reachOf } from "../lib/reach";
 import { type HeldElsewhere, heldOf, type Trouble, troubleOf } from "./trouble";
 import { fallOf, type Row, rowFromSpectrum } from "./waterfall";
 import { type Usb, usbOf } from "./usb";
@@ -97,6 +98,14 @@ export interface Heard {
   station?: string | null;
   /** How far it is identified, in the server's words (null from a server that doesn't say). */
   ladder?: Ladder | null;
+  /** A signal on medium wave or shortwave: never offered as a station; hearing it tells. */
+  listen_first?: boolean;
+  /** Something seen beside its carrier: it only goes higher in a list. */
+  sidebands?: boolean;
+  /** With listen_first: the server's sentence for it ("A signal at 6070 kHz. Listen to…"). */
+  note?: string | null;
+  /** What hearing it will sound like, said beside Hear it (a wide signal that isn't FM radio). */
+  hear_note?: string | null;
 }
 
 /** One of a receiver's stations, as the radio and receivers views list them. */
@@ -229,6 +238,8 @@ export interface KeptStation {
   /** It should be written down, and plays without text until its models are downloaded (`reason`
    * says which). */
   listen_only?: boolean;
+  /** What to know first where it is, in the server's words (single sideband); null for none. */
+  note?: string | null;
   /** The language it was kept in: the one given, or the server's own when none was. */
   language?: string | null;
   out_of_reach: string | null;
@@ -298,7 +309,9 @@ export async function radioView(dongles = false): Promise<RadioView> {
       saved_span_mhz: Array.isArray(r.saved_span_mhz)
         ? [r.saved_span_mhz[0], r.saved_span_mhz[1]]
         : [r.span_mhz[0], r.span_mhz[1]],
-      tunes_mhz: reachOf(r.tunes_mhz),
+      // where its window may lie: its paths (an upconverter's two, a tuner's gap), else what it
+      // tunes; a move takes the side of the switch its target is on (travel.ts)
+      tunes_mhz: reachOf(r.tuner_reach?.paths_mhz?.length ? r.tuner_reach.paths_mhz : r.tunes_mhz),
       busy: r.busy || [],
       busy_code: r.busy_code ?? null,
       scanning: !!r.scanning,
@@ -444,38 +457,26 @@ export async function achievementsNow(): Promise<Achievement[] | null> {
   }
 }
 
-/** A kind of radio's listening, as /api/v1 names the confirmation. */
-const listenTo = (kind: string) => ({
-  params: { kind: kind as ConfirmRadioKind["params"]["kind"], act: "listen" as const },
-});
-
-/** The person confirms that they may listen to a kind of radio (POST
- * /api/v1/radio/confirmations/<kind>/listen, the call every place that confirms makes): their
- * own tick, sent as they give it, kept for the kind. The answer is every kind's confirmations;
+/** The person confirms that they may listen to a kind of radio (lib/confirmations confirmKind,
+ * the call every place that confirms makes): their own tick, sent as they give it, kept for the
+ * kind. The answer is every kind's confirmations;
  * `given` is false where it was given already. */
 export async function confirmListen(kind: string): Promise<void> {
-  await v1("POST", "/api/v1/radio/confirmations/{kind}/{act}", listenTo(kind));
+  await confirmKind(kind, "listen");
 }
 
-/** Takes back the person's confirmation that they may listen to a kind of radio (DELETE
- * /api/v1/radio/confirmations/<kind>/listen), as easily as it was given: the kind as the server
- * names it, whether it was given (`withdrawn`), and what that stopped (words.ts stoppedWords). */
+/** Takes back the person's confirmation that they may listen to a kind of radio
+ * (lib/confirmations takeBack), as easily as it was given: the kind as the server names it, whether it was given (`withdrawn`), and what that stopped (words.ts stoppedWords). */
 export async function withdrawListen(kind: string): Promise<{
   name: string;
   withdrawn: boolean;
   stopped: { stations: string[]; ear: boolean; tuned: string[] };
 }> {
-  const r = (await v1(
-    "DELETE",
-    "/api/v1/radio/confirmations/{kind}/{act}",
-    listenTo(kind),
-  )) as unknown as Record<string, any>;
-  const s = r?.stopped && typeof r.stopped === "object" ? r.stopped : {};
-  const strs = (v: unknown) =>
-    Array.isArray(v) ? v.filter((x): x is string => typeof x === "string") : [];
-  const name = r?.kinds?.[kind]?.name;
+  const r = obj(await takeBack(kind, "listen"));
+  const s = obj(r?.stopped) ?? {};
+  const strs = (v: unknown) => list(v).filter((x): x is string => typeof x === "string");
   return {
-    name: typeof name === "string" ? name : kind,
+    name: text(obj(obj(r?.kinds)?.[kind])?.name) ?? kind,
     withdrawn: r?.withdrawn !== false,
     stopped: { stations: strs(s.stations), ear: s.ear === true, tuned: strs(s.tuned) },
   };

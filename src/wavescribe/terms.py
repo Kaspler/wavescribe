@@ -76,12 +76,23 @@ SUMMARY = (
 QUESTION = "Have you read the terms of use, and do you accept them?"
 # Said while a newer text waits, here and on the page (frontend/src/terms/words.ts carriesOn).
 KEEP_RUNNING = "Stations that are already running keep running."
-# For a version after the first: two or three lines saying what changed, shown above the
-# summary when an older version was accepted ("1" has none).
+# For a version after the first: one line per change of substance, shown above the summary
+# when an older version was accepted ("1" has none). Each is said, since the person is asked to
+# accept them all; wording alone that changes nothing asked of them needs no line.
 WHAT_CHANGED: dict[str, tuple[str, ...]] = {
     "2": (
         "What Wavescribe keeps of broadcasts is for your own and your household's use where the "
         "law where you are allows it, and work use can need the broadcaster's permission.",
+        "If you hear something not meant for you, don't share it or use it, where version 1 said "
+        "don't keep it or pass it on.",
+        "The terms say what Wavescribe keeps by default: the words of aircraft and ship radio for "
+        "3 days and of amateur radio for 7, none of private radio, and no words of digital radio, "
+        "which it doesn't decode.",
+        "What Wavescribe keeps of other people's words can fall under privacy law, most of all if "
+        "you publish it or share it widely, where version 1 named only publishing or sharing "
+        "widely.",
+        "What the limits of liability leave out is now one general sentence: any liability that "
+        "the law doesn't allow to be limited.",
     ),
 }
 

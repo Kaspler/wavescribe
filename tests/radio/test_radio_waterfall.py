@@ -15,7 +15,7 @@ import numpy as np
 import pytest
 
 from tests.support.app import Running
-from tests.support.radio import (  # noqa: F401
+from tests.support.radio import (  # noqa: F401 (fixtures)
     A,
     B,
     power,

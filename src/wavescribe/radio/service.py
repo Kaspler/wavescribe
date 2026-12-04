@@ -35,18 +35,24 @@ from wavescribe.radio.bandplan import (
     AUTO,
     DEFAULT_POLICIES,
     REGIONS,
-    TUNER_RANGE_HZ,
     Band,
+    Tuner,
     assumed_country,
+    centre_off,
     check_policies,
     default_region,
+    device_gain,
+    gain_at,
     kind_given,
     lookup,
     mhz_text,
+    one_path,
     policy_view,
     region_band,
     region_bands,
     region_text,
+    switch_of,
+    takes_hf,
 )
 from wavescribe.radio.catalog import Catalog
 from wavescribe.radio.found import refused_at
@@ -63,10 +69,11 @@ from wavescribe.radio.words import (
 )
 from wavescribe.ready import mac_app
 from wavescribe.refusal import Refusal
-from wavescribe.sources.sdr import tuner_for
+from wavescribe.sources.sdr import reach, tuner_for
 
 if TYPE_CHECKING:
     from wavescribe.app import App
+    from wavescribe.config import SdrDevice, Station
     from wavescribe.radio.look import Look
 
 log = logging.getLogger(__name__)
@@ -433,7 +440,7 @@ class RadioService:
             # Regions are band plans, most of them many countries': only Japan's is one country.
             "country": REGION_COUNTRY.get(region),
             "regions": list(REGIONS),
-            "bands": [b.to_dict() for b in region_bands(region)],
+            "bands": [b.to_dict(self.reaches()) for b in region_bands(region)],
             # Groups to look around in, where the region has a band a receiver tunes
             # (radio/scope.py). Choosing one asks nothing (radio/confirmations.py): ``open`` and
             # ``asks_first`` are retired, kept as they read for the page until it drops them.
@@ -1037,20 +1044,29 @@ class RadioService:
                 start, stop = scanner.SWEEP_LIMITS_HZ
                 if tuner is not None:  # its own range, within what a sweep may cover
                     start, stop = max(start, tuner.span[0]), min(stop, tuner.span[1])
-                what = "the whole tuner range"
+                # From 24 MHz up: shortwave is scanned by its bands, at their resolution.
+                what = f"{mhz_text(start / 1e6)} to {mhz_text(stop / 1e6)} MHz"
             elif band:
-                start, stop = scanner.band_range(str(band), region)
-                swept = scanner.band_sweep(str(band), region)  # its edge channels whole
+                own = reach(d.serial)  # medium wave and shortwave too, with an upconverter
+                start, stop = scanner.band_range(str(band), region, own)
+                swept = scanner.band_sweep(str(band), region, own)  # its edge channels whole
                 what = region_band(str(band), region).name  # band_range found it
             else:
                 start = frequency_hz(raw["start_mhz"])
                 stop = frequency_hz(raw["stop_mhz"])
-                check_tunable(start, tuner)
-                check_tunable(stop, tuner)
+                for hz in (start, stop):
+                    try:
+                        check_tunable(hz, reach(d.serial))
+                    except ValueError as e:
+                        raise scanner.NotReached(str(e)) from e
                 what = f"{mhz_text(start / 1e6)} to {mhz_text(stop / 1e6)} MHz"
+        except scanner.NotReached as e:  # the receiver's tuner doesn't go there
+            raise RadioError(sentence(f"what to scan: {e}"), "not_reached") from e
         except (KeyError, TypeError, ValueError, scanner.ScanError) as e:
             raise RadioError(sentence(f"what to scan: {e}")) from e
-        gain = float(raw.get("gain_db") or d.gain_db)
+        # Given, as given; else its own, capped through its upconverter (``bandplan.gain_at``).
+        own = gain_at(d.gain_db, start, stop, d.hf_gain_db, switch_of(d.serial))[0]
+        gain = float(raw.get("gain_db") or own)
         rds = bool(raw.get("rds", True))
         watch_s = max(0.0, min(3600.0, float(raw.get("watch_minutes") or 0) * 60))
         learn = bool(raw.get("learn_spurs"))
@@ -1472,11 +1488,14 @@ class RadioService:
                 out[d.id] = why
         return out
 
+    def reaches(self) -> dict[str, Tuner]:
+        """Each receiver here, by id, with its tuner's reach (``Band.to_dict``)."""
+        return {d.id: reach(d.serial) for d in self.app.config.devices}
+
     def tunes(self, device_id: str) -> tuple[tuple[int, int], ...]:
         """Where a receiver's tuner can be set: its own tuner's ranges once the dongle has said
         which it has (as ``Keeper.receivers``)."""
-        tuner = tuner_for(self._device(device_id).serial)
-        return tuner.ranges if tuner is not None else (TUNER_RANGE_HZ,)
+        return reach(self._device(device_id).serial).ranges
 
     def waiting_stations(self) -> set[str]:
         """The kept stations waiting now for a receiver that can't run or that something
@@ -2070,8 +2089,30 @@ class RadioService:
         privacy, band_id = require_listen(freq, mode, region, ack, width)
         return privacy, band_id, channel_hz
 
-    def tune(self, raw: dict[str, Any], *, kinds: Collection[str] | None = None) -> dict[str, Any]:
-        """Make a frequency a station on a receiver, and start it, in one call.
+    def _reached(self, freq: int, d: SdrDevice | None) -> None:
+        """Refused (``not_reached``) unless receiver ``d`` reaches ``freq``; with ``d`` None (a
+        station on any receiver), unless one of this home's does: none would ever write it."""
+        try:
+            if d is not None:
+                check_tunable(freq, reach(d.serial))
+                return
+            own = [(x, reach(x.serial)) for x in self.app.config.devices]
+            if not any(t.tunes(freq) for _, t in own):
+                x, t = own[0] if own else (None, bandplan.NOT_KNOWN)
+                check_tunable(freq, t, f"Receiver {receiver_name(x.id)}" if x else "it")
+        except ValueError as e:
+            raise RadioError(sentence(str(e)), "not_reached") from e
+
+    def tune(
+        self,
+        raw: dict[str, Any],
+        *,
+        kinds: Collection[str] | None = None,
+        gain_db: float | None = None,
+    ) -> dict[str, Any]:
+        """Make a frequency a station on a receiver, and start it, in one call. ``gain_db``:
+        the gain it was heard at by hand (``LiveTuner.make_station``), which the receiver
+        takes with the station when it differs from its own.
 
         The receiver stays where it is if it hears the frequency there. If not, it moves, to
         where it hears the new station and every station it has now (switched-off ones and
@@ -2104,11 +2145,7 @@ class RadioService:
             freq = frequency_hz(raw.get("mhz"))
         except ValueError as e:
             raise RadioError(sentence(str(e)), "bad_frequency") from e
-        try:
-            # "any": the usual range here; whether a receiver hears it is asked below
-            check_tunable(freq, tuner_for(d.serial) if d is not None else None)
-        except ValueError as e:
-            raise RadioError(sentence(str(e)), "out_of_band") from e
+        self._reached(freq, d)
         mhz = freq / 1e6
         band = lookup(freq, region)
         mode = raw.get("mode") or (band.mode if band and band.mode else "nfm")
@@ -2182,7 +2219,9 @@ class RadioService:
         def place(hand: int | None, running: set[str]) -> tuple[int, list[Any]]:
             return self._centre_for(tuned, freq, mode, channel_hz, hand, running)
 
-        return self._add_on(d, station, place, retune, extra, freq_hz=freq, kinds=kinds)
+        return self._add_on(
+            d, station, place, retune, extra, freq_hz=freq, kinds=kinds, gain_db=gain_db
+        )
 
     def _keep_anywhere(self, station: dict[str, Any], extra: dict[str, Any]) -> dict[str, Any]:
         """``tune``'s station on any receiver: made and started where a receiver hears it, or
@@ -2334,7 +2373,11 @@ class RadioService:
         to start (``loan_kept``, as ``tune`` gives it); one named whose window doesn't is given
         back first. The answer is the station as the page lists it, with ``receiver`` (the
         receiver writing it, or None) for radio; after a move also ``unfit``, ``live_closed``
-        and ``start_error``, as ``tune`` gives them."""
+        and ``start_error``, as ``tune`` gives them. With no language given and no default one
+        (the one said to be on the air at the first run), the language is asked (code
+        ``language``), as ``tune`` asks it."""
+        if not raw.get("language") and not self.app.base.defaults.get("language"):
+            raise RadioError("Which language is spoken there?", "language")
         entry = self.app.station_entry(raw)
 
         def add(draft: dict[str, Any]) -> None:
@@ -2562,16 +2605,35 @@ class RadioService:
         heard: str | None = None,
         start: bool = True,
         kinds: Collection[str] | None = None,
+        gain_db: float | None = None,
     ) -> dict[str, Any]:
         """``tune``'s second half, and a page station's whose receiver has to move: where the
         receiver goes (``_where``), then the station made and, with ``start``, started.
-        ``freq_hz`` or ``heard`` is what the question says it moves for."""
+        ``freq_hz`` or ``heard`` is what the question says it moves for. ``gain_db``: the gain
+        the receiver takes with it (None: its own), for every station it runs: asked first
+        (``gain_question``) while it runs others, unless ``retune``, and said in the answer
+        (``receiver.gain_words``)."""
         from wavescribe.admin import AdminError, update_device
 
         live = getattr(self.app, "_live", None)
-        centre, unfit, running, by_hand = self._where(
-            d, place, retune, freq_hz=freq_hz, heard=heard, kinds=kinds
-        )
+        # Below 30 MHz the gain heard is kept as its gain there (``hf_gain_db``), against the
+        # one it runs at there now; elsewhere as its own.
+        there = replace(d, center_hz=round(freq_hz)) if freq_hz is not None else d
+        field = "hf_gain_db" if takes_hf(there) else "gain_db"
+        own = device_gain(there)[0]
+        regain = gain_db if gain_db is not None and gain_db != own else None
+        try:
+            centre, unfit, running, by_hand = self._where(
+                d, place, retune, freq_hz=freq_hz, heard=heard, kinds=kinds
+            )
+        except RadioError as e:
+            if e.code == "retune" and regain is not None:  # one question says both
+                e.args = (f"{e} {_gain_also(d.id, regain)}",)
+                e.extra["gain_db"] = regain
+            raise
+        staying = [s for s in _kept_on(self.app.config.stations, d) if s not in unfit]
+        if regain is not None and not retune and staying:  # the gain is theirs too
+            raise gain_question(d.id, regain, own, staying, running, centre, kinds=kinds)
         from wavescribe.app import slug
 
         # Nothing changes until the station is known to be one that can be made there.
@@ -2584,9 +2646,14 @@ class RadioService:
         except ValueError as e:
             raise _coded(e) from e
         carried = live.close(d.id, resume=False) if by_hand else None
+        change: dict[str, Any] = {}
+        if centre != d.center_hz:
+            change["center_mhz"] = centre / 1e6
+        if regain is not None:  # as it was heard, by hand
+            change[field] = regain
         try:
-            if centre != d.center_hz:
-                update_device(self.app, d.id, {"center_mhz": centre / 1e6}, retune=True)
+            if change:
+                update_device(self.app, d.id, change, retune=True)
             view = self.app.add_station(station)
         except (AdminError, ValueError) as e:
             raise _coded(e) from e
@@ -2595,13 +2662,17 @@ class RadioService:
         view, start_error = self._started(view["id"], start)
         moved = self._moved(d, centre, unfit, running, by_hand)
         went = [d.id] if moved["receiver"]["moved"] else []
+        writer = self._writer(view, went)
+        if writer is not None and regain is not None:  # the gain it took, said
+            writer["gain_db"] = regain
+            writer["gain_words"] = gain_words(d.id, regain, staying, kinds)
         return {
             **view,
             **extra,
             "start_error": start_error,
             **moved,
             "loan_kept": None,
-            "receiver": self._writer(view, went),
+            "receiver": writer,
         }
 
     @staticmethod
@@ -2635,13 +2706,14 @@ class RadioService:
         place for the new station (a little below it, clear of the centre's spike), then every
         kHz from which it hears the new station, nearest the usual place first. With no place
         for them all, the one that keeps the most running stations, then the most stations."""
-        usual = freq - OFF_CENTRE_HZ[mode]
-        reach = int(d.sample_rate / 2 - margin_hz(mode))
+        switch = reach(d.serial).switch_hz
+        usual = centre_off(freq, OFF_CENTRE_HZ[mode], switch)
+        half = int(d.sample_rate / 2 - margin_hz(mode))
         return self._place(
             d,
-            lambda at: hears(at, freq, mode, channel_hz),
+            lambda at: hears(at, freq, mode, channel_hz) and one_path(switch, freq, at.center_hz),
             usual,
-            range(freq - reach, freq + reach + 1, 1000),
+            range(freq - half, freq + half + 1, 1000),
             by_hand,
             running,
             f"{mhz_text(freq / 1e6)} MHz",
@@ -2654,10 +2726,13 @@ class RadioService:
         ``_station_places`` gives it."""
         from wavescribe.config import heard_by
 
+        d = s.sdr.device
+        try:  # a tuner that doesn't go there at all says so, as a tune there does
+            check_tunable(s.sdr.freq_hz, reach(d.serial), f"Receiver {receiver_name(d.id)}")
+        except ValueError as e:
+            raise RadioError(sentence(str(e)), "not_reached") from e
         usual, grid, what = _station_places(s)
-        return self._place(
-            s.sdr.device, lambda at: heard_by(s, at), usual, grid, by_hand, running, what
-        )
+        return self._place(d, lambda at: heard_by(s, at), usual, grid, by_hand, running, what)
 
     def _place(
         self,
@@ -2673,6 +2748,64 @@ class RadioService:
         return _plan(
             d, hears_it, usual, grid, by_hand, _kept_on(self.app.config.stations, d), running, what
         )
+
+
+def _gain_also(device_id: str, gain_db: float) -> str:
+    """What a move's question adds when the receiver also takes the gain heard by hand."""
+    rx = receiver_name(device_id)
+    return (
+        f"Receiver {rx} also takes {gain_db:g} dB, the gain this was heard at, for every "
+        "station it runs."
+    )
+
+
+def gain_question(
+    device_id: str,
+    gain_db: float,
+    own_db: float,
+    staying: list[Station],
+    running: set[str],
+    centre_hz: int,
+    *,
+    kinds: Collection[str] | None = None,
+) -> RadioError:
+    """What adding a station heard by hand at ``gain_db`` asks first when its receiver, at
+    ``own_db``, runs other stations (``staying``): the gain is the receiver's, so they take it
+    too (code ``retune``, as a move asks; ``retune: true`` is the yes). ``gain_db`` and
+    ``gain_stations`` say what changes; ``holders`` the running ones; ``unfit`` is empty."""
+    rx = receiver_name(device_id)
+    names = told_names(staying, kinds)
+    one = len(names) == 1
+    said = (
+        f"This was heard at {gain_db:g} dB, and Receiver {rx} runs at {own_db:g} dB. Adding it "
+        f"sets Receiver {rx} to {gain_db:g} dB, and {joined(names)} "
+        f"{'runs' if one else 'run'} at that gain too."
+    )
+    return RadioError(
+        said,
+        "retune",
+        holders=given_names([s for s in staying if s.id in running], kinds),
+        center_mhz=centre_hz / 1e6,
+        unfit=[],
+        gain_db=gain_db,
+        gain_stations=[
+            {"id": s.id, "name": s.name, "running": s.id in running}
+            for s in staying
+            if bandplan.kind_given(kinds, s.privacy)
+        ],
+    )
+
+
+def gain_words(
+    device_id: str, gain_db: float, staying: list[Station], kinds: Collection[str] | None = None
+) -> str:
+    """What the answer says when the receiver took the gain a station was heard at."""
+    rx = receiver_name(device_id)
+    said = f"Receiver {rx} now runs at {gain_db:g} dB, the gain this was heard at"
+    names = told_names(staying, kinds)
+    if names:
+        said += f", and {joined(names)} {'runs' if len(names) == 1 else 'run'} at it too"
+    return f"{said}."
 
 
 def _kept_on(stations: Any, d: Any) -> list[Any]:
@@ -2703,11 +2836,17 @@ def _plan(
     from wavescribe.config import heard_by
 
     best: tuple[tuple[int, int], int, list[Any]] | None = None
+    switch = reach(d.serial).switch_hz  # a window takes in one side of it
+
+    def holds(s: Station, at: SdrDevice) -> bool:
+        t = s.sdr  # heard_by says no without one
+        return t is not None and heard_by(s, at) and one_path(switch, t.freq_hz, at.center_hz)
+
     for c in _candidates(d, by_hand, usual, grid):
         at = replace(d, center_hz=c)
         if not hears_it(at):
             continue
-        kept = [s for s in others if heard_by(s, at)]
+        kept = [s for s in others if holds(s, at)]
         if len(kept) == len(others):
             return c, []
         score = (sum(s.id in running for s in kept), len(kept))
@@ -2725,8 +2864,7 @@ def _candidates(d: Any, by_hand: int | None, usual: int, grid: range) -> Iterato
     """The centres the planner tries for receiver ``d``, in its order and within what its
     tuner tunes: where it is, where the hand tuner has it, the usual place, then every place of
     ``grid``, nearest the usual place first."""
-    tuner = tuner_for(d.serial)
-    ranges = tuner.ranges if tuner is not None else (TUNER_RANGE_HZ,)
+    ranges = reach(d.serial).ranges
 
     def tunes(c: int) -> bool:
         return any(lo <= c <= hi for lo, hi in ranges)

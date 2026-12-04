@@ -15,6 +15,7 @@ uv python install 3.12                      # newer Pythons lack wheels for some
 uv sync                                     # includes the dev tools (pytest, ruff, basedpyright)
 npm ci --prefix frontend                    # only to change the page
 python3 scripts/commit_checks.py install    # the commit checks, as git hooks
+python3 scripts/check.py                    # every check CI runs, by name; --quick: the hook's
 uv run pytest -m "not models and not slow"  # runs without downloaded models
 uv run wavescribe models fetch              # about 8 GB: the tests marked models run too
 uv run ruff check . && uv run ruff format --check .
@@ -52,7 +53,9 @@ uv, zstd and pkg-config, and downloads seven archives pinned with their SHA-256 
 packages at the hashes in `uv.lock`.
 [macos/README.md](macos/README.md) says what each step builds and how to check a release
 against your own build. `swift test --package-path macos/Shell` tests the shell's decisions that
-need no window (`Sources/ShellLogic`).
+need no window (`Sources/ShellLogic`). The shell's Swift follows `macos/Shell/.swift-format`
+(lines of 100 at most): `swift format format -i` applies it to the files you pass, and
+`swift format lint --strict` checks them.
 
 ## Ground rules
 
@@ -216,8 +219,9 @@ Some older code differs: follow these anyway, and leave what you touch closer to
 
 - Imports sit at the top. One inside a function is only for an optional heavy dependency (a
   model library) or a module some platforms lack, never to get around a cycle. Older code has
-  many imports inside functions, the commands and `app.py` most; they move to the top as their
-  module is worked on, and new code adds none.
+  many imports inside functions, the commands and `app.py` most, and they are counted (see
+  *Counted older faults* below); they move to the top as their module is worked on, and new
+  code adds none.
 - What differs between operating systems goes in `src/wavescribe/platform/`, and nothing else
   asks which system it runs on (`sys.platform`, `os.name`, Python's `platform`). The modules
   only some systems have, or have in part (`resource`, `fcntl`, `select`…), are imported there
@@ -266,8 +270,15 @@ Each test is one of three kinds:
 Not wanted: asserting a private field, patching a private name, reading source text, or checking
 only an exact English sentence. Assert on codes and fields; a few snapshot tests keep the
 wording looked at. Older tests still do the first three, and about half the page's test files
-read its source text; a new test does none of them, and one that is changed loses them where it
-can.
+read its source text. Patching or setting a private name and reading the page's source are
+counted (see *Counted older faults* below); a new test does none of them, and one that is
+changed loses them where it can.
+
+The page is tested four ways, none of them reading its source: what a `.ts` module exports (an
+area's `words.ts`, a module in `lib/`); a hook, mounted by `frontend/tests/mount.mjs`; a
+component, drawn once to its markup by `frontend/tests/render.mjs` and read narrowly (an element,
+an attribute, a class, the server's own words, never a long stretch of markup); and, for what
+needs a click, an effect or a real layout, a browser flow in `frontend/flows/`, run each night.
 
 - A test's name says what holds, in about 70 characters:
   `test_a_stronger_neighbour_station_is_rejected`; on the page,
@@ -308,6 +319,64 @@ Commented-out code is deleted.
   `npm ci --prefix frontend/lint`, then `npm --prefix frontend/lint run lint`. CI reports what
   it finds without failing yet.
 - The commit checks below run on every commit.
+
+### New code
+
+Older code is counted and only has to get better (*Counted older faults*, below). A line written
+now is held at once, at the commit and again in CI, by `python3 scripts/check_new_code.py` on the
+lines a change adds (a line it moves from elsewhere isn't new):
+
+- Python: no `Any` (`dict[str, Any]` and `Mapping[str, Any]` for JSON and TOML are fine), no
+  `cast()`, no broad or bare `except` that neither raises again nor logs, a new or changed
+  function annotates its parameters and its return, no new module-level state (`global`, or a
+  lowercase name bound to a new list, dict or set), and no `# type: ignore`,
+  `# pyright: ignore` or `# noqa` without its reason after its code. A moved line is new to a
+  rule it didn't break where it came from: an `except` whose log stayed behind, or a function's
+  local list now at module level.
+- The page: no `any` and no `Any` (lib/http.ts's name for it, whose older uses are counted), no
+  `as` cast but `as const`, no non-null `!`, and no `@ts-ignore`, `@ts-expect-error` or
+  `eslint-disable-next-line` without its reason (after ` -- ` for ESLint).
+- The Mac app's shell: no force unwrap, `try!` or `as!` in its sources.
+- No waiver for a whole file, whatever its reason: `@ts-nocheck`, `eslint-disable` without
+  `-line`, a `# type: ignore` before a module's code, `# pyright:` or `# mypy:` settings, and
+  `# ruff: noqa`.
+- Sizes, against `scripts/size_baseline.json`, which lists each function over 80 lines and each
+  file over 600 as they stood when it was written: a listed function may not grow past its line,
+  and a function over 80 lines that isn't listed is new and held; so are a new file over 600
+  lines and a file that grows past 800. A file listed over 800 lines may still grow: each commit
+  that grows one says by how much, and the file's split brings it down. A file's line from 600
+  to 800 only says the file is older, not new: it rises and falls with the file, up to 800.
+
+A function's line in the size list only falls, and so does a file's once its split brings it
+under 800: a commit that leaves one above the code it touches is held, and
+`python3 scripts/check_new_code.py --write` writes the list as measured. A function or a file
+that moves to another file or is renamed takes its line along in the same commit (a function
+renamed in its file keeps its length; a rename and a move together are two commits). The list
+is raised only in a commit that changes nothing but the lists, to no more than the code
+measures, after a merge brought older code in, and it is never removed.
+
+A line that must break a rule ends with a comment that starts with its reason, in words:
+`# allowed: <why>` (`// allowed: <why>` in the page and the shell); a code, a ticket number or a
+placeholder such as TODO is no reason. Every exception accepted, and every ignore or directive
+with its reason, is printed; sizes, annotations and waivers take none. In tests the rules are
+counted and printed, not held, except the ignores, the directives, the waivers and the sizes,
+which hold; annotations and the shell's force unwraps aren't looked at there. Each message names
+the lines, says why the rule holds, how to fix them (the preferred way first) and what is still
+fine; the words are in `scripts/new_code_rules.toml`.
+The page's rules read it with its own parser, so a commit that changes the page needs
+`npm ci --prefix frontend` first.
+
+### One home per job
+
+Some jobs are done in one place, and `scripts/one_home.toml` names each with its home: the page's
+requests (`lib/http.ts` and `lib/auth.ts`), the API's routes (`@route` in `web/v1/table.py`, and
+`web/api.py`), files written whole (`files.write_atomic`), waits in the parts that keep time
+(`clock.pause`), frequency text in the page (`fmtMhz` in `radio/words.ts`) and the page's radio
+confirmations (`confirmKind` and `takeBack` in `lib/confirmations.ts`).
+Doing one elsewhere is counted per file, as the older faults are (below): what older code does
+is listed, and a file that starts doing it fails with its lines, why, and how to fix it. A
+helper that becomes the way to do a job adds its entry in the same commit, with a line that
+does the job elsewhere and one that doesn't.
 
 ### The page
 
@@ -356,6 +425,7 @@ Commented-out code is deleted.
   and CLI, which can do what the page can (or it says why not). Its security is thought
   through; no test holds that. Tests hold the rest (`web/v1/parity.py`, docs/API.md,
   docs/COMMANDS.md, `DESCRIBED` in `frontend/src/lib/router.ts`).
+- A change a person would notice gets its line under Unreleased in [CHANGELOG.md](CHANGELOG.md).
 
 ### Where things live
 
@@ -413,9 +483,10 @@ Commented-out code is deleted.
 
 ## Commit checks
 
-`scripts/commit_checks.py` runs as a `pre-commit` hook once you've run
-`python3 scripts/commit_checks.py install` (a `pre-commit` hook of your own is kept, and it says
-what to add to it). It blocks a commit when:
+`scripts/commit_checks.py` and the import check run in a `pre-commit` hook
+(`python3 scripts/check.py --quick`) once you've run `python3 scripts/commit_checks.py install`
+(a `pre-commit` hook of your own is kept, and it says what to add to it). It blocks a commit
+when an import points up a layer (*Layers and state*), or when:
 
 - the built page doesn't match the page sources being committed;
 - the page's API types (`frontend/src/lib/api-types.ts`) aren't what
@@ -439,12 +510,31 @@ what to add to it). It blocks a commit when:
   stays off the list. A file or a code goes on ruff's per-file ignores in pyproject.toml only
   with its own reason on its line; a finding that must stay is marked where it is, with
   `# noqa: <code>` and its reason. A file the commit renames takes its entries with it under
-  its new name, with nothing beside them.
+  its new name, with nothing beside them;
+- a file breaks one of the counted rules more than `scripts/debt_baseline.json` lists for it,
+  or the list is raised, beyond what the commit moves between files, in a commit that changes
+  anything else (see below);
+- a line it adds breaks a rule for new code, or it makes a function or a file too big
+  (*New code*, above).
+
+**Counted older faults.** `python3 scripts/check_debt.py` counts, per file, where older code
+breaks the rules above: imports of Wavescribe's own modules inside functions, the page files a
+test reads as text, the private names a test patches or sets (the private names tests read are
+shown too, not held), the page's `Any`, and each job done outside its one home. It prints the
+totals, and CI runs it. A count that rises fails, and so does a file that starts breaking a
+rule; a count that falls passes, and `python3 scripts/check_debt.py --update` lowers the list to
+match, never raising a line. When a merge brings in older code,
+`python3 scripts/check_debt.py --write` writes the list as measured, in a commit that changes
+only the lists and raises no line past what the code measures (subject
+`debt: baseline after <what landed>`); the list is never removed. Code moved from one file to
+another takes its lines along in the same commit (`--write` moves them), as long as nothing
+rises overall; a renamed file's line moves to its new name. CI holds every commit of a push to
+the same.
 
 Checks of your own can go in `.git/hooks/pre-commit.local`: the hook runs it afterwards when it
 exists and is executable. Do what a blocked commit says and commit again; don't bypass the hook.
 
-Every pull request runs the same checks on GitHub:
+Every pull request runs the same checks on GitHub, each job its steps of `scripts/check.py`:
 
 - `uv sync --locked`, which fails on a `uv.lock` out of step with pyproject.toml;
 - ruff, and the commit checks over everything it brings at once, not commit by commit
@@ -460,8 +550,11 @@ Every pull request runs the same checks on GitHub:
 - the page's own tests, Prettier, ESLint (what it finds is shown without failing yet; the step
   fails when its tools don't install, ESLint can't run, or its config reaches no .ts or .tsx
   file of the page), and a fresh build of the page compared with the committed one;
+- the rules for new code, over everything the push or pull request adds
+  (`check_new_code.py --base <rev>`, in the page's job, where its parser is installed);
 - the commands in docs/FEATURES.md;
-- a build of the Mac app's shell, as the app build makes it, and `swift test` on it.
+- the Mac app's shell: its format (swift-format from Xcode 27.1, skipped with a warning on a
+  runner without it), a build as the app build makes it, and `swift test` on it.
 
 Each night the tests marked `slow` run on their own (`.github/workflows/nightly.yml`). The same
 night the page flows run: the terms and the first run, Settings, the Radio tab and the feed on

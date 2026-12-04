@@ -64,7 +64,7 @@ EVERYDAY = [
     "O cartão ajuda pessoas em situação de sem abrigo.",  # abrigo
     "Confina pneus ao melhor preço, mude já.",  # confinamento: a brand
     "A Proteção Civil apresentou a nova lei orgânica.",  # everyday news
-    "Um incêndio numa casa em Aveiro deixou quatro desalojados.",  # far away
+    "Um incêndio numa casa na Serra Distante deixou quatro desalojados.",  # far away
     "No debate falou-se do apagão do ano passado.",  # one passing mention
     "O avançado parte para o ataque.",  # football
     "A sala estava cheia de gente.",  # cheia: "full"

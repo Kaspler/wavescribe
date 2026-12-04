@@ -1243,7 +1243,8 @@ class Doctor:
         s = self.serve
         audio_on = not s.no_store and records(s.audio_days) and s.audio_max_gb > 0
         audio_on = audio_on and records(r.get("audio_days", s.audio_days))
-        audio_cap = float(r.get("audio_max_gb", s.audio_max_gb)) * GB
+        max_gb: float = s.audio_max_gb  # serve's option, a float with its default
+        audio_cap = float(r.get("audio_max_gb", max_gb)) * GB
         text_days = r.get("text_days", days_in("text_days", s.text_days) or 0.0)
         stations = len(self._stations(transcribed=True))
         audio_now = tree_bytes(data / "audio") or 0

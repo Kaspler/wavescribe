@@ -1,9 +1,10 @@
 // What to download: one card per thing to download, under it what it does for the person, never one row
 // per job; each model counted once.
 import assert from "node:assert/strict";
-import { readFileSync } from "node:fs";
 import { test } from "node:test";
 import {
+  apartWords,
+  cardFlips,
   doesWords,
   modelCards,
   picksTotal,
@@ -143,19 +144,46 @@ test("on this Mac: no tick, still what it does; a job this Mac can't do or that 
   );
 });
 
-test("the page: a card per model, no per-job Not now, the other models one-of, each job's own choice one press away", () => {
-  const j = readFileSync(new URL("../src/journey/Journey.tsx", import.meta.url), "utf8");
-  assert.match(j, /modelCards\(rest, picks\)\.map\(\(c\) => \(/);
-  assert.doesNotMatch(j, /onClick=\{\(\) => decline\(job\.id, true\)\}>Not now</);
-  assert.match(j, /role="radiogroup"/);
-  assert.match(j, /<input\s+type="radio"\s+name=\{radio\}/);
-  assert.match(
-    j,
-    /\{apart\s+\? "Choose together"\s+: c\.common\.length > 1\s+\? "Or choose for each separately"\s+: "Choose for each separately"\}/,
+test("a card's tick switches its jobs at the server: back on where off, off where no other model is picked", () => {
+  const job = (id, o) => J(id, id, [QWEN, MAD], { declinable: true, declined: false, ...o });
+  const jobs = [
+    job("was-off", { declined: true }),
+    job("only-this"),
+    job("another-too"),
+    job("fixed", { declinable: false }),
+  ];
+  const picks = { "only-this": ["Qwen"], "another-too": ["Qwen", "MADLAD"], fixed: ["Qwen"] };
+  const ids = (on) => cardFlips(jobs, on, "Qwen", picks).map((j) => j.id);
+  assert.deepEqual(ids(true), ["was-off"], "ticked: what was switched off comes back");
+  assert.deepEqual(ids(false), ["only-this"], "unticked: never a job another model still does");
+});
+
+test("the switch is the server's own call, one per job, in order", async (t) => {
+  const { declineJobs } = await import("../src/journey/state.ts");
+  const sent = [];
+  const fetchWas = globalThis.fetch;
+  t.after(() => {
+    globalThis.fetch = fetchWas;
+  });
+  globalThis.fetch = async (url, init) => {
+    sent.push([init.method, url, init.body ?? null]);
+    return new Response("{}", { status: 200 });
+  };
+  await declineJobs([{ id: "summaries" }, { id: "translation" }], true);
+  await declineJobs([{ id: "summaries" }], false);
+  assert.deepEqual(
+    sent.map(([method, url, body]) => [method, url, JSON.parse(body)]),
+    [
+      ["POST", "/api/v1/setup/jobs/summaries", { declined: true }],
+      ["POST", "/api/v1/setup/jobs/translation", { declined: true }],
+      ["POST", "/api/v1/setup/jobs/summaries", { declined: false }],
+    ],
   );
-  assert.match(
-    j,
-    /for \(const j of flips\)\s+await v1\("POST", "\/api\/v1\/setup\/jobs\/\{job\}", \{\s+params: \{ job: j\.id as SetSetupJob\["params"\]\["job"\] \},[^\n]*\s+body: \{ declined: !on \},\s+\}\);/,
-    "unticking switches off through the existing endpoint",
-  );
+});
+
+test("each job's own choice is one press away, and the press says whether it opens or closes it", () => {
+  const opens = [apartWords(false, 1), apartWords(false, 2)];
+  assert.notEqual(opens[0], opens[1], "with other models for all its jobs offered above, an or");
+  for (const o of opens) assert.notEqual(apartWords(true, 2), o, "open, it says it closes");
+  assert.equal(apartWords(true, 1), apartWords(true, 2));
 });

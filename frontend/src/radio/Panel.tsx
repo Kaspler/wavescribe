@@ -25,7 +25,7 @@ import {
 import { LadderRows, OtherFinds } from "./FindLadder";
 import type { Sel } from "./Map";
 import { RxActions, type RxActsOpts } from "./RxMenu";
-import { earLabel, hearBlocked } from "./ear";
+import { earLabel, hearBlocked, NO_EAR } from "./ear";
 import { bandLookLine, type Look } from "./look";
 import {
   focusAfterKeep,
@@ -35,7 +35,7 @@ import {
   keptSaying,
   type MarkFacts,
 } from "./keepMark";
-import { type EarApi, HearButton, hearHere, HearLines } from "./Hear";
+import { type EarApi, HearButton, hearHere, HearLines, HearNotes } from "./Hear";
 import { ListenTick, noFreeWords } from "./need";
 import { TuneFold } from "./HearDetails";
 import { CAUGHT_HASH, EVENTS_HASH, RADIO_HASH } from "./caught";
@@ -57,7 +57,7 @@ import { litStyle } from "./setup/light";
 import { BandActs, useWatches, watchingOf } from "./BandActs";
 import { bandCtx, ctxOn, markCtx, rowCtx } from "./CtxMenu";
 import { ROW_ACTS } from "./ctxItems";
-import { focusSoon } from "./hooks";
+import { focusSoon, useStayHere } from "./hooks";
 import { bandOfWatch, firstWatch, talksSometimes } from "./scan";
 import type { Note } from "../manage/catches";
 import {
@@ -85,6 +85,10 @@ import {
   stayLabel,
   stayTitle,
   stayWords,
+  mhzWords,
+  findNoun,
+  listenFirst,
+  sidebandsFirst,
 } from "./words";
 
 /** Where a kept station stands, in the words its receiver's trouble is told in elsewhere. */
@@ -167,6 +171,8 @@ function factsAt(
     mode,
     cls,
     band: band ? bandLabel(band) : null,
+    voice: band?.note ?? null,
+    auto: band?.auto_note ?? null,
     name,
     cover: coverOf(p.receivers, mhz, mode)?.id ?? null,
     free: p.receivers.find((rx) => p.jobs[rx.id]?.free)?.id ?? null,
@@ -429,6 +435,8 @@ function BandView(p: PanelProps & { band: Band }) {
     privacy: string;
     last: number | null;
     mark: Mark | null;
+    first: { note: string | null } | null;
+    sidebands?: boolean;
   }[] = [
     ...heard.map((h) => {
       const mark = marks.find((m) => sameSignal(m, h.mhz)) ?? null;
@@ -440,6 +448,8 @@ function BandView(p: PanelProps & { band: Band }) {
         privacy: h.privacy,
         last: h.last_heard ?? null,
         mark,
+        first: listenFirst(h),
+        sidebands: h.sidebands,
       };
     }),
     ...marks
@@ -452,8 +462,9 @@ function BandView(p: PanelProps & { band: Band }) {
         privacy: m.privacy,
         last: m.last_seen,
         mark: m,
+        first: null,
       })),
-  ].sort((x, y) => x.mhz - y.mhz);
+  ].sort(sidebandsFirst);
   const here = p.receivers.filter(
     (rx) => rx.span_mhz[0] < b.stop_mhz && rx.span_mhz[1] > b.start_mhz,
   );
@@ -533,7 +544,9 @@ function BandView(p: PanelProps & { band: Band }) {
               const st = k && keptOf(p, k),
                 look = h.mark ? (p.looks[h.mark.id] ?? null) : null;
               const sub = [
-                k ? `Your station · ${st!.words}` : rowState(h.privacy, look, p.policies),
+                k && st
+                  ? `Your station · ${st.words}`
+                  : (h.first?.note ?? rowState(h.privacy, look, p.policies)),
                 look ? null : agoWords(h.last),
               ]
                 .filter(Boolean)
@@ -543,30 +556,30 @@ function BandView(p: PanelProps & { band: Band }) {
                 : { t: "freq", mhz: h.mhz };
               const pick = () => p.onSel(sel);
               const open = !look?.dismiss;
-              // Hear it from the one rule (hearHere), where it asks nothing first and a receiver can take it
-              const hh = open
-                ? hearHere({
-                    ear: p.ear,
-                    mhz: h.mhz,
-                    f: fmtMhz(h.mhz, b.mode),
-                    mode: b.mode,
-                    name: nm || null,
-                    cover: coverOf(p.receivers, h.mhz, b.mode)?.id ?? null,
-                    cls: b.privacy,
-                    policies: p.policies,
-                    receivers: p.receivers,
-                    jobs: p.jobs,
-                    ok: false,
-                  })
-                : null;
+              // Hear it from the one rule (hearHere), where it asks nothing first and a receiver can
+              // take it: a ghost's frequency too, which can still be tuned
+              const hh = hearHere({
+                ear: p.ear,
+                mhz: h.mhz,
+                f: fmtMhz(h.mhz, b.mode),
+                mode: b.mode,
+                name: nm || null,
+                cover: coverOf(p.receivers, h.mhz, b.mode)?.id ?? null,
+                cls: b.privacy,
+                policies: p.policies,
+                receivers: p.receivers,
+                jobs: p.jobs,
+                ok: false,
+              });
               const playing = hh?.hv?.state === "playing";
               const canHear =
                 !!hh?.hv &&
                 !hh.tick &&
                 !p.ear.paused &&
                 (playing || (hh.hp.cover != null && !hh.hp.busy(hh.hp.cover)) || hh.hp.reachable);
+              // a signal to hear first: Hear it is its one act, never Add
               const facts =
-                !k && open && (!look || look.keep)
+                !k && open && !h.first && (!look || look.keep)
                   ? {
                       ...factsAt(p, h.mhz, b.mode, h.privacy, b, nm || null),
                       playing: hh?.hv?.state === "playing",
@@ -645,6 +658,7 @@ function BandView(p: PanelProps & { band: Band }) {
         ) : (
           <p className="rd-hint">Nothing heard here yet.</p>
         )}
+        {p.ear.m.missing === true && <p className="rd-hint">{NO_EAR}</p>}
       </section>
     </div>
   );
@@ -696,7 +710,7 @@ function FreqView(p: PanelProps & { mhz: number; mark?: Mark | null; want?: stri
           ? "Was on the air here"
           : m
             ? kindTitle(m.kind)
-            : "Unnamed station"));
+            : `Unnamed ${findNoun(p.mhz)}`));
   // ignoring it: as the server answered last, until the marks say so too
   const [ignoredNow, setIgnoredNow] = useState<{ id: number; on: boolean } | null>(null);
   const ignored = m ? (ignoredNow?.id === m.id ? ignoredNow.on : m.ignored) : false;
@@ -711,7 +725,9 @@ function FreqView(p: PanelProps & { mhz: number; mark?: Mark | null; want?: stri
   const f = fmtMhz(p.mhz, mode);
   // Add as a station: as its kind's rule offers it, never once kept; through the one Keep, which
   // asks its own tick where the kind asks first and answers a move's question itself
-  const keepOn = !k && !look?.dismiss && (!look || look.keep);
+  // a signal to hear first (the server's listen_first): its note said, Hear it its one act
+  const first = k ? null : listenFirst(h);
+  const keepOn = !k && !first && !look?.dismiss && (!look || look.keep);
   const [ok, setOk] = useState(false);
   // what Hear it and Keep still need, pointed at when pressed: the tick, or a receiver free
   const told = useTold();
@@ -731,6 +747,7 @@ function FreqView(p: PanelProps & { mhz: number; mark?: Mark | null; want?: stri
     tick: hearTick,
     warning,
     fact: hearFact,
+    note: hearNote,
     hp,
     hv,
   } = hearHere({
@@ -745,7 +762,6 @@ function FreqView(p: PanelProps & { mhz: number; mark?: Mark | null; want?: stri
     receivers: p.receivers,
     jobs: p.jobs,
     ok,
-    gone: !!look?.dismiss,
     classOf: classAt,
     fmt: fmtAt,
     nameAt,
@@ -768,16 +784,9 @@ function FreqView(p: PanelProps & { mhz: number; mark?: Mark | null; want?: stri
   // moment: the ladder's stay_teaches says which) is a quiet link under them, or the one button
   // where neither is offered
   const stay = !!lad?.swept && !cover && !k && !look?.dismiss && (lad.rung ?? 0) < 4;
-  const [staying, setStaying] = useState(false);
-  const stayHere = async () => {
-    if (!facts.free) return told.tell("rd-freq-free");
-    setStaying(true);
-    try {
-      await p.onMove(facts.free, p.mhz);
-    } finally {
-      setStaying(false);
-    }
-  };
+  const [staying, stayHere] = useStayHere(facts.free, p.mhz, p.onMove, () =>
+    told.tell("rd-freq-free"),
+  );
   const shapeLink = stay && (!!hv || offer);
   // no receiver free to take it: said under the buttons from the start, as a problem once pressed
   const noFree =
@@ -830,11 +839,12 @@ function FreqView(p: PanelProps & { mhz: number; mark?: Mark | null; want?: stri
         <h2 tabIndex={-1} {...ctx}>
           {title}
         </h2>
-        <span className="num rd-mono" data-copy={`${f} MHz`}>
-          {f} MHz
+        <span className="num rd-mono" data-copy={`${f} MHz`} title={`${f} MHz`}>
+          {mhzWords(p.mhz, mode, b?.id)}
         </span>
       </div>
       {lad ? <LadderRows lad={lad} /> : <p className="rd-what">{what}</p>}
+      {first?.note && <p className="rd-what rd-first">{first.note}</p>}
       <RdsHere station={k?.id ?? null} ear={p.ear} mhz={p.mhz} />
       {look && <p className={`rd-mstate${look.isNew ? " new" : ""}`}>{look.words}</p>}
       <p className="rd-where">
@@ -850,7 +860,8 @@ function FreqView(p: PanelProps & { mhz: number; mark?: Mark | null; want?: stri
       {(k || !look?.dismiss) && !(hv?.state === "playing" && !k) && (
         <KeepLine text={keepText(cls, k ? "kept" : "hand", p.policies, p.retention)} />
       )}
-      {look?.dismiss ? (
+      {/* a ghost: Hear it as anywhere (its frequency can still be tuned), and Forget it */}
+      {look?.dismiss && (
         <div className="rd-actions">
           <Button
             variant="secondary"
@@ -862,95 +873,96 @@ function FreqView(p: PanelProps & { mhz: number; mark?: Mark | null; want?: stri
           </Button>
           <span className="rd-hint">It shows again if it comes back on the air.</span>
         </div>
-      ) : (
-        <div className="rd-block">
-          {asks && (
-            <ListenTick
-              id="rd-freq-tick"
-              says={asks}
-              warning={warning}
-              checked={ok}
-              onChange={setOk}
-              told={told}
-            />
-          )}
-          {fact && <p className="rd-fact">{fact}</p>}
-          {(stay || hv || offer || k) && (
-            <div className="rd-actions">
-              {stay && offer ? (
-                <>
-                  {keepBtn}
-                  {hearBtn}
-                </>
-              ) : (
-                <>
-                  {hearBtn}
-                  {keepBtn}
-                </>
-              )}
-              {stay && !shapeLink && (
-                <Button
-                  variant="secondary"
-                  icon="pin"
-                  data-act="stay"
-                  busy={staying}
-                  onClick={stayHere}
-                  title={stayTitle(lad!.stay_teaches)}
-                >
-                  {stayLabel(lad!.stay_teaches)}
-                </Button>
-              )}
-              {k && (
-                <a className="rd-link" href={`#/s/${encodeURIComponent(k.id)}`}>
-                  Read
-                </a>
-              )}
-              {!k && <SaveHere mhz={p.mhz} name={name || null} />}
-            </div>
-          )}
-          {hv && <HearLines {...hp} view={hv} onMove={p.onMove} onNearest={toNearest} />}
-          {offer && mark && mark.note !== KEEP_PLAYING && <p className="rd-hint">{mark.note}</p>}
-          {shapeLink ? (
-            <p className="rd-hint rd-stay">
-              <button
-                type="button"
-                className="rd-link"
+      )}
+      <div className="rd-block">
+        {asks && (
+          <ListenTick
+            id="rd-freq-tick"
+            says={asks}
+            warning={warning}
+            checked={ok}
+            onChange={setOk}
+            told={told}
+          />
+        )}
+        {fact && <p className="rd-fact">{fact}</p>}
+        {p.ear.m.missing === true && <p className="rd-hint">{NO_EAR}</p>}
+        {(stay || hv || offer || k) && (
+          <div className="rd-actions">
+            {stay && offer ? (
+              <>
+                {keepBtn}
+                {hearBtn}
+              </>
+            ) : (
+              <>
+                {hearBtn}
+                {keepBtn}
+              </>
+            )}
+            {stay && !shapeLink && (
+              <Button
+                variant="secondary"
+                icon="pin"
                 data-act="stay"
-                aria-busy={staying || undefined}
-                onClick={() => void (staying || stayHere())}
+                busy={staying}
+                onClick={stayHere}
                 title={stayTitle(lad!.stay_teaches)}
               >
                 {stayLabel(lad!.stay_teaches)}
-              </button>
-              {facts.free && <> · {stayWords(facts.free)}</>}
-            </p>
-          ) : (
-            stay && facts.free && <p className="rd-hint">{stayWords(facts.free)}</p>
-          )}
-          {noFree && (
-            <NeedLine
-              key={told.key("rd-freq-free")}
-              need={{
-                id: "rd-freq-free",
-                say: noFreeWords(
-                  p.receivers.map((rx) => rx.id),
-                  p.jobs,
-                ),
-              }}
-              told={told.is("rd-freq-free")}
-            />
-          )}
-          {hv?.state === "playing" && p.ear.m.ear && (
-            <TuneFold
-              ear={p.ear}
-              e={p.ear.m.ear}
-              band={b ?? null}
-              tick={hp.tick}
-              label={earLabel(name || null, f)}
-            />
-          )}
-        </div>
-      )}
+              </Button>
+            )}
+            {k && (
+              <a className="rd-link" href={`#/s/${encodeURIComponent(k.id)}`}>
+                Read
+              </a>
+            )}
+            {!k && <SaveHere mhz={p.mhz} name={name || null} />}
+          </div>
+        )}
+        {hv && <HearNotes notes={[hearNote, m?.hear_note ?? h?.hear_note]} />}
+        {hv && <HearLines {...hp} view={hv} onMove={p.onMove} onNearest={toNearest} />}
+        {offer && mark && mark.note !== KEEP_PLAYING && <p className="rd-hint">{mark.note}</p>}
+        {shapeLink ? (
+          <p className="rd-hint rd-stay">
+            <button
+              type="button"
+              className="rd-link"
+              data-act="stay"
+              aria-busy={staying || undefined}
+              onClick={() => void (staying || stayHere())}
+              title={stayTitle(lad!.stay_teaches)}
+            >
+              {stayLabel(lad!.stay_teaches)}
+            </button>
+            {facts.free && <> · {stayWords(facts.free)}</>}
+          </p>
+        ) : (
+          stay && facts.free && <p className="rd-hint">{stayWords(facts.free)}</p>
+        )}
+        {noFree && (
+          <NeedLine
+            key={told.key("rd-freq-free")}
+            need={{
+              id: "rd-freq-free",
+              say: noFreeWords(
+                p.receivers.map((rx) => rx.id),
+                p.jobs,
+              ),
+            }}
+            told={told.is("rd-freq-free")}
+          />
+        )}
+        {hv?.state === "playing" && p.ear.m.ear && (
+          <TuneFold
+            ear={p.ear}
+            e={p.ear.m.ear}
+            band={b ?? null}
+            tick={hp.tick}
+            label={earLabel(name || null, f)}
+          />
+        )}
+      </div>
       {m && !k && !look?.dismiss && (
         // ignoring only stops its New: it stays on the scale and its ladder goes on
         <p className="rd-hint rd-ign">

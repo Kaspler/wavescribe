@@ -1,6 +1,7 @@
 #!/usr/bin/env python3
 # SPDX-License-Identifier: Apache-2.0
-"""Checks that run before every commit, as a git pre-commit hook (`commit_checks.py install`).
+"""Checks that run before every commit, in the git pre-commit hook (`commit_checks.py install`),
+which runs `scripts/check.py --quick`: these and the import check.
 
 1. **The built page is committed and fresh.** Once `frontend/` exists, the build output in
    `src/wavescribe/web/dist/` must be committed with it, built from exactly the sources being
@@ -31,13 +32,27 @@
 7. **The page's API types match the API's description.** frontend/src/lib/api-types.ts is what
    `scripts/openapi_types.py` makes of docs/openapi.json, never edited by hand. The build erases
    types, so the file is no page source for check 1: a change of the API needs no page rebuild.
+8. **Older code's counted faults only fall.** A file the commit changes breaks no rule
+   scripts/check_debt.py counts more than scripts/debt_baseline.json lists for it. The list
+   is raised only in a commit that changes nothing but the lists, to no more than the code
+   measures there (`check_debt.py --write`, after a merge brought older code in), or as much as
+   the commit lowers it elsewhere: code moved from one file to another takes its lines along. A
+   file the commit renames has its line moved to its new name in the same commit. The list is
+   never removed.
+9. **New lines keep the rules for new code.** What the commit adds keeps CONTRIBUTING.md's
+   "New code" rules (scripts/check_new_code.py): types, ignores, waivers, broad excepts,
+   module-level state and force unwraps on the lines it adds, and the sizes of the functions
+   and files it touches against scripts/size_baseline.json, which is kept as the debt list is.
+   In CI the page job holds a whole push or pull request to them, where the page's parser is
+   installed.
 
 Checks of your own (anything local to your clone) can go in `.git/hooks/pre-commit.local`: the
-installed hook runs it after these when it exists and is executable.
+installed hook runs it after these when it exists and is executable. On a checkout from before
+scripts/check.py, the hook runs these checks alone.
 
 Usage:
   commit_checks.py install        Install the pre-commit hook.
-  commit_checks.py check          Checks 1-7 on the staged commit (the pre-commit hook).
+  commit_checks.py check          Checks 1-9 on the staged commit (the pre-commit hook).
   commit_checks.py check --base REV
                                   The same on what is checked out, with check 2 on everything
                                   that changed since commit REV (CI: a pull request or a push).
@@ -56,6 +71,7 @@ import sys
 import tomllib
 from email.parser import HeaderParser
 from pathlib import Path
+from types import ModuleType
 
 FRONTEND = "frontend"
 LINT = f"{FRONTEND}/lint"  # the page's lint tools: never in the build, so no page source
@@ -79,10 +95,13 @@ API_TYPES = f"{FRONTEND}/src/lib/api-types.ts"
 TYPES_COMMAND = "python3 scripts/openapi_types.py"
 EMPTY_TREE = "4b825dc642cb6eb9a060e54bf8d69288fbee4904"
 HOOK_MARKER = "# installed by scripts/commit_checks.py"
-RUN = 'exec python3 -I "$(git rev-parse --show-toplevel)/scripts/commit_checks.py"'
-# The hook runs the checks, then the clone's own `.git/hooks/pre-commit.local` if there is one.
+TOP = 'top="$(git rev-parse --show-toplevel)"'
+# The hook runs scripts/check.py's quick steps (these checks alone on a checkout without it),
+# then the clone's own `.git/hooks/pre-commit.local` if there is one.
 HOOKS = {
-    "pre-commit": f"{RUN.removeprefix('exec ')} check || exit 1\n"
+    "pre-commit": f"{TOP}\n"
+    'if [ -f "$top/scripts/check.py" ]; then python3 -I "$top/scripts/check.py" --quick || exit 1\n'
+    'else python3 -I "$top/scripts/commit_checks.py" check || exit 1; fi\n'
     '[ -x "$0.local" ] && exec "$0.local" "$@"\nexit 0',
 }
 
@@ -173,11 +192,11 @@ class Repo:
             return False
         return True
 
-    def renamed(self) -> dict[str, str]:
-        """Each file the commit renames: its new path → its old one."""
-        out = self.git(
-            "diff", "--cached", "-M", "--name-status", "-z", "--diff-filter=R", self.base()
-        )
+    def renamed(self, *between: str) -> dict[str, str]:
+        """Each file the commit renames (or commit ``between[1]`` renames from ``between[0]``): its
+        new path → its old one."""
+        against = list(between) if between else ["--cached", self.base()]
+        out = self.git("diff", "-M", "--name-status", "-z", "--diff-filter=R", *against)
         fields = [f for f in out.split("\0") if f]
         return {fields[i + 2]: fields[i + 1] for i in range(0, len(fields) - 2, 3)}
 
@@ -769,8 +788,219 @@ def check_lists(repo: Repo) -> list[str]:
     return problems
 
 
+# ---- older code's counted faults ----
+
+DEBT_LIST = "scripts/debt_baseline.json"
+LISTS = frozenset({DEBT_LIST, "scripts/size_baseline.json"})  # a commit of only these raises them
+
+
+def check_debt_module() -> ModuleType:
+    """scripts/check_debt.py, beside this file (the hook runs isolated: no import path)."""
+    return script_module("check_debt")
+
+
+def script_module(name: str) -> ModuleType:
+    """A script beside this file, loaded as a module; its own siblings import as it runs (the
+    hook runs isolated, with no import path of its own)."""
+    here = str(Path(__file__).resolve().parent)
+    if here not in sys.path:
+        sys.path.insert(0, here)
+    path = Path(here) / f"{name}.py"
+    spec = importlib.util.spec_from_file_location(name, path)
+    if spec is None or spec.loader is None:
+        raise ImportError(f"can't load {path}")
+    module = importlib.util.module_from_spec(spec)
+    sys.modules[spec.name] = module  # its dataclass looks itself up there
+    spec.loader.exec_module(module)
+    return module
+
+
+def debt_raised(who: str, up: list[str]) -> str:
+    return (
+        f"{who} raises {DEBT_LIST} for {shown(up)} and changes more than it. The counts only "
+        "fall. After a merge or a pick brought older code in, raise them in a commit that changes "
+        "only the list (`python3 scripts/check_debt.py --write`, subject "
+        "`debt: baseline after <what landed>`)."
+    )
+
+
+def debt_over(who: str, over: list[str]) -> str:
+    return (
+        f"{who} raises {DEBT_LIST} above what the code measures, for {shown(over)}. A commit of "
+        "only the lists writes them as measured: `python3 scripts/check_debt.py --write`."
+    )
+
+
+def debt_removed(who: str) -> str:
+    return (
+        f"{who} removes {DEBT_LIST}. The counts only fall: keep the list, and lower it with "
+        "`python3 scripts/check_debt.py --update`."
+    )
+
+
+def debt_list_before(repo: Repo, parent: str) -> str | None:
+    """The list in commit ``parent``, or the last one its history had: one removed is held to
+    that when it comes back."""
+    try:
+        return repo.git("show", f"{parent}:{DEBT_LIST}")
+    except subprocess.CalledProcessError:
+        pass
+    try:
+        touched = repo.git("rev-list", "-1", parent, "--", DEBT_LIST).strip()
+        return repo.git("show", f"{touched}^:{DEBT_LIST}") if touched else None
+    except subprocess.CalledProcessError:
+        return None
+
+
+def debt_list_held(
+    repo: Repo, debt: ModuleType, who: str, rev: str, parent: str, files: set[str]
+) -> list[str]:
+    """The list as commit ``rev`` ("" the index) leaves it against ``parent``'s, or the last one
+    its history had: never removed, and in a commit of only the lists never raised past what
+    the code measures there."""
+    was = debt_list_before(repo, parent)
+    if was is None or DEBT_LIST not in files:
+        return []
+    try:
+        now = repo.git("show", f"{rev}:{DEBT_LIST}")
+    except subprocess.CalledProcessError:
+        return [debt_removed(who)]
+    if not files <= LISTS:
+        return []  # the commit's own losses must pay: debt.raised
+    over = debt.above(debt.parse(was), debt.parse(now), debt.measured_at(repo.root, rev))
+    return [debt_over(who, over)] if over else []
+
+
+def debt_gone(
+    repo: Repo,
+    debt: ModuleType,
+    older: str,
+    newer: str | None,
+    paths: set[str],
+    renamed: dict[str, str],
+) -> dict:
+    """What the watched ``paths`` lost from commit ``older`` to ``newer`` (None: the index), per
+    counted rule; a renamed file is measured under its old name before."""
+
+    def show(rev: str | None, path: str) -> str | None:
+        try:
+            return repo.git("show", f"{rev or ''}:{path}")
+        except subprocess.CalledProcessError:
+            return None
+
+    def pages(rev: str | None) -> frozenset[str]:
+        listed = repo.git("ls-tree", "-r", "--name-only", "-z", rev, "--", debt.PAGE) if rev else ""
+        found = listed.split("\0") if rev else list(repo.blobs(debt.PAGE))
+        return frozenset(f.removeprefix(debt.PAGE) for f in found if f)
+
+    before = {p: t for p in paths if (t := show(older, renamed.get(p, p))) is not None}
+    after = {p: t for p in paths if (t := show(newer, p)) is not None}
+    return debt.lost(debt.measure(before, pages(older)), debt.measure(after, pages(newer)))
+
+
+def watched_by(debt: ModuleType, paths: set[str]) -> set[str]:
+    return {p for p in paths if any(rule.watches(p) for rule in debt.RULES)}
+
+
+def debt_raised_since(repo: Repo, debt: ModuleType) -> list[str]:
+    """CI: each commit since ``--base`` that changes the list and more, held against its parent
+    as the hook holds a commit; a pick or a fast-forward ran no hook. A merge brings commits the
+    range holds one by one, so it is passed over."""
+    problems = []
+    for commit in repo.git("rev-list", "--reverse", "--no-merges", f"{repo.against}..HEAD").split():
+        try:
+            parent = repo.git("rev-parse", "--verify", "-q", f"{commit}^1").strip()
+            files = set(repo.git("diff", "--name-only", "-z", parent, commit).split("\0")) - {""}
+        except subprocess.CalledProcessError:
+            continue  # a first commit
+        held = debt_list_held(repo, debt, f"Commit {commit[:9]}", commit, parent, files)
+        problems += held
+        if held or DEBT_LIST not in files or files <= LISTS:
+            continue
+        was = debt_list_before(repo, parent)
+        if was is None:
+            continue  # the list begins here
+        now = repo.git("show", f"{commit}:{DEBT_LIST}")
+        renamed = repo.renamed(parent, commit)
+        paths = watched_by(debt, files)
+        gone = debt_gone(repo, debt, parent, commit, paths, renamed)
+        if up := debt.raised(debt.parse(was), debt.parse(now), renamed, gone, paths):
+            problems.append(debt_raised(f"Commit {commit[:9]}", up))
+    return problems
+
+
+def check_debt(repo: Repo) -> list[str]:
+    """The files the commit changes break no counted rule more than the list says, and the list
+    is raised only in a commit of its own, or as much as the commit's own files lost in it (a
+    move). In CI (``--base``) each commit of the range is held so; the CI job runs the whole
+    check besides."""
+    after = repo.read(DEBT_LIST)
+    if after is None and debt_list_before(repo, repo.base()) is None:
+        return []  # not counted here
+    debt = check_debt_module()
+    if not repo.against and (
+        held := debt_list_held(repo, debt, "The commit", "", "HEAD", repo.changed())
+    ):
+        return held
+    if after is None:
+        return []  # not counted here
+    listed, changed, renamed = debt.parse(after), repo.changed(), repo.renamed()
+    watched = watched_by(debt, changed)
+    gone = debt_gone(repo, debt, repo.base(), None, watched, renamed)
+    problems = []
+    before = debt_list_before(repo, repo.base())
+    if repo.against:
+        problems += debt_raised_since(repo, debt)
+    elif before is not None and not changed <= LISTS:
+        up = debt.raised(debt.parse(before), listed, renamed, gone, watched)
+        problems += [debt_raised("The commit", up)] if up else []
+    left = {new: old for new, old in renamed.items() for x in listed.values() if old in x}
+    if left:
+        problems.append(
+            f"{DEBT_LIST} still lists under its old name what the commit renames: "
+            f"{shown([f'{old} (now {new})' for new, old in sorted(left.items())])}. Move each "
+            "line to the new name (`python3 scripts/check_debt.py --write` does it), so that CI "
+            "finds it there."
+        )
+    watched -= set(left)
+    texts = {path: text for path in sorted(watched) if (text := repo.read(path)) is not None}
+    if texts:
+        pages = frozenset(path.removeprefix(debt.PAGE) for path in repo.blobs(debt.PAGE))
+        measured = debt.measure(texts, pages)
+        moves = debt.moved(listed, measured, watched, gone)
+        for rule, path, line in debt.rises(listed, measured, set(texts)):
+            advice = debt.advice(rule, path, texts.get(path))
+            if rule.key in moves:
+                advice = (
+                    " It moved here from another file this commit changes: "
+                    "`python3 scripts/check_debt.py --write` moves its line with it."
+                )
+            problems.append(f"{line} (CONTRIBUTING.md, {rule.where}).{advice}")
+    return problems
+
+
+def check_new_code(repo: Repo) -> list[str]:
+    """What the commit adds keeps the rules for new code (scripts/check_new_code.py); what it
+    accepted, and what it counts, is printed either way. In CI (``--base``) the page job runs
+    the script on the whole range, after installing the page's parser."""
+    if repo.against or not Path(__file__).with_name("check_new_code.py").is_file():
+        return []  # in CI, the page job's; or a tree without it
+    held, said = script_module("check_new_code").run(repo.root, None)
+    if said:
+        print("\n".join(said))
+    return held
+
+
+def hooks_at(repo: Repo) -> Path:
+    return repo.root / repo.git("rev-parse", "--git-path", "hooks").strip()
+
+
+def hook_text(name: str) -> str:
+    return f"#!/bin/sh\n{HOOK_MARKER}\n{HOOKS[name]}\n"
+
+
 def install(repo: Repo) -> list[str]:
-    hooks = repo.root / repo.git("rev-parse", "--git-path", "hooks").strip()
+    hooks = hooks_at(repo)
     hooks.mkdir(parents=True, exist_ok=True)
     notes = []
     for name, command in HOOKS.items():
@@ -778,10 +1008,26 @@ def install(repo: Repo) -> list[str]:
         if target.exists() and HOOK_MARKER not in target.read_text(errors="replace"):
             notes.append(f"kept your own {target}: add `{command}` to it yourself")
             continue
-        target.write_text(f"#!/bin/sh\n{HOOK_MARKER}\n{command}\n")
+        target.write_text(hook_text(name))
         target.chmod(0o755)
         notes.append(f"installed {target}")
     return notes
+
+
+def stale_hooks(repo: Repo) -> list[str]:
+    """The hooks `install` wrote that differ from what it writes now: older ones."""
+    found = []
+    for name in HOOKS:
+        try:
+            text = (hooks_at(repo) / name).read_text(errors="replace")
+        except OSError:
+            continue
+        if HOOK_MARKER in text and text != hook_text(name):
+            found.append(
+                f"The installed {name} hook is older than this checkout's: "
+                "run `python3 scripts/commit_checks.py install` to update it."
+            )
+    return found
 
 
 # ---- entry points ----
@@ -796,6 +1042,8 @@ def run_checks(repo: Repo) -> list[str]:
         + check_features(repo)
         + check_formatting(repo)
         + check_lists(repo)
+        + check_debt(repo)
+        + check_new_code(repo)
     )
 
 
@@ -842,6 +1090,8 @@ def main(argv: list[str]) -> int:
         print(f"wrote {stamp(repo).relative_to(repo.root)}")
         return 0
     if mode == "check":
+        for note in stale_hooks(repo) if base is None else []:
+            print(note, file=sys.stderr)
         problems = run_checks(repo)
     else:
         print(__doc__, file=sys.stderr)

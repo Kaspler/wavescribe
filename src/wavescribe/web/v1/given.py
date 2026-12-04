@@ -97,7 +97,7 @@ def aimed(
     """Refuse (``not_given``) a request aimed at ``hz`` (a channel ``width_hz`` wide, as a scan
     hears it) when its kind of radio isn't given; nothing when it is, or ``hz`` is no number
     (the body's own checks answer that), or a fact rules ``act`` out on that kind for every
-    token (``offers.offer``: digital radio is never played), which the act's own refusal says."""
+    token (``offers.offer``), which the act's own refusal says."""
     if classes is None or not _number(hz):
         return
     kind = privacy_of(float(hz), region, width_hz)
@@ -183,8 +183,9 @@ def event_out(app: Any, classes: Kinds, event: dict[str, Any]) -> dict[str, Any]
 
 def hidden_stations(app: Any, classes: Kinds) -> dict[str, str]:
     """The stations of a kind of radio not given, id -> name: none to the request, in every
-    answer, and an id route answers as for no such station."""
-    if classes is None:
+    answer, and an id route answers as for no such station. A run without settings (no
+    ``app``) has none: only routes that need no token answer there."""
+    if classes is None or app is None:
         return {}
     return {s.id: s.name for s in app.config.stations if not kind_given(classes, s.privacy)}
 
@@ -192,8 +193,8 @@ def hidden_stations(app: Any, classes: Kinds) -> dict[str, str]:
 def reach_said(app: Any, classes: Kinds) -> dict[str, str]:
     """Each station's out-of-reach sentence as kept (the page's, which says where its receiver
     sits) -> as a request given the kinds ``classes`` may be told it
-    (``config.out_of_reach_words``), where the two differ."""
-    if classes is None:
+    (``config.out_of_reach_words``), where the two differ; none in a run without settings."""
+    if classes is None or app is None:
         return {}
     out: dict[str, str] = {}
     for s in app.config.stations:

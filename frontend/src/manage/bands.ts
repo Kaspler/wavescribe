@@ -8,8 +8,23 @@ export interface Band {
   name: string;
   start_mhz: number;
   stop_mhz: number;
-  /** Whether the receiver's tuner reaches all of it. */
+  /** Whether a receiver here reaches all of it. */
   tunable: boolean;
+  /** The receivers that reach all of it, where the server says. */
+  tunable_by?: string[];
+  /** Why no receiver here reaches it, in the server's words; null where one does. */
+  reach_note?: string | null;
+  /** "ssb" where voice is mostly single sideband, which isn't demodulated: AM gives noise there. */
+  voice?: "ssb" | null;
+  /** What a listener should know first there, in the server's words (single sideband); null for
+   * nothing. */
+  note?: string | null;
+  /** Where scans offer nothing found yet (medium wave): how to add a station there, in the
+   * server's words; null elsewhere. */
+  finds_note?: string | null;
+  /** What leaving the language to be detected does here, in the server's words (below 30 MHz:
+   * noise comes out as words); null elsewhere. */
+  auto_note?: string | null;
   /** "wfm", "nfm" or "am"; null for a digital band, which gives only noise. */
   mode: string | null;
   /** broadcast, amateur, utility, private or digital: decides what is kept and what asks first. */
@@ -49,6 +64,70 @@ const NAMES: Record<string, { name: string; label?: string }> = {
   adsb: { name: "Aircraft positions" },
   gnss: { name: "Satellite navigation", label: "Satnav" },
 };
+
+/** The shortwave and HF bands, by family (bands.toml's ids). */
+export const SW_IDS = [
+  ...["120", "90", "75", "60", "49", "41", "31", "25", "22", "19", "16", "15", "13", "11"].map(
+    (m) => `sw-${m}m`,
+  ),
+  "sw-75m-asia",
+  "sw-41m-americas",
+];
+export const HAM_HF_IDS = [
+  "160m",
+  "160m-wide",
+  "80m",
+  "80m-americas",
+  "80m-asia",
+  "60m",
+  "40m",
+  "40m-americas",
+  "30m",
+  "20m",
+  "17m",
+  "15m",
+  "12m",
+  "10m",
+];
+export const SHIPS_HF_IDS = ["4", "6", "8", "12", "16", "22"].map((n) => `marine-hf-${n}`);
+export const AIR_HF_IDS = ["3", "3-4", "4", "5", "6", "8", "10", "11", "13", "18", "22"].map(
+  (n) => `air-hf-${n}`,
+);
+
+/** Medium wave, shortwave and the rest of HF: less tried, so tagged as the page tags what is
+ * (a Tag with this word, as mesh alerts are), beside the band's name and the tuner line. */
+export const EXPERIMENTAL = "experimental";
+const MW_SW = new Set([
+  "mw",
+  "mw-americas",
+  ...SW_IDS,
+  ...HAM_HF_IDS,
+  ...SHIPS_HF_IDS,
+  ...AIR_HF_IDS,
+]);
+const KHZ_FIRST = new Set(["mw", "mw-americas", ...SW_IDS]);
+/** Whether a band (by id) is medium wave or shortwave broadcasting, where a place is said in kHz
+ * first ("6070 kHz"). */
+export const khzFirst = (id: string | null | undefined): boolean => !!id && KHZ_FIRST.has(id);
+/** Whether a band (by id) is medium wave or shortwave. */
+export const mwSw = (id: string): boolean => MW_SW.has(id);
+
+/** Shortwave and the rest of HF: each family's name, and on the dial its band's metres, or its
+ * MHz where the band is named by them. */
+Object.assign(NAMES, hfNames());
+function hfNames(): Record<string, { name: string; label: string }> {
+  const metres = (id: string) => /(\d+)m/.exec(id)?.[1] ?? id;
+  const mhz = (id: string) => (/-(\d+(?:-\d+)?)$/.exec(id)?.[1] ?? id).replace("-", "–");
+  return Object.fromEntries([
+    ...SW_IDS.map((id) => [id, { name: "Shortwave radio", label: `Shortwave ${metres(id)} m` }]),
+    ...HAM_HF_IDS.map((id) => [id, { name: "Radio amateurs", label: `Amateurs ${metres(id)} m` }]),
+    ...SHIPS_HF_IDS.map((id) => [id, { name: "Ships at sea", label: `Ships ${mhz(id)} MHz` }]),
+    ...AIR_HF_IDS.map((id) => [
+      id,
+      { name: "Aircraft over the ocean", label: `Aircraft ${mhz(id)} MHz` },
+    ]),
+  ]);
+}
 
 /** A band's everyday name ("Walkie-talkies"); a band this page has no name for is named as the
  * plan names it. */

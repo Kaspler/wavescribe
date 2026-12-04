@@ -908,9 +908,10 @@ listen to as well, since nothing has to be transcribed.
 **Alerts in more languages:** notifications use the language set as **Notifications in** under
 Settings → Alerts → **What happens on an alert** (`notify_language`; with none set they are in
 the station's language), and voices speak theirs. To have a station's alerts translated into
-other languages as well, for everyone reading the page or receiving webhooks, set **Translate
-alerts into** for it under **Edit** on its card, or `alert_languages = ["es", "fr"]` in
-`config/stations.toml`. Alerts above *low* are translated into them.
+other languages as well, for everyone reading the page or the feed, set **Translate alerts
+into** for it under **Edit** on its card, or `alert_languages = ["es", "fr"]` in
+`config/stations.toml`. Alerts above *low* are translated into them. A webhook gets an alert in
+the notification and voice languages.
 
 **Alert sounds:** a *high* or *critical* alert's notification plays a sound, its own for each of
 the two. Settings → Alerts → **Alert sound** chooses which: **Valve** (two warm notes, the
@@ -1065,7 +1066,9 @@ metadata only: audio stays on this Mac.
 
 A USB radio receiver (an SDR, "software-defined radio", sold as RTL-SDR and often called a
 dongle): plugged into the Mac with an
-antenna, it lets Wavescribe hear FM stations with no internet, and other radio too.
+antenna, it lets Wavescribe hear FM stations with no internet, and other radio too. An RTL-SDR
+Blog V4 or V4L also reaches medium wave and shortwave (AM), best with a long wire outside
+([Medium wave and shortwave](RADIO.md#medium-wave-and-shortwave)).
 [HARDWARE.md](HARDWARE.md) says what to buy and how to connect it.
 
 Wavescribe opens a receiver only for a station that uses it, a scan or a look around, what you
@@ -1139,7 +1142,7 @@ radio that isn't broadcast is often protected by law:
 | Radio amateurs | 7 days | no | no | yes, without the words | no |
 | Aircraft, ships | 3 days | no | no | no | yes |
 | Walkie-talkies, CB, anything unlisted | nothing | no | no | no | yes |
-| Digital radio (no decoder: no sound or words) | no words; where and when it was found, like broadcast | no | no | no | only to let its finds leave |
+| Digital radio (only noise; nothing decodes it) | no words; where and when it was found, like broadcast | no | no | no | only to let its finds leave |
 
 "Leaves the Mac" means the phone view, the text feed, webhooks, a mesh node and other
 Wavescribes. An alert heard on amateur radio leaves with the rule that matched, the time and the

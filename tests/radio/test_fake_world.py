@@ -344,7 +344,7 @@ def test_the_page_fixture_with_alerts_shows_them_and_sends_them_nowhere() -> Non
     with running(free_port(), pace=False, alerts=True) as f:
         rules = call(f, "GET", "api/v1/rules")
         assert rules["enabled"] and rules["rules"]  # Settings → Alerts has the example's
-        answer = call(f, "POST", "api/notify/test")
+        answer = call(f, "POST", "api/v1/notify/test")
         ran = f.directory / "actions.log"  # what the fixture's stand-ins for macOS's programs ran
         if not platform.IS_MAC:  # elsewhere a notification is only written to the log
             assert answer == {"shown_by": "server", "logged_only": True, "why": LOGGED_ONLY}

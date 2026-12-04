@@ -274,6 +274,26 @@ def test_every_link_to_a_section_of_a_guide_names_one() -> None:
     assert not broken
 
 
+def test_every_link_the_program_gives_to_a_section_of_a_guide_names_one() -> None:
+    """The page's links into a guide (``docUrl("RADIO.md#the-law-where-you-are")``, Help's
+    ``guide:`` lines) and the program's messages that cite one (``docs/RADIO.md#…``) name
+    sections the guide has, so Help opens where it says."""
+    link = re.compile(r"\b([A-Z][A-Z_]+\.md)#([a-z0-9][a-z0-9-]*)")
+    sources = [
+        *(ROOT / "frontend" / "src").rglob("*.ts*"),
+        *(ROOT / "src" / "wavescribe").rglob("*.py"),
+    ]
+    found, broken = 0, []
+    for path in sources:
+        for m in link.finditer(path.read_text(encoding="utf-8")):
+            if m[1] in FILES:
+                found += 1
+                if m[2] not in anchors(m[1]):
+                    broken.append(f"{path.relative_to(ROOT)}: {m[1]}#{m[2]}")
+    assert found > 40, "the program links to few sections: has the pattern changed?"
+    assert not broken
+
+
 def test_every_guide_has_a_title_and_unique_anchors() -> None:
     for g in TRACKED:
         one = guides.read(g.id)

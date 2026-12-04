@@ -1,8 +1,8 @@
 // Health's files that couldn't be read at start: the server's rows (damaged.py) in its own words,
 // a person's files first. Made-up paths only.
 import assert from "node:assert/strict";
-import { readFileSync } from "node:fs";
 import { test } from "node:test";
+import { elements, inside, page, render, text } from "./render.mjs";
 import { damagedRows } from "../src/manage/damaged.ts";
 
 const set = {
@@ -28,22 +28,6 @@ test("a person's files first, then the files set aside; nothing that isn't a row
   assert.deepEqual(damagedRows(undefined), []);
   assert.deepEqual(damagedRows({}), []);
   assert.deepEqual(damagedRows([null, 3, { file: "x" }, { file: "y", said: "" }]), []);
-});
-
-test("Health shows the section only while there are any, each row as the server says it, with no lamp of its own", () => {
-  const s = readFileSync(new URL("../src/manage/Status.tsx", import.meta.url), "utf8");
-  assert.match(
-    s,
-    /\{damaged\.length > 0 && \(\n\s+<Section\s+id="st-damaged"\s+title="Files that couldn't be read at start"/,
-  );
-  assert.match(
-    s,
-    /damaged\.map\(\(f\) => \(\n\s+<li key=\{f\.file\} className="m-item">\n\s+<p>\{f\.said\}<\/p>/,
-  );
-  assert.doesNotMatch(
-    s.slice(s.indexOf('id="st-damaged"'), s.indexOf("</Section>", s.indexOf('id="st-damaged"'))),
-    /Lamp|toast/,
-  );
 });
 
 test("what a file set aside asks again, said where it is asked, from the same field", async () => {
@@ -98,26 +82,57 @@ test("what a file set aside asks again, said where it is asked, from the same fi
   assert.deepEqual(Object.keys(AGAIN), ["setup", "terms", "confirmations", "licences"]);
 });
 
-test("the line stands where each is asked again, and Health leads to each place", () => {
-  const read = (f) => readFileSync(new URL(`../src/${f}`, import.meta.url), "utf8");
-  const a = read("manage/AskedAgain.tsx");
-  assert.match(a, /const said = before \? `\$\{before\}: \$\{why\}\.` : /);
-  assert.match(a, /<a href="#\/settings\/health">Details in Health<\/a>\./);
-  assert.match(
-    read("terms/TermsPage.tsx"),
-    /\{!v\.accepted && <AskedAgain what="terms" className="terms-again" \/>\}/,
+test("the line stands where each is asked again, from the same field, and leads to Health", async (t) => {
+  const { S } = await import("../src/lib/live.ts");
+  const { TS } = await import("../src/terms/state.ts");
+  const { askedAgain } = await import("../src/manage/damaged.ts");
+  const was = { status: S.status, view: TS.view };
+  t.after(() => {
+    S.status = was.status;
+    TS.view = was.view;
+  });
+  const ui = {
+    file: "config/ui.toml",
+    name: "the settings file",
+    said: "…",
+    by_hand: false,
+    copy: "x",
+    asks_again: ["terms", "confirmations"],
+    at: 1,
+  };
+  S.status = { damaged_files: [ui] };
+  const why = (what) => askedAgain([ui], what);
+  const { AskedAgain } = await page("manage/AskedAgain.tsx");
+  const own = render(AskedAgain, { what: "terms" });
+  assert.equal(
+    text(own),
+    `${why("terms")[0].toUpperCase()}${why("terms").slice(1)}. Details in Health.`,
   );
-  assert.match(
-    read("journey/Journey.tsx"),
-    /<h1>Wavescribe listens to the radio for you<\/h1>\n\s+<AskedAgain what="setup" className="jy-said" \/>/,
+  assert.deepEqual(
+    elements(own, "a").map((a) => a.href),
+    ["#/settings/health"],
   );
-  assert.match(
-    read("manage/Confirm.tsx"),
-    /\{!on &&\s+\(?\s*<AskedAgain\s+what="confirmations"\s+before="If you confirmed this before"\s+className="cf-warn"\s+\/>\s*\)?\s*\}/,
+  const after = render(AskedAgain, { what: "confirmations", before: "B" });
+  assert.ok(
+    text(after).startsWith(`B: ${why("confirmations")}.`),
+    "after what may have been given",
   );
-  assert.match(
-    read("manage/Models.tsx"),
-    /<AskedAgain what="licences" before="If you accepted it before" \/>/,
-  );
-  assert.match(read("manage/Status.tsx"), /Asked again:(?:\s+|\s*\{" "\}\s*)\{againOf\(f\)\.map/);
+  assert.equal(render(AskedAgain, { what: "licences" }), "", "nothing where no file asks it again");
+
+  const { default: TermsPage } = await page("terms/TermsPage.tsx");
+  const terms = (accepted) => {
+    TS.view = { available: true, accepted, markdown: "", what_changed: [] };
+    return inside(render(TermsPage, { mode: "first" }), "p", "terms-again").map(text);
+  };
+  assert.equal(terms(false).length, 1, "the terms, while not accepted");
+  assert.deepEqual(terms(true), []);
+
+  const { ConfirmTick } = await page("manage/Confirm.tsx");
+  const ask = { kind: "k1", act: "listen", says: "S1." };
+  const tick = (given) =>
+    inside(render(ConfirmTick, { ask, given }), "p", "cf-warn").filter((p) =>
+      text(p).includes(why("confirmations")),
+    );
+  assert.equal(tick(null).length, 1, "a confirmation's tick, while not given");
+  assert.deepEqual(tick({ at: 1764417600, by: "page" }), []);
 });

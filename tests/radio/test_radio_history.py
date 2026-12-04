@@ -17,7 +17,7 @@ import pytest
 from tests.support.app import Running
 from tests.support.database import by_hand
 from tests.support.fakes.clock import FakeClock
-from tests.support.radio import SKY, A, radio_app, sky, stations  # noqa: F401
+from tests.support.radio import A, radio_app, sky, stations  # noqa: F401 (a fixture)
 from tests.support.wait import wait_for
 from wavescribe.radio import bandplan
 from wavescribe.radio.history import EVENTS_MAX, KEPT_DAYS, History, OnAir, on_air

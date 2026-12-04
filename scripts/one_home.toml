@@ -1,0 +1,101 @@
+# One home per job (CONTRIBUTING.md, "One home per job"): each job below is done in one place,
+# its home, and `pattern` is what doing it anywhere else looks like, on one line with its
+# comment taken off. scripts/check_debt.py counts those lines per file under `under` (files
+# ending in `suffixes`) outside the home; what older code has is listed in debt_baseline.json
+# and only falls. A helper that becomes the way to do a job adds its entry here in the same
+# commit. `bad` and `fine` are a line that does the job outside its home and one that doesn't:
+# tests/tooling/test_one_home.py holds the pattern to both.
+
+[[job]]
+name = "page requests"
+home = ["frontend/src/lib/http.ts", "frontend/src/lib/auth.ts"]
+under = ["frontend/src/"]
+suffixes = [".ts", ".tsx"]
+pattern = '\bfetch\('
+why = "One place adds the token, reads a refusal's code and the terms answer, and turns a failure into an ApiError."
+fixes = [
+  "Call `v1(...)` from lib/http.ts for /api/v1, or `get`, `post` and `del` for the older routes.",
+  "A request of a new kind gets its function in lib/http.ts, and the page calls that.",
+]
+allowed = "`fetch` in lib/http.ts and lib/auth.ts, and in the page's tests."
+bad = 'const r = await fetch("/api/v1/radio");'
+fine = 'const r = await v1("/radio", "get");'
+
+[[job]]
+name = "API routes"
+home = ["src/wavescribe/web/v1/table.py", "src/wavescribe/web/api.py"]
+under = ["src/wavescribe/"]
+suffixes = [".py"]
+pattern = '''\bpath\s*==\s*["']/api/|\bpath\.startswith\(\s*["']/api/'''
+why = "A route declared with `@route` gets its tiers, its refusal codes, the API's description and the agent's tools; a path matched by hand gets none of them."
+fixes = [
+  "Declare it with `@route` in its area's web/v1/ module, its codes in `refusals=` and docs/API.md.",
+]
+allowed = "Paths outside /api: the page's files, the feed."
+bad = 'elif path == "/api/history":'
+fine = '@route("GET", "/radio/history")'
+
+[[job]]
+name = "files written whole"
+home = ["src/wavescribe/files.py"]
+under = ["src/wavescribe/"]
+suffixes = [".py"]
+pattern = '''\bos\.(?:replace|rename)\(|\b\w*(?:tmp|part)\w*\.(?:replace|rename)\(\s*[A-Za-z_]|\bshutil\.move\('''
+why = "`write_atomic` writes beside the file, flushes it to the disk and moves it over: a reader or a crash never finds half a file, and a link put in its place is never written through."
+fixes = [
+  "Write it with `files.write_atomic(path, data)`.",
+  "For a file that arrives in parts (a download, a copy), add the helper to files.py beside `write_atomic`, and use it.",
+]
+allowed = "`str.replace`, and moving a whole folder that is no file Wavescribe keeps."
+bad = "os.replace(tmp, path)"
+fine = 'write_atomic(path, text)'
+
+[[job]]
+name = "waits in the parts that keep time"
+home = ["src/wavescribe/clock.py"]
+under = [
+  "src/wavescribe/pipeline",
+  "src/wavescribe/sources/",
+  "src/wavescribe/radio/",
+  "src/wavescribe/workers/",
+]
+suffixes = [".py"]
+pattern = '\btime\.sleep\(|^\s*from time import\b.*\bsleep\b'
+why = "A part that keeps time waits on its `Clock`: a test gives it time of its own, and a stop ends the wait at once."
+fixes = [
+  "`clock.pause(clock_of(self), seconds, until=stop)`.",
+  "To wait for something to happen, wait on its `threading.Event` with a timeout.",
+]
+allowed = "`time.sleep` elsewhere: a command's own wait, the store's short yield to a writer."
+bad = "time.sleep(0.5)"
+fine = "pause(clock, 0.5, until=stop)"
+
+[[job]]
+name = "frequency text in the page"
+home = ["frontend/src/radio/words.ts"]
+under = ["frontend/src/"]
+suffixes = [".ts", ".tsx"]
+pattern = 'toFixed\(\d\).{0,40}MHz'
+why = "One function writes a frequency as the page writes it everywhere: to the hertz, with no trailing zeros, for the mode."
+fixes = [
+  "`${fmtMhz(mhz, mode)} MHz`, with `fmtMhz` from radio/words.ts.",
+  "For what it doesn't write yet (a range), add a function beside it in radio/words.ts, and use that.",
+]
+allowed = "`toFixed` for anything but a frequency."
+bad = 'return `${mhz.toFixed(3)} MHz`;'
+fine = 'return `${fmtMhz(mhz)} MHz`;'
+
+[[job]]
+name = "radio confirmations"
+home = ["frontend/src/lib/confirmations.ts", "frontend/src/lib/api-types.ts"]
+under = ["frontend/src/"]
+suffixes = [".ts", ".tsx"]
+pattern = '/radio/confirmations/'
+why = "One place gives and takes back the person's confirmation for a kind of radio, and reads the server's answer the same way for every page that asks."
+fixes = [
+  "Call `confirmKind(kind, act)` or `takeBack(kind, act)` from lib/confirmations.ts.",
+  "A confirmation of a new kind gets its function in lib/confirmations.ts, and the page calls that.",
+]
+allowed = "The route in a comment, and in the page's tests."
+bad = 'await v1("POST", "/api/v1/radio/confirmations/{kind}/{act}", ask);'
+fine = 'await confirmKind(kind, "listen");'

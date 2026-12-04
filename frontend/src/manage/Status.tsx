@@ -33,6 +33,8 @@ import { offSaid } from "./off";
 import { WaitingLines } from "./Confirm";
 import { AGAIN, againOf, damagedRows } from "./damaged";
 
+type StatusJson = Any; // allowed: the server status the page shows, read as loosely as before
+
 export function Status() {
   const {
     data: s,
@@ -182,7 +184,7 @@ function KeepingUp() {
   );
 }
 
-function StationHealth({ s }: { s: Any }) {
+export function StationHealth({ s }: { s: StatusJson }) {
   useTopics("status");
   const pl = s.pipeline || {};
   const rows = Object.entries(pl.stations || {}) as [string, Any][];
@@ -512,7 +514,7 @@ function OutputHealth({ outs }: { outs: Record<string, Any> }) {
   );
 }
 
-function Retention({ s }: { s: Any }) {
+export function Retention({ s }: { s: StatusJson }) {
   const st = s.store;
   const r = st?.retention || {};
   // speech audio's days or Never, text's days or No age limit: 0 is neither (lib/retention.ts)

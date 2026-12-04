@@ -13,8 +13,8 @@ from pathlib import Path
 import pytest
 
 from tests.support.app import Running
-from tests.support.radio import A, B, radio_app, sky, stations  # noqa: F401
-from tests.support.receivers import plug  # noqa: F401
+from tests.support.radio import A, B, radio_app, sky, stations  # noqa: F401 (fixtures)
+from tests.support.receivers import plug  # noqa: F401 (a fixture)
 from tests.support.v1 import call, token
 from tests.support.wait import wait_for
 from wavescribe.radio import ear as ears
@@ -75,7 +75,7 @@ def test_looking_elsewhere_asks_first_then_lends_and_sends_back(tmp_path: Path) 
             "look where it is now."
         )
         assert r.app.running() == {"valley"} and centre() == 92_000_000
-        assert look(r, 3000.0, status=400)["code"] == "out_of_reach"
+        assert look(r, 2000.0, status=400)["code"] == "not_reached"
         lent(r)
         assert loan(r)["for"] == "look" and r.app.keeper.held_by("a") == ears.LOOK_BY
         status, err = r.call("POST", MOVE, {"center_mhz": 100.0})  # an ordinary move waits

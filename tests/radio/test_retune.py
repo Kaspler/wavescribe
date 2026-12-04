@@ -152,11 +152,16 @@ def test_starting_a_station_its_receiver_doesnt_hear_moves_it_and_asks_first(
         # Started on its own, a station in reach starts as it always did.
         assert r.call("POST", "/api/manage/stations/stream/start") == (200, {"ok": True})
 
-        # A receiver that can't be tuned anywhere that hears the station: nothing to ask.
-        monkeypatch.setattr(service, "TUNER_RANGE_HZ", (24_000_000, 100_000_000))
+        # A receiver whose tuner doesn't go there at all: nothing to ask, its tuner's words.
+        from dataclasses import replace
+
+        from wavescribe.radio.bandplan import R82XX
+
+        low = replace(R82XX, ranges=((24_000_000, 100_000_000),))
+        monkeypatch.setattr(service, "reach", lambda serial: low)
         status, err = r.call("POST", "/api/manage/stations/rpt/start", {"retune": True})
         assert (status, err["code"]) == (400, "out_of_reach"), err
-        assert err["error"] == "Receiver A can't be tuned to hear 145.6 MHz."
+        assert err["error"] == "Receiver A's R820T tuner tunes 24 to 100 MHz, no higher."
         assert r.app.config.devices[0].center_hz == 432_250_000
     finally:
         r.close()

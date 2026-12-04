@@ -9,10 +9,10 @@ import { ActButton, Button, Check, LangChips, ListPick, toast } from "../compone
 import { go } from "../lib/router";
 import { offerLanguages } from "../lib/offer";
 import { langNameEn } from "../lib/lang";
-import type { SetSetupJob, SetSetupStep } from "../lib/api-types";
+import type { SetSetupStep } from "../lib/api-types";
 import { type Any, v1 } from "../lib/http";
 import { usePoll } from "../lib/poll";
-import { VIDEOS, fetching, keepVideos, loadVideos, mbWords, toGet } from "../lib/guideVideos";
+import { VIDEOS, fetching, loadVideos, mbWords, toGet } from "../lib/guideVideos";
 import { GB, MB } from "../lib/words";
 import { progressText } from "../lib/models";
 import { useTopics } from "../lib/store";
@@ -22,10 +22,9 @@ import { ConfirmTick } from "../manage/Confirm";
 import { type Ask, type Confirmations, askFor, takingBack } from "../manage/confirmWords";
 import { HomeChoiceEdit, saveHome, useHome } from "../manage/home";
 import { choiceOf } from "../lib/homeLanguage";
-import { leaveJourney } from "./state";
+import { declineJobs, downloadAll, leaveJourney } from "./state";
 import { readTerms, termsWait } from "../terms/state";
 import { W as TW } from "../terms/words";
-import { waitsForTerms } from "../lib/waitsForTerms";
 import {
   ART,
   asksOf,
@@ -39,6 +38,8 @@ import {
   KINDS_WHY,
   type ModelCard,
   addPicks,
+  apartWords,
+  cardFlips,
   cardWays,
   countryOptions,
   doesWords,
@@ -149,7 +150,7 @@ export default function Journey() {
   const mark = async (state: "done" | "skipped") => {
     for (const id of stepsOf(j, page))
       await v1("POST", "/api/v1/setup/steps/{id}", {
-        params: { id: id as SetSetupStep["params"]["id"] }, // the server's own step ids
+        params: { id: id as SetSetupStep["params"]["id"] }, // allowed: the server's own step ids
         body: { state },
       });
   };
@@ -345,16 +346,8 @@ function Foot({
     why = n.why;
     if (!started && (total.ids.length || videosMb)) {
       run = async () => {
-        if (total.ids.length) await onDownload(total.ids);
-        // The videos' refusal (no room, say) is said, and the first start carries on without them.
-        // Refused for the terms, it stays here: the panel asks, and the person presses again themselves.
-        if (videosMb)
-          await v1("POST", "/api/v1/guides/videos/download")
-            .then(keepVideos)
-            .catch((e: Error) => {
-              if (waitsForTerms(e)) throw e;
-              toast(e.message);
-            });
+        const refused = await downloadAll(total.ids, videosMb > 0, onDownload);
+        if (refused) toast(refused);
         await onNext();
       };
     }
@@ -614,13 +607,8 @@ function GetPage({
           : (n[j.id] || []).filter((x) => x !== id);
       return n;
     });
-    const left = (j: Job) => (picks[j.id] || []).some((x) => x !== id);
-    const flips = only.filter((j) => j.declinable && (on ? j.declined : !j.declined && !left(j)));
-    for (const j of flips)
-      await v1("POST", "/api/v1/setup/jobs/{job}", {
-        params: { job: j.id as SetSetupJob["params"]["job"] }, // declinable ones only
-        body: { declined: !on },
-      });
+    const flips = cardFlips(only, on, id, picks);
+    await declineJobs(flips, !on);
     if (flips.length) await reload();
   };
   // Another model for every job of a card (only those all of them can use).
@@ -630,12 +618,8 @@ function GetPage({
       for (const j of c.jobs) n[j.id] = [...(n[j.id] || []).filter((x) => x !== c.model!.id), id];
       return n;
     });
-    const back = c.jobs.filter((j) => j.declinable && j.declined);
-    for (const j of back)
-      await v1("POST", "/api/v1/setup/jobs/{job}", {
-        params: { job: j.id as SetSetupJob["params"]["job"] }, // declinable ones only
-        body: { declined: false },
-      });
+    const back = cardFlips(c.jobs, true, id, picks);
+    await declineJobs(back, false);
     if (back.length) await reload();
   };
   const [apart, setApart] = useState<Record<string, boolean>>({});
@@ -916,11 +900,7 @@ function ModelCardView({
           {c.jobs.length > 1 && (
             <p className="jy-job-acts">
               <button type="button" className="jy-link" aria-expanded={apart} onClick={onApart}>
-                {apart
-                  ? "Choose together"
-                  : c.common.length > 1
-                    ? "Or choose for each separately"
-                    : "Choose for each separately"}
+                {apartWords(apart, c.common.length)}
               </button>
             </p>
           )}

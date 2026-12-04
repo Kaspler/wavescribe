@@ -359,6 +359,17 @@ export function scanJobOf(raw: unknown): ScanJob | null {
   };
 }
 
+/** A finished scan's line, `line`, with what the server warns of what it swept, in its words
+ * (its spectrum's `warnings`): over medium wave, that a look offers no stations there yet. */
+export function scanDone(line: string, job: { spectrum?: { warnings?: unknown } | null }): string {
+  const w = job.spectrum?.warnings;
+  const said = Array.isArray(w)
+    ? w.filter((x): x is string => typeof x === "string" && !!x.trim())
+    : [];
+  if (!said.length) return line;
+  return [line, ...said].map((s) => s.trim().replace(/[.!?]$/, "")).join(". ") + ".";
+}
+
 /** A look still at it: starting, sweeping, walking, or waiting for a receiver to come free. */
 export const isLooking = (l: Look | null | undefined): boolean =>
   !!l &&

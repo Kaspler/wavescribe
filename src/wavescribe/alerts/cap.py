@@ -61,7 +61,9 @@ def to_cap(
 ) -> str:
     """A CAP 1.2 XML document for one alert (a ``Store.alert()`` payload)."""
     names = station_names or {}
-    stations = [names.get(s, s) for s in alert["stations"]]
+    ids: list[str] = alert["stations"]
+    stations = [names.get(s, s) for s in ids]
+    checked = alert.get("checked")
     root = ET.Element("alert", xmlns=NS)
 
     def sub(parent: ET.Element, tag: str, text: str) -> ET.Element:
@@ -123,7 +125,7 @@ def to_cap(
             ("stations", ", ".join(alert["stations"])),
             ("mentions", str(alert["mentions"])),
             # A rule that has the LLM check its matches: whether this one's check answered.
-            ("checked", {True: "true", False: "false"}.get(alert.get("checked"))),
+            ("checked", None if checked is None else {True: "true", False: "false"}.get(checked)),
             ("machine_translation", machine_translation),
         ):
             if value:

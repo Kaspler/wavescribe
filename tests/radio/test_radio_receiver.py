@@ -19,6 +19,7 @@ from tests.fake_world import World
 from tests.support.session import LANDED, RATE, Dongle
 from wavescribe.config import SdrDevice, SdrTuning
 from wavescribe.dsp.wfm import iq_from_u8
+from wavescribe.radio import bandplan
 from wavescribe.radio.receiver import LINE_BINS, LINES_PER_S, ReceiverSession
 from wavescribe.sources.sdr import RtlSdrDevice, SdrChannelSource
 
@@ -303,3 +304,18 @@ def test_the_shape_of_a_voice_now_and_then_is_measured_when_it_ends() -> None:
     assert abs(f - 446_057_100) < 1_500 and not wide
     # A quiet FM voice's carrier stands out between its words: narrow, either way not steady.
     assert shape.kind in ("narrow_fm", "am") and not shape.steady and shape.width_hz < 25_000
+
+
+def test_a_place_below_30_mhz_is_labelled_with_the_gain_it_runs_at() -> None:
+    session, sky = session_at(6.0)  # 49 m, a receiver at 30 dB
+    from wavescribe.sources import sdr
+
+    for said in ("Found Rafael Micro R828D tuner", "RTL-SDR Blog V4 Detected"):
+        sdr.note_tuner(sky.dongle.config.serial, said)  # a V4: through its upconverter
+    sky.run(0.512)
+    band = bandplan.device_gain(sky.dongle.config)[0]
+    assert band < 30 and [p.gain_db for p in session.places] == [band]
+    sky.dongle.config = replace(sky.dongle.config, hf_gain_db=20.0)  # given there alone
+    sky.first = True
+    sky.run(0.256)
+    assert [p.gain_db for p in session.places] == [band, 20.0]

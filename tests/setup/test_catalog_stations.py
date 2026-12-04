@@ -409,6 +409,39 @@ def test_country_filter_and_limit(snapshot: Path) -> None:
     assert search(snapshot, "nothing like this") == []
 
 
+def test_the_api_searches_the_copy_kept_here_with_nothing_asked_online(
+    tmp_path: Path, snapshot: Path, directory: StandInDirectory, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """GET /api/v1/catalog/stations on a running Wavescribe: by name (case and accents aside),
+    country and language, from the copy kept here, the directory never asked."""
+    from tests.support.app import Running, make_app
+    from tests.support.v1 import call, token
+    from wavescribe import admin
+
+    monkeypatch.setattr(admin, "STATION_SNAPSHOT", snapshot)
+    asked = len(directory.calls)
+    node = Running(make_app(tmp_path))
+    try:
+        who = token(node, "read")
+
+        def found(**query: str) -> list[str]:
+            path = "/catalog/stations?" + urllib.parse.urlencode(query)
+            status, out, _ = call(node, "GET", path, who)
+            assert (status, out["source"]) == (200, "snapshot"), out
+            return [r["name"] for r in out["results"]]
+
+        assert found(q="RADIO aurora")[0] == "Rádio Aurora"
+        assert set(found(q="rádio")) == {"Rádio Aurora", "Rádio Farol"}
+        assert found(country="gb") == ["Blue Lantern", "Kestrel Talk"]
+        assert set(found(language="uk")) == {"Hvylia FM", "Hvylia News"}
+        assert found(language="pt-BR") == ["Rádio Farol", "Rádio Aurora"]  # its own tag first
+        assert found(q="jazz", country="gb") == ["Blue Lantern"]
+        assert found(q="nothing like this") == []
+        assert len(directory.calls) == asked  # nothing was asked online
+    finally:
+        node.close()
+
+
 def test_station_languages_come_from_names_codes_and_country(snapshot: Path) -> None:
     by_name = {s.name: s for s in search(snapshot, limit=100)}
     assert by_name["Rádio Aurora"].languages == ("pt-PT",)  # official in PT

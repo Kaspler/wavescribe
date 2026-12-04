@@ -4,10 +4,16 @@
 from __future__ import annotations
 
 import json
+import urllib.parse
+from pathlib import Path
+from typing import Any
 
 import pytest
 
+from tests.support.app import Running, make_app
+from tests.support.elsewhere import no_outside as no_outside  # a fixture
 from tests.support.outputs import ALERT, UTTERANCE, Endpoint, Recorder, outputs
+from tests.support.v1 import call, token
 from tests.support.wait import wait_for
 from wavescribe.events import as_text
 from wavescribe.outputs import OutputConfig, OutputError, sign, urllib_transport
@@ -193,3 +199,60 @@ def test_every_other_chat_webhook_gets_text_and_content(url: str) -> None:
         assert message == {"text": text, "content": text}
     finally:
         outs.close()
+
+
+# A webhook's address at each chat service, as it gives them (Mattermost and Rocket.Chat are
+# run by whoever uses them, at their own address).
+SERVICES = {
+    "slack": "https://hooks.slack.com/services/T000/B000/abc",
+    "discord": "https://discord.com/api/webhooks/1/abc",
+    "mattermost": "https://chat.example.org/hooks/abc",
+    "rocketchat": "https://rocket.example.org/hooks/abc/def",
+    "google": "https://chat.googleapis.com/v1/spaces/S/messages?key=k&token=t",
+}
+
+
+def here(url: str) -> str:
+    """Where the stand-in receiver gets a push meant for ``url``."""
+    u = urllib.parse.urlsplit(url)
+    return f"/{u.hostname}{u.path}"
+
+
+class Here:
+    """The outputs' way out, sending each push over HTTP to the stand-in receiver instead of the
+    service, with the service's host first in the path."""
+
+    def __init__(self, hook: Endpoint) -> None:
+        self.hook = hook
+
+    def __call__(self, url: str, body: bytes, headers: dict[str, str], timeout: float) -> int:
+        return urllib_transport(self.hook.url + here(url), body, headers, timeout)
+
+
+def test_a_running_wavescribe_sends_its_alert_to_each_chat_service_as_it_takes_it(
+    tmp_path: Path, no_outside: list[Any]
+) -> None:
+    hook = Endpoint()
+    node = Running(make_app(tmp_path, transport=Here(hook)))
+    try:
+        admin = token(node, "admin")
+        for name, url in SERVICES.items():
+            out = {"name": name, "url": url, "format": "chat"}
+            status, saved, _ = call(node, "POST", "/outputs", admin, out)
+            assert status == 200, saved
+        assert call(node, "POST", "/stations/a/start", token(node, "control"))[0] == 200
+        wait_for(lambda: len(hook.got) >= len(SERVICES))
+        where = {here(url): name for name, url in SERVICES.items()}
+        got = {where[path]: json.loads(body) for _, path, _, body in hook.got}
+        assert got.keys() == SERVICES.keys()
+        text = got["slack"]["text"]
+        assert text.startswith("[HIGH] water · ") and "Corte de água amanhã" in text
+        assert got["google"] == {"text": text}  # Google Chat refuses a field it doesn't know
+        assert got["discord"] == {"text": text, "content": text, "allowed_mentions": {"parse": []}}
+        for name in ("slack", "mattermost", "rocketchat"):
+            assert got[name] == {"text": text, "content": text}, name
+        assert all(h["Content-Type"] == "application/json" for _, _, h, _ in hook.got)
+        assert no_outside == []  # every push went to the stand-in, none to a service
+    finally:
+        node.close()
+        hook.close()

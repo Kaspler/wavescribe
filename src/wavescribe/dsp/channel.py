@@ -1,6 +1,7 @@
 # SPDX-License-Identifier: Apache-2.0
 """Narrowband voice channels from an IQ stream, in numpy/scipy: NFM (walkie-talkies, amateur
-repeaters, marine radio) and AM (airband, CB; medium wave is below what the tuner reaches).
+repeaters, marine radio) and AM (airband, CB, and medium wave and shortwave broadcast on a
+receiver whose upconverter reaches them; single sideband isn't demodulated).
 
     IQ at the device rate (e.g. 2.4 MS/s)
       ─► one frequency-translating FIR: low-pass taps shifted up to the channel, decimating to

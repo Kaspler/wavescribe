@@ -316,9 +316,14 @@ test("the pointer's label: the frequency on the picture; over a mark, what it is
     }),
     "145.200 MHz · quiet now, last active 14:02 · click to hear",
   );
+  // a kind heard as noise (its hear cell has a note) says so where the click would say "hear"
   assert.equal(
-    pointTip({ f: "446.100", name: "446.100", look: LOOK, notPlayed: "digital radio" }),
-    "446.100 MHz · on the air now · digital radio: not played",
+    pointTip({ f: "446.100", name: "446.100", look: LOOK, noise: "digital radio" }),
+    "446.100 MHz · on the air now · digital radio: only noise",
+  );
+  assert.equal(
+    pointTip({ f: "446.100", noise: "digital radio" }),
+    "446.100 MHz · digital radio: only noise",
   );
   assert.equal(
     pointTip({ f: "98.3", name: "Valley FM", kept: true }),
@@ -372,10 +377,10 @@ test("the step is chosen in one place: the band's own until picked, then the one
     channels_mhz: null,
   };
   assert.equal(stepNow(fm, "wfm"), 100);
-  assert.equal(stepped(98.3, 1, fm, "wfm"), 98.4);
+  assert.equal(stepped(98.3, 1, fm, "wfm", [24, 1766]), 98.4);
   chooseStep(fm, "wfm", 50);
   assert.equal(stepNow(fm, "wfm"), 50);
-  assert.equal(stepped(98.3, 10, fm, "wfm"), 98.8);
+  assert.equal(stepped(98.3, 10, fm, "wfm", [24, 1766]), 98.8);
   // another band keeps its own
   assert.equal(stepNow({ ...fm, id: "other" }, "wfm"), 100);
 });

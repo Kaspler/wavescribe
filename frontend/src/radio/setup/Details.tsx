@@ -42,7 +42,7 @@ import {
  * Details are open; null where the server has no marks or the receiver isn't running. */
 function useSteady(id: string, on: boolean): number | null {
   const { data, error } = usePoll(
-    () => v1("GET", "/api/v1/radio/marks", { query: { lo: SCALE[0], hi: SCALE[1], receiver: id } }),
+    () => v1("GET", "/api/v1/radio/marks", { query: { lo: 0, hi: SCALE[1], receiver: id } }),
     10_000,
     { on, key: id },
   );

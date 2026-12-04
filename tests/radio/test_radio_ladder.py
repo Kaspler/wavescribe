@@ -10,7 +10,7 @@ import pytest
 from tests.fake_world import World
 from wavescribe.dsp.rds import RdsInfo
 from wavescribe.dsp.wfm import iq_from_u8
-from wavescribe.radio import ladder
+from wavescribe.radio import ladder, offers
 from wavescribe.radio.ladder import Place, Sound, may_probe, name, place, power_frames, shape
 
 RATE = 2_400_000
@@ -241,8 +241,8 @@ def test_seen_and_not_heard_waits_for_a_receiver_and_says_not_yet_after() -> Non
         assert got["rungs"][2]["waits"] == {"reason": reason, "words": ladder.WAITS[reason]}
         assert got["short"] == ("listening…" if reason == ladder.PROBING else None)
     assert covered["rungs"][2]["waits"]["words"] == (
-        "The receiver here can't listen to it now: add it as a station to hear it, or free a "
-        "receiver"
+        "The receiver here can't listen to it by itself now: press Hear it to listen "
+        "yourself, or free a receiver"
     )
     said_why = ladder.view(
         place=BIZ,
@@ -313,11 +313,11 @@ def test_private_radio_once_confirmed_says_what_it_heard_as_utility_radio_does()
     assert said(v)[3] == "PMR446, by where it is and how it sounds"
 
 
-def test_digital_says_there_is_no_sound_and_nothing_of_what_protects_it() -> None:
+def test_digital_says_it_sounds_like_noise_and_nothing_of_what_protects_it() -> None:
     v = ladder.view(place=DAB, band_name="DAB", looks_like="flat_block", steady=True)
     assert said(v)[1:] == [
         "Wide and flat on top, like a digital block",
-        "Digital: Wavescribe gives no sound from it",
+        offers.DIGITAL_NOTE,  # one sentence, as beside Hear it
         "DAB: a digital service, by where it is",
     ]
     assert v["short"] == "digital"

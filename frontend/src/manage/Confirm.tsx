@@ -9,7 +9,8 @@ import { daysOf, tickWarning } from "../lib/kinds";
 import { daysValue } from "./kept";
 import { S } from "../lib/live";
 import { AskedAgain } from "./AskedAgain";
-import type { ConfirmRadioKind, SetPolicy } from "../lib/api-types";
+import type { SetPolicy } from "../lib/api-types";
+import { confirmKind, takeBack } from "../lib/confirmations";
 import { v1 } from "../lib/http";
 import {
   ACT_WORDS,
@@ -31,18 +32,6 @@ import "./confirm.css";
 
 /** A kind of radio, as /api/v1's routes for one take it; the server refuses any other. */
 export type KindOfRadio = SetPolicy["params"]["cls"];
-
-type Kind = ConfirmRadioKind["params"]["kind"];
-const at = (kind: string, act: Act) => ({ params: { kind: kind as Kind, act } });
-/** Ticking: the confirmation's own call, as every place that confirms makes it (/api/v1). */
-const confirm = (kind: string, act: Act) =>
-  v1("POST", "/api/v1/radio/confirmations/{kind}/{act}", at(kind, act));
-/** Taking it back: the answer says what that stopped (`stopped`, `taking_back`). */
-const takeBack = async (kind: string, act: Act) =>
-  (await v1("DELETE", "/api/v1/radio/confirmations/{kind}/{act}", at(kind, act))) as unknown as {
-    stopped?: Record<string, unknown> | null;
-    taking_back?: unknown;
-  };
 
 /** Before taking back the one that removes (keep-more): what it does, whole, in place, with the
  * two ways on. No dialog over the page; the sentence can run to three lines on a phone. */
@@ -123,7 +112,7 @@ export function ConfirmTick({
     setSaid(null);
     try {
       if (v) {
-        await confirm(ask.kind, ask.act);
+        await confirmKind(ask.kind, ask.act);
         await then?.();
       } else {
         const r = await takeBack(ask.kind, ask.act);

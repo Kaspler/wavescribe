@@ -104,6 +104,8 @@ export interface BarInput {
    * nearest that may be offered: radio/ear.ts's hearsWords and nearestOffer, for the ear now. */
   hears?: string | null;
   nearest?: Nearest | null;
+  /** The server's note for hearing the kind that plays (digital radio: what it will sound like). */
+  hearNote?: string | null;
   /** The internet address played in this window (playing, or the last one until closed), as the
    * status says it now (trialNow); null where none, or before the status knows it. */
   trial?: TrialNow | null;
@@ -132,6 +134,10 @@ export interface BarView {
   hears: string | null;
   /** While it hears only noise: the nearest station, one click away. */
   nearest: Nearest | null;
+  /** While the squelch keeps it quiet: the server's sentence, beside Open the squelch. */
+  squelch: string | null;
+  /** The server's note for hearing its kind (digital radio: what it will sound like). */
+  hearNote: string | null;
   can: {
     step: boolean;
     down: boolean;
@@ -227,21 +233,30 @@ export function barView(i: BarInput): BarView {
   return { ...v, held: true, warn: HELD_WORDS, say: `${v.say} ${HELD_WORDS}`.trim() };
 }
 
+/** The level the bar's Open the squelch asks for while its squelch is said closed, as the
+ * server names it; null, no press (wide FM names none). */
+export const opensAt = (v: BarView, e: Ear | null): number | null =>
+  v.squelch && e ? e.squelch_lowest_db : null;
+
+/** Nothing playing: the bar's every field empty, that each view below fills in. */
+const none: BarView = {
+  kind: "none",
+  name: null,
+  freq: null,
+  sub: "",
+  warn: null,
+  note: null,
+  hears: null,
+  nearest: null,
+  squelch: null,
+  hearNote: null,
+  can: NONE,
+  say: "",
+};
+
 function viewOf(i: BarInput): BarView {
   const s = i.sound,
     e = i.ear;
-  const none: BarView = {
-    kind: "none",
-    name: null,
-    freq: null,
-    sub: "",
-    warn: null,
-    note: null,
-    hears: null,
-    nearest: null,
-    can: NONE,
-    say: "",
-  };
   const f = e ? i.fmt(e.mhz, e.mode) : "";
   const refused = i.refusal && e ? barRefusalWords(i.refusal, i.fmt(i.refusal.mhz, e.mode)) : null;
   const earSub = (muted: boolean, extra?: string) =>
@@ -343,6 +358,11 @@ function viewOf(i: BarInput): BarView {
     const hears = i.hears ?? null,
       nearest = (i.here && i.nearest) || null;
     const playing = `Playing ${name ? `${name}, ` : ""}${f} MHz${e.receiver ? ` on receiver ${RX(e.receiver)}` : ""}.`;
+    const squelch = e.squelch_words,
+      hearNote = i.hearNote || null;
+    const said = [playing, hears && (/[.!?]$/.test(hears) ? hears : `${hears}.`), hearNote, squelch]
+      .filter(Boolean)
+      .join(" ");
     return {
       ...none,
       kind: "ear",
@@ -353,6 +373,8 @@ function viewOf(i: BarInput): BarView {
       note: kept ? "Your station: written whenever a receiver covers it." : null,
       hears,
       nearest,
+      squelch,
+      hearNote,
       can: {
         ...NONE,
         step: i.here,
@@ -363,8 +385,7 @@ function viewOf(i: BarInput): BarView {
         stop: true,
         volume: true,
       },
-      say:
-        refused ?? (hears ? `${playing} ${/[.!?]$/.test(hears) ? hears : `${hears}.`}` : playing),
+      say: refused ?? said,
     };
   }
   // an internet address heard before anyone keeps it: its name, where it comes from, nothing kept,

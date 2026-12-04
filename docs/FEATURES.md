@@ -109,8 +109,8 @@ the short version.
   station; until you choose, stations keep their own words.
 - [The language to read in](GETTING_STARTED.md#5-read-along-listen-translate) is each reader's
   choice, with or without the original beside it.
-- [Alerts in more languages](GETTING_STARTED.md#7-get-alerts) for readers and webhooks
-  (`alert_languages`).
+- [Alerts in more languages](GETTING_STARTED.md#7-get-alerts) for everyone reading the page or
+  the feed (`alert_languages`); a webhook gets an alert in the notification and voice languages.
 - [A speech model and a translation model of its
   own](RADIO.md#listen-only-transcribe-or-translate) for a station that needs them.
 
@@ -226,6 +226,9 @@ the short version.
   choose, without stopping your stations, and mark what they find: `radio look`.
 - [Stations you can add from here](RADIO.md#stations-you-can-add-from-here): after a look
   around, a plan for your receivers, added in one step: `radio plan`.
+- [Shortwave finds as signals](RADIO.md#stations-you-can-add-from-here): listed to be heard
+  first, never proposed as stations, the likelier ones first: `radio plan`. Scans list nothing
+  found on medium wave yet.
 - [FM stations named from their RDS](RADIO.md#finding-stations); `radio rds` shows a station's
   name, programme type and radiotext live.
 - [Everything an FM station sends about itself](RADIO.md#what-an-fm-station-sends-about-itself-rds)
@@ -239,7 +242,8 @@ the short version.
 - [How far each find is identified](RADIO.md#how-far-a-find-is-identified), from where it is
   up to a name the station sends.
 - [A short listen to each find](RADIO.md#listening-for-a-moment) on a receiver that is already
-  on, to tell speech from music, keeping nothing.
+  on, to tell speech from music and, where a speech model that tells languages apart is
+  running already, which language it sounds like; it keeps no words and no sound.
 - [A receiver's own signals (spurs)](RADIO.md#finding-stations), learnt with no antenna, so
   that scans mark them as its own and keep them out of what was heard: `radio spurs`.
 - [Found](RADIO.md#found), a tab on Radio: every place found or saved, and what is known of it:
@@ -258,7 +262,7 @@ the short version.
 - [A menu per receiver](RADIO.md#the-radio-page): watch a band, look around with it alone, test
   its antenna, or set it aside.
 - [Go to any frequency](RADIO.md#the-radio-page) you type, and hear it with the kind of signal,
-  squelch, step and channel width you choose.
+  squelch, step and channel width you choose; a closed squelch is said, with one press to open it.
 - [Now playing](RADIO.md#the-radio-page), a bar at the foot of every page while something plays,
   with Stop, mute, volume, Back to live after a recording, and the tuner on radio.
 - [Receivers set up in Radio → My setup](RADIO.md#your-first-receiver): a USB receiver plugged
@@ -271,6 +275,9 @@ the short version.
   each band as likely, possible or unlikely with it.
 - [Each receiver's tuner](RADIO.md#my-setup) (R820T, R828D, E4000, FC0012, FC0013) is read when
   it first opens, with its own range and gain steps.
+- [Medium wave and shortwave](RADIO.md#medium-wave-and-shortwave) in AM, 0.5 to 30 MHz, on an
+  RTL-SDR Blog V4 or V4L, through its built-in upconverter, with each band's measured gain as a cap
+  unless you give one for that tune or station *(experimental)*.
 - [Stations follow the receiver that hears them](RADIO.md#which-receiver-writes-a-station): a
   receiver moved away hands its stations to another that hears them, or they wait, and a station
   pinned to a receiver holds the move back unless you move it anyway.
@@ -282,7 +289,11 @@ the short version.
 - [Hear whoever talks](RADIO.md#the-radio-page) on a band such as walkie-talkies: it plays
   whichever channel someone talks on, and keeps nothing.
 - [Listening by hand](RADIO.md#listening-by-hand): **Hear it** plays any frequency a receiver can
-  tune, borrowing a receiver while you listen; nothing is stored: `radio hear`.
+  tune, digital radio too (only noise: nothing decodes it), borrowing a receiver while you
+  listen; nothing is stored: `radio hear`.
+- [The squelch as a radio's](RADIO.md#listening-by-hand): open where an ordinary radio hisses
+  (medium wave, shortwave), automatic where people talk in bursts; a closed one is said, with
+  one press to open it: `radio hear --squelch`.
 - [Whether hearing asks first](COMMANDS.md#wavescribe-radio-take) before it takes a receiver
   from what it runs: `radio take`.
 - [Stepping as on a radio](RADIO.md#listening-by-hand): ← and → step by the band's raster or
@@ -381,7 +392,9 @@ the short version.
 
 ## Limits
 
-It runs on macOS on Apple Silicon only. With an RTL-SDR receiver's usual tuner (R820T or
-R828D) it tunes 24 to 1766 MHz, which holds FM broadcast and the VHF and UHF bands, not medium
-wave and only the top of shortwave; other tuners tune their own range.
+It runs on macOS on Apple Silicon only. An RTL-SDR Blog V4 or V4L tunes 0.5 to 1766 MHz; other
+dongles with the usual tuner (R820T or R828D) tune 24 to 1766 MHz, and other tuners their own
+range. Below 30 MHz it hears AM, and CB in NFM where the band plan says so (Europe): no
+single sideband. Long wave, the V3's direct sampling and
+outside upconverters aren't supported yet.
 Ideas and requests are welcome as [issues](https://github.com/Kaspler/wavescribe/issues).

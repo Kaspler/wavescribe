@@ -19,7 +19,7 @@ import pytest
 
 from tests.support.audio import silence, tone
 from tests.support.pipeline import ListSource
-from tests.support.radio import A, radio_app, sky, stations  # noqa: F401
+from tests.support.radio import A, radio_app, sky, stations  # noqa: F401 (fixtures)
 from tests.support.v1 import TOKEN_EVERY_S, call, token
 from tests.support.wait import wait_for
 from wavescribe.audio import SAMPLE_RATE, AudioChunk
@@ -66,6 +66,11 @@ def offered(rule: dict) -> dict[str, tuple[bool, str | None]]:
     return {act: (o["now"], o["after"]) for act, o in rule["offers"].items()}
 
 
+def cell(now: bool = True, **given: str | None) -> dict:
+    """One kind's offer for one act, as kind_rules gives it: what isn't given is None."""
+    return {"now": now, "after": None, "fact": None, "setting": None, "note": None, **given}
+
+
 # -- the table --------------------------------------------------------------------------------
 
 
@@ -77,10 +82,7 @@ def test_each_kind_says_what_may_be_offered_now_and_what_gives_the_rest(
     got = offers.kind_rules()
     assert list(got) == list(kinds.KIND_NAMES)  # every kind, in the order the page lists them
     assert set(got["broadcast"]["offers"]) == set(offers.OFFERS)
-    assert all(
-        o == {"now": True, "after": None, "fact": None, "setting": None}
-        for o in got["broadcast"]["offers"].values()
-    )
+    assert all(o == cell() for o in got["broadcast"]["offers"].values())
     assert {k: r["marks_quiet"] for k, r in got.items()} == {
         "broadcast": False,
         "amateur": False,
@@ -110,11 +112,12 @@ def test_each_kind_says_what_may_be_offered_now_and_what_gives_the_rest(
     # Digital radio: a fact, not a setting. Found and listed like anything else.
     digital = got["digital"]
     assert digital["fact"] == offers.DIGITAL_FACT
-    assert digital["offers"]["scan"] == {"now": True, "after": None, "fact": None, "setting": None}
+    assert digital["offers"]["scan"] == cell()
+    # Heard by hand like any frequency, with the note beside Hear it: no decoder, only noise.
+    assert digital["offers"]["hear"] == cell(note=offers.DIGITAL_NOTE)
     assert all(
-        digital["offers"][a]
-        == {"now": False, "after": None, "fact": offers.DIGITAL_FACT, "setting": None}
-        for a in ("add", "hear", "watch", "ear", "caught")
+        digital["offers"][a] == cell(False, fact=offers.DIGITAL_FACT)
+        for a in ("add", "watch", "ear", "caught")
     )
     assert digital["kept"]["line"] == "Frequency and time of each find kept"
     assert digital["kept"]["days"] == "keep"  # like broadcast stations' words
@@ -135,21 +138,12 @@ def test_each_kind_says_what_may_be_offered_now_and_what_gives_the_rest(
     # Keeping more ticked, its words kept no days yet: Caught waits for that setting, not a
     # tick, and says so; once its words are kept, it is open.
     monkeypatch.setattr(confirmations, "CONFIRMED", {"private": {"keep_more": None}})
-    assert offers.kind_rules()["private"]["offers"]["caught"] == {
-        "now": False,
-        "after": None,
-        "fact": None,
-        "setting": offers.WORDS_NOT_KEPT,
-    }
+    caught = offers.kind_rules()["private"]["offers"]["caught"]
+    assert caught == cell(False, setting=offers.WORDS_NOT_KEPT)
     monkeypatch.setitem(
         bandplan.POLICIES, "private", replace(bandplan.POLICIES["private"], text_days=3)
     )
-    assert offers.kind_rules()["private"]["offers"]["caught"] == {
-        "now": True,
-        "after": "keep_more",
-        "fact": None,
-        "setting": None,
-    }
+    assert offers.kind_rules()["private"]["offers"]["caught"] == cell(after="keep_more")
 
 
 def test_each_kind_has_a_warning_beside_its_tick() -> None:
@@ -227,7 +221,7 @@ def test_your_own_walkie_talkie_listened_to_kept_sent_out_and_each_taken_back(
         assert err["says"] == confirmations.says("private", "listen")
         assert offered(rules(r, "private"))["add"] == (False, "listen")
         # 1. Listening, confirmed on the page: added, its words shown live, kept nowhere.
-        status, _ = r.call("POST", "/api/manage/radio/confirmations/private/listen")
+        status, _ = r.call("POST", "/api/v1/radio/confirmations/private/listen")
         assert status == 200 and offered(rules(r, "private"))["add"] == (True, "listen")
         status, added = r.call("POST", "/api/manage/stations", {**WALKIE, "start": True})
         assert status == 200, added
@@ -262,7 +256,7 @@ def test_your_own_walkie_talkie_listened_to_kept_sent_out_and_each_taken_back(
         with held(h, monkeypatch, url=f"{r.url}/"):
             code, out, _ = run(capsys, h, "radio", "confirm", "private", "send-out")
         assert code == 0 and confirmations.says("private", "send_out") in out
-        assert r.call("POST", "/api/manage/radio/policy/private", {"export": True})[0] == 200
+        assert r.call("POST", "/api/v1/radio/policy/private", {"export": True})[0] == 200
         wait_for(leaving, 20, every=TOKEN_EVERY_S)  # no faster than a token may ask
         assert rules(r, "private")["kept"]["leaves"] is True
         # Each taken back stops what it gave.
@@ -286,7 +280,7 @@ def test_your_own_walkie_talkie_listened_to_kept_sent_out_and_each_taken_back(
         )
         status, err, _ = call(r, "POST", "/radio/policy/digital", admin, {"audio": True})
         assert (status, err["code"]) == (409, "nothing_to_keep")
-        assert json.dumps(r.call("GET", "/api/manage/radio/confirmations")[1]["kind_rules"]) == (
+        assert json.dumps(r.call("GET", "/api/v1/radio/confirmations")[1]["kind_rules"]) == (
             json.dumps(rules_now := r.call("GET", "/api/state")[1]["kind_rules"])
         )
         assert call(r, "GET", "/radio/confirmations", token(r, "control"))[1]["kind_rules"] == (

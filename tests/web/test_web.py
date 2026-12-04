@@ -74,7 +74,12 @@ def test_page_state_start_station_and_live_events() -> None:
         assert events.status == 200
 
         # A cross-site form can't set the header, so a POST without it is refused.
-        assert request(server, "POST", "/api/pause", headers={})[0] == 403
+        assert (
+            request(
+                server, "POST", "/api/notify/0b5f6a5e-0000-4000-8000-000000000000/shown", headers={}
+            )[0]
+            == 403
+        )
         hub.start_station("a")
         with pytest.raises(ValueError, match="no asr model"):
             hub.start_station("b")
@@ -173,7 +178,9 @@ def test_lan_viewers_are_read_only() -> None:
     try:
         state = json.loads(request(server, "GET", "/api/state", elsewhere=True)[1])
         assert state["can_control"] is False
-        status, body = request(server, "POST", "/api/pause", elsewhere=True)
+        status, body = request(
+            server, "POST", "/api/notify/0b5f6a5e-0000-4000-8000-000000000000/shown", elsewhere=True
+        )
         assert status == 403 and b"read-only" in body
         assert hub.status()["stations"] == {}
     finally:
@@ -235,8 +242,10 @@ def test_alerts_feed_and_cap_export(tmp_path: Path) -> None:
     from tests.support.alerts import make, settle
 
     store = Store(tmp_path / "w.db")
-    alerter, _, _, _, seen = make(tmp_path, {"en": "Water cut tomorrow in Vila Nova."}, store=store)
-    r = result("a", "Corte de água em Vila Nova amanhã.", 1000.0)
+    alerter, _, _, _, seen = make(
+        tmp_path, {"en": "Water cut tomorrow in Vila Exemplo."}, store=store
+    )
+    r = result("a", "Corte de água em Vila Exemplo amanhã.", 1000.0)
     store.add_transcript(r)
     alerter.on_transcript(r)
     settle(seen)

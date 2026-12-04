@@ -50,7 +50,7 @@ export function loadMutes(): Promise<void> {
 
 /** Mutes a rule (`choice`), or switches it back on (null); the answer is the rules view. */
 export async function muteRule(id: string, choice: MuteChoice | null): Promise<Any> {
-  const view: Any = await v1("POST", "/api/v1/rules/{id}/mute", {
+  const view = await v1("POST", "/api/v1/rules/{id}/mute", {
     params: { id },
     body: { for: choice },
   });

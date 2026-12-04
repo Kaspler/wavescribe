@@ -1,6 +1,7 @@
 # SPDX-License-Identifier: Apache-2.0
 """What every test shares: nothing taken from the machine the tests run on."""
 
+import logging
 import os
 import subprocess
 from collections.abc import Iterator
@@ -8,7 +9,7 @@ from collections.abc import Iterator
 import pytest
 
 from wavescribe import home
-from wavescribe.radio import bandplan
+from wavescribe.radio import bandplan, tuners
 from wavescribe.sources import sdr
 
 # The helpers the tests share show a failed assert's values as a test's own asserts do.
@@ -16,6 +17,19 @@ pytest.register_assert_rewrite("tests.support")
 
 _DEFAULT_REGION = bandplan.default_region  # tests may swap it; its cache is this one's
 _ASSUMED = bandplan.assumed_country  # and the country it comes from, cached with it
+KEEP_IN = tuners.keep_in  # tests keep no tuner in a home unless they ask (``kept_tuners``)
+
+
+@pytest.fixture(autouse=True)
+def _no_real_receiver_tool(
+    monkeypatch: pytest.MonkeyPatch, tmp_path_factory: pytest.TempPathFactory
+) -> None:
+    """No test runs this machine's rtl_test, rtl_sdr or rtl_power: its receivers may be in
+    use. A real one is as if it weren't installed; stand-ins on the PATH run as before
+    (tests/support/no_real_receivers.py)."""
+    from tests.support import no_real_receivers  # here: after tests.support's asserts rewrite
+
+    no_real_receivers.guard(monkeypatch, tmp_path_factory.getbasetemp())
 
 
 @pytest.fixture(autouse=True)
@@ -28,6 +42,39 @@ def _the_folder_the_tests_started_in(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.delenv(home.ENV)
     monkeypatch.setattr(home, "_current", None)
     monkeypatch.setattr(home, "_held", None)
+
+
+def _pytests_own(handler: logging.Handler) -> bool:
+    """A handler pytest puts on the root logger and takes off itself, phase by phase."""
+    return type(handler).__module__.startswith("_pytest")
+
+
+@pytest.fixture(autouse=True)
+def _logging_as_it_was() -> Iterator[None]:
+    """`listen` and `serve` set up the program's logging (log.setup_logging): a console handler
+    on the stderr captured for that one test, and the "wavescribe" logger kept from the root. Left
+    there, the next test on the worker that logs writes into a capture already closed ("--- Logging
+    error ---") and caplog sees nothing. Each test gives back the "wavescribe" logger's handlers,
+    level and propagation, and the root's level and handlers but pytest's own, which pytest
+    changes between a test's phases itself."""
+    root, ours = logging.getLogger(), logging.getLogger("wavescribe")
+    kept = ours.handlers[:], ours.level, ours.propagate
+    root_kept = [h for h in root.handlers if not _pytests_own(h)], root.level
+    yield
+    for handler in ours.handlers:
+        if handler not in kept[0]:
+            handler.close()
+    ours.handlers[:] = kept[0]
+    ours.setLevel(kept[1])
+    ours.propagate = kept[2]
+    for handler in root.handlers[:]:
+        if not _pytests_own(handler) and handler not in root_kept[0]:
+            root.removeHandler(handler)
+            handler.close()
+    for handler in root_kept[0]:
+        if handler not in root.handlers:
+            root.addHandler(handler)
+    root.setLevel(root_kept[1])
 
 
 @pytest.fixture(autouse=True)
@@ -75,14 +122,25 @@ def _no_damaged_file_noted() -> Iterator[None]:
 
 
 @pytest.fixture(autouse=True)
-def _no_tuner_known(monkeypatch: pytest.MonkeyPatch) -> None:
+def _no_tuner_known(monkeypatch: pytest.MonkeyPatch) -> Iterator[None]:
     """The tuners read from the stand-in rtl_sdr are kept for the process, by serial, and the
     stand-in serials repeat from test to test: each test starts knowing none. Nor does it start
     with the listing of the dongles an earlier test had of the last few seconds, or why it
-    failed."""
-    monkeypatch.setattr(sdr, "_tuners", {})
+    failed. Nor are tuners kept in a home: a command a test runs in the folder it started in
+    would write there, and read what another test kept (``kept_tuners`` keeps them)."""
+    monkeypatch.setattr(tuners, "keep_in", lambda _folder: None)
+    sdr.forget_tuners()
     sdr.forget_listing()
     sdr.forget_failure()
+    yield
+    sdr.forget_tuners()
+
+
+@pytest.fixture
+def kept_tuners(monkeypatch: pytest.MonkeyPatch) -> None:
+    """What receivers say of their tuners is kept in the home a command runs in, as outside
+    the tests (a test using this runs its commands in a home of its own)."""
+    monkeypatch.setattr(tuners, "keep_in", KEEP_IN)
 
 
 @pytest.fixture(autouse=True)

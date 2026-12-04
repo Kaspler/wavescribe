@@ -10,6 +10,7 @@ import {
   OWN_SIGNALS,
   addPlace,
   freshDongles,
+  gainInUse,
   heldByRegion,
   learnRefusal,
   learningOn,
@@ -17,6 +18,27 @@ import {
   rxName,
   takesInWords,
 } from "../src/radio/setup/receivers.ts";
+
+test("the gain in use is the server's number, with its reason as it says it", () => {
+  // the server's GAIN_CAPPED (bandplan.py)
+  const capped = "Lower than this receiver's gain, which overloads it on this band.";
+  // below 30 MHz: the band's gain, and why
+  assert.deepEqual(gainInUse({ gain_db: 30, gain_in_use_db: 8.7, gain_capped: capped }), {
+    db: 8.7,
+    why: capped,
+  });
+  // at its own gain: nothing said
+  assert.equal(gainInUse({ gain_db: 30, gain_in_use_db: 30, gain_capped: null }), null);
+  // from a server that sends no gain in use: nothing said
+  assert.equal(gainInUse({ gain_db: 30 }), null);
+  // a gain given below 30 MHz (hf_gain_db): its number, no reason
+  assert.deepEqual(gainInUse({ gain_db: 30, gain_in_use_db: 12, gain_capped: null }), {
+    db: 12,
+    why: null,
+  });
+  // the number is never read out of a sentence
+  assert.equal(gainInUse({ gain_db: 30, gain_capped: "Lowered to 9 dB." }), null);
+});
 
 const src = (f) => readFileSync(new URL(`../src/${f}`, import.meta.url), "utf8");
 const SETUP = [

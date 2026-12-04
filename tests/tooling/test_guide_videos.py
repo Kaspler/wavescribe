@@ -309,7 +309,7 @@ def test_a_video_not_here_says_so_calling_the_machine_what_it_is(
     monkeypatch.setattr(platform, "MACHINE", "computer")
     resp = get(node, "/api/guides/video/radio.mp4")  # listed, not here
     assert resp.status == 404
-    assert json.loads(resp.body) == {  # type: ignore[attr-defined]
+    assert json.loads(resp.body) == {  # type: ignore[attr-defined]  # get() keeps the body read
         "error": "no such video on this computer",
         "code": "not_found",
     }

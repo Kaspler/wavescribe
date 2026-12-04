@@ -4,7 +4,9 @@
 #
 # Frequencies are in MHz. `mode` is how voice is demodulated (wfm, nfm, am), and `region_mode`
 # where a region uses another; `step_khz` the channel raster; `channel_khz` the channel width
-# when it differs from the raster.
+# when it differs from the raster. `gain_db` is a receiver's gain there that doesn't clip, where
+# the usual one would (medium wave and shortwave, measured); `voice = "ssb"` where voice is
+# mostly single sideband, which isn't demodulated.
 # `privacy` decides what Wavescribe does with what it hears (docs/RADIO.md):
 #   broadcast  meant for the public: transcribed, stored and exported like a stream
 #   amateur    open by design: transcribed; text kept briefly, no audio, not exported
@@ -18,6 +20,10 @@
 # DAB, DVB-T) or `narrow` (airband, marine, PMR446). A signal of the other kind there is not the
 # band's service (a spur, a strong station's image, the receiver overloading): never marked.
 # `group` puts the band in one of the plain groups at the end, for choosing where to look around.
+# `hear_squelch = "open"`: listening by hand starts with the squelch open, hiss and all, as on an
+# ordinary radio: broadcast medium wave and shortwave (a weak station under the hiss), bands whose
+# voice is single sideband (no carrier opens the AM squelch) and digital bands (noise, as said
+# beside Hear it). Elsewhere, burst talk on channels, it starts automatic.
 # `regions` are ITU regions ("1" Europe, Africa, the Middle East; "2" the Americas; "3" Asia
 # and Oceania), or "cept" for the CEPT countries' harmonised bands.
 
@@ -67,6 +73,8 @@ mode = "am"
 step_khz = 9
 channel_khz = 9
 privacy = "broadcast"
+hear_squelch = "open"
+gain_db = 19.7  # measured on one receiver with a short outdoor wire: clean there; a starting point
 regions = ["1", "3"]
 
 [[band]]
@@ -79,7 +87,646 @@ mode = "am"
 step_khz = 10
 channel_khz = 10
 privacy = "broadcast"
+hear_squelch = "open"
+gain_db = 19.7
 regions = ["2"]
+
+# Shortwave broadcasting (ITU): AM on a 5 kHz raster, each station about 9 kHz wide.
+# Reached by a receiver with an upconverter (an RTL-SDR Blog V4), as medium wave is. Every band
+# here, broadcast, amateur, marine and aeronautical, starts at 8.7 dB: measured on one receiver
+# with a short outdoor wire, where higher gains clipped and this was clean; a starting point.
+
+[[band]]
+id = "sw-120m"
+group = "broadcast"
+name = "Shortwave broadcast, 120 m"
+start = 2.3
+stop = 2.495
+mode = "am"
+step_khz = 5
+channel_khz = 9
+privacy = "broadcast"
+hear_squelch = "open"
+gain_db = 8.7
+regions = ["1", "2", "3"]
+
+[[band]]
+id = "sw-90m"
+group = "broadcast"
+name = "Shortwave broadcast, 90 m"
+start = 3.2
+stop = 3.4
+mode = "am"
+step_khz = 5
+channel_khz = 9
+privacy = "broadcast"
+hear_squelch = "open"
+gain_db = 8.7
+regions = ["1", "2", "3"]
+
+[[band]]
+id = "sw-75m"
+group = "broadcast"
+name = "Shortwave broadcast, 75 m"
+start = 3.95
+stop = 4.0
+mode = "am"
+step_khz = 5
+channel_khz = 9
+privacy = "broadcast"
+hear_squelch = "open"
+gain_db = 8.7
+regions = ["1"]
+
+[[band]]
+id = "sw-75m-asia"
+group = "broadcast"
+name = "Shortwave broadcast, 75 m"
+start = 3.9
+stop = 4.0
+mode = "am"
+step_khz = 5
+channel_khz = 9
+privacy = "broadcast"
+hear_squelch = "open"
+gain_db = 8.7
+regions = ["3"]
+
+[[band]]
+id = "sw-60m"
+group = "broadcast"
+name = "Shortwave broadcast, 60 m"
+start = 4.75
+stop = 5.06
+mode = "am"
+step_khz = 5
+channel_khz = 9
+privacy = "broadcast"
+hear_squelch = "open"
+gain_db = 8.7
+regions = ["1", "2", "3"]
+
+[[band]]
+id = "sw-49m"
+group = "broadcast"
+name = "Shortwave broadcast, 49 m"
+start = 5.9
+stop = 6.2
+mode = "am"
+step_khz = 5
+channel_khz = 9
+privacy = "broadcast"
+hear_squelch = "open"
+gain_db = 8.7
+regions = ["1", "2", "3"]
+
+[[band]]
+id = "sw-41m"
+group = "broadcast"
+name = "Shortwave broadcast, 41 m"
+start = 7.2
+stop = 7.45
+mode = "am"
+step_khz = 5
+channel_khz = 9
+privacy = "broadcast"
+hear_squelch = "open"
+gain_db = 8.7
+regions = ["1", "3"]
+
+[[band]]
+id = "sw-41m-americas"
+group = "broadcast"
+name = "Shortwave broadcast, 41 m"
+start = 7.3
+stop = 7.4
+mode = "am"
+step_khz = 5
+channel_khz = 9
+privacy = "broadcast"
+hear_squelch = "open"
+gain_db = 8.7
+regions = ["2"]
+
+[[band]]
+id = "sw-31m"
+group = "broadcast"
+name = "Shortwave broadcast, 31 m"
+start = 9.4
+stop = 9.9
+mode = "am"
+step_khz = 5
+channel_khz = 9
+privacy = "broadcast"
+hear_squelch = "open"
+gain_db = 8.7
+regions = ["1", "2", "3"]
+
+[[band]]
+id = "sw-25m"
+group = "broadcast"
+name = "Shortwave broadcast, 25 m"
+start = 11.6
+stop = 12.1
+mode = "am"
+step_khz = 5
+channel_khz = 9
+privacy = "broadcast"
+hear_squelch = "open"
+gain_db = 8.7
+regions = ["1", "2", "3"]
+
+[[band]]
+id = "sw-22m"
+group = "broadcast"
+name = "Shortwave broadcast, 22 m"
+start = 13.57
+stop = 13.87
+mode = "am"
+step_khz = 5
+channel_khz = 9
+privacy = "broadcast"
+hear_squelch = "open"
+gain_db = 8.7
+regions = ["1", "2", "3"]
+
+[[band]]
+id = "sw-19m"
+group = "broadcast"
+name = "Shortwave broadcast, 19 m"
+start = 15.1
+stop = 15.8
+mode = "am"
+step_khz = 5
+channel_khz = 9
+privacy = "broadcast"
+hear_squelch = "open"
+gain_db = 8.7
+regions = ["1", "2", "3"]
+
+[[band]]
+id = "sw-16m"
+group = "broadcast"
+name = "Shortwave broadcast, 16 m"
+start = 17.48
+stop = 17.9
+mode = "am"
+step_khz = 5
+channel_khz = 9
+privacy = "broadcast"
+hear_squelch = "open"
+gain_db = 8.7
+regions = ["1", "2", "3"]
+
+[[band]]
+id = "sw-15m"
+group = "broadcast"
+name = "Shortwave broadcast, 15 m"
+start = 18.9
+stop = 19.02
+mode = "am"
+step_khz = 5
+channel_khz = 9
+privacy = "broadcast"
+hear_squelch = "open"
+gain_db = 8.7
+regions = ["1", "2", "3"]
+
+[[band]]
+id = "sw-13m"
+group = "broadcast"
+name = "Shortwave broadcast, 13 m"
+start = 21.45
+stop = 21.85
+mode = "am"
+step_khz = 5
+channel_khz = 9
+privacy = "broadcast"
+hear_squelch = "open"
+gain_db = 8.7
+regions = ["1", "2", "3"]
+
+[[band]]
+id = "sw-11m"
+group = "broadcast"
+name = "Shortwave broadcast, 11 m"
+start = 25.67
+stop = 26.1
+mode = "am"
+step_khz = 5
+channel_khz = 9
+privacy = "broadcast"
+hear_squelch = "open"
+gain_db = 8.7
+regions = ["1", "2", "3"]
+
+# The rest of HF, known by kind. Voice there is mostly single sideband (`voice = "ssb"`),
+# which isn't demodulated: listening in AM gives noise rather than words, and a scan or a
+# suggestion never offers these bands.
+
+[[band]]
+id = "160m"
+group = "amateur"
+name = "Amateur radio, 160 m"
+start = 1.81
+stop = 2.0
+mode = "am"
+privacy = "amateur"
+hear_squelch = "open"
+gain_db = 8.7
+voice = "ssb"
+regions = ["1"]
+
+[[band]]
+id = "160m-wide"
+group = "amateur"
+name = "Amateur radio, 160 m"
+start = 1.8
+stop = 2.0
+mode = "am"
+privacy = "amateur"
+hear_squelch = "open"
+gain_db = 8.7
+voice = "ssb"
+regions = ["2", "3"]
+
+[[band]]
+id = "80m"
+group = "amateur"
+name = "Amateur radio, 80 m"
+start = 3.5
+stop = 3.8
+mode = "am"
+privacy = "amateur"
+hear_squelch = "open"
+gain_db = 8.7
+voice = "ssb"
+regions = ["1"]
+
+[[band]]
+id = "80m-americas"
+group = "amateur"
+name = "Amateur radio, 80 m"
+start = 3.5
+stop = 4.0
+mode = "am"
+privacy = "amateur"
+hear_squelch = "open"
+gain_db = 8.7
+voice = "ssb"
+regions = ["2"]
+
+[[band]]
+id = "80m-asia"
+group = "amateur"
+name = "Amateur radio, 80 m"
+start = 3.5
+stop = 3.9
+mode = "am"
+privacy = "amateur"
+hear_squelch = "open"
+gain_db = 8.7
+voice = "ssb"
+regions = ["3"]
+
+[[band]]
+id = "60m"
+group = "amateur"
+name = "Amateur radio, 60 m"
+start = 5.3515
+stop = 5.3665
+mode = "am"
+privacy = "amateur"
+hear_squelch = "open"
+gain_db = 8.7
+voice = "ssb"
+regions = ["1", "2", "3"]
+
+[[band]]
+id = "40m"
+group = "amateur"
+name = "Amateur radio, 40 m"
+start = 7.0
+stop = 7.2
+mode = "am"
+privacy = "amateur"
+hear_squelch = "open"
+gain_db = 8.7
+voice = "ssb"
+regions = ["1", "3"]
+
+[[band]]
+id = "40m-americas"
+group = "amateur"
+name = "Amateur radio, 40 m"
+start = 7.0
+stop = 7.3
+mode = "am"
+privacy = "amateur"
+hear_squelch = "open"
+gain_db = 8.7
+voice = "ssb"
+regions = ["2"]
+
+[[band]]
+id = "30m"
+group = "amateur"
+name = "Amateur radio, 30 m"
+start = 10.1
+stop = 10.15
+mode = "am"
+privacy = "amateur"
+hear_squelch = "open"
+gain_db = 8.7
+voice = "ssb"
+regions = ["1", "2", "3"]
+
+[[band]]
+id = "20m"
+group = "amateur"
+name = "Amateur radio, 20 m"
+start = 14.0
+stop = 14.35
+mode = "am"
+privacy = "amateur"
+hear_squelch = "open"
+gain_db = 8.7
+voice = "ssb"
+regions = ["1", "2", "3"]
+
+[[band]]
+id = "17m"
+group = "amateur"
+name = "Amateur radio, 17 m"
+start = 18.068
+stop = 18.168
+mode = "am"
+privacy = "amateur"
+hear_squelch = "open"
+gain_db = 8.7
+voice = "ssb"
+regions = ["1", "2", "3"]
+
+[[band]]
+id = "15m"
+group = "amateur"
+name = "Amateur radio, 15 m"
+start = 21.0
+stop = 21.45
+mode = "am"
+privacy = "amateur"
+hear_squelch = "open"
+gain_db = 8.7
+voice = "ssb"
+regions = ["1", "2", "3"]
+
+[[band]]
+id = "12m"
+group = "amateur"
+name = "Amateur radio, 12 m"
+start = 24.89
+stop = 24.99
+mode = "am"
+privacy = "amateur"
+hear_squelch = "open"
+gain_db = 8.7
+voice = "ssb"
+regions = ["1", "2", "3"]
+
+# Up to 29.5 MHz: above, 10 m's FM part (IARU band plans) is narrow FM, as with no band.
+[[band]]
+id = "10m"
+group = "amateur"
+name = "Amateur radio, 10 m"
+start = 28.0
+stop = 29.5
+mode = "am"
+privacy = "amateur"
+hear_squelch = "open"
+gain_db = 8.7
+voice = "ssb"
+regions = ["1", "2", "3"]
+
+[[band]]
+id = "air-hf-3"
+group = "aircraft"
+name = "Aeronautical HF, 3 MHz"
+start = 2.85
+stop = 3.025
+mode = "am"
+privacy = "utility"
+hear_squelch = "open"
+gain_db = 8.7
+voice = "ssb"
+regions = ["1", "2", "3"]
+
+[[band]]
+id = "air-hf-3-4"
+group = "aircraft"
+name = "Aeronautical HF, 3.4 MHz"
+start = 3.4
+stop = 3.5
+mode = "am"
+privacy = "utility"
+hear_squelch = "open"
+gain_db = 8.7
+voice = "ssb"
+regions = ["1", "2", "3"]
+
+[[band]]
+id = "air-hf-4"
+group = "aircraft"
+name = "Aeronautical HF, 4.7 MHz"
+start = 4.65
+stop = 4.7
+mode = "am"
+privacy = "utility"
+hear_squelch = "open"
+gain_db = 8.7
+voice = "ssb"
+regions = ["1", "2", "3"]
+
+[[band]]
+id = "air-hf-5"
+group = "aircraft"
+name = "Aeronautical HF, 5.5 MHz"
+start = 5.45
+stop = 5.68
+mode = "am"
+privacy = "utility"
+hear_squelch = "open"
+gain_db = 8.7
+voice = "ssb"
+regions = ["1", "2", "3"]
+
+[[band]]
+id = "air-hf-6"
+group = "aircraft"
+name = "Aeronautical HF, 6.6 MHz"
+start = 6.525
+stop = 6.685
+mode = "am"
+privacy = "utility"
+hear_squelch = "open"
+gain_db = 8.7
+voice = "ssb"
+regions = ["1", "2", "3"]
+
+[[band]]
+id = "air-hf-8"
+group = "aircraft"
+name = "Aeronautical HF, 8.9 MHz"
+start = 8.815
+stop = 8.965
+mode = "am"
+privacy = "utility"
+hear_squelch = "open"
+gain_db = 8.7
+voice = "ssb"
+regions = ["1", "2", "3"]
+
+[[band]]
+id = "air-hf-10"
+group = "aircraft"
+name = "Aeronautical HF, 10 MHz"
+start = 10.005
+stop = 10.1
+mode = "am"
+privacy = "utility"
+hear_squelch = "open"
+gain_db = 8.7
+voice = "ssb"
+regions = ["1", "2", "3"]
+
+[[band]]
+id = "air-hf-11"
+group = "aircraft"
+name = "Aeronautical HF, 11.3 MHz"
+start = 11.275
+stop = 11.4
+mode = "am"
+privacy = "utility"
+hear_squelch = "open"
+gain_db = 8.7
+voice = "ssb"
+regions = ["1", "2", "3"]
+
+[[band]]
+id = "air-hf-13"
+group = "aircraft"
+name = "Aeronautical HF, 13.3 MHz"
+start = 13.26
+stop = 13.36
+mode = "am"
+privacy = "utility"
+hear_squelch = "open"
+gain_db = 8.7
+voice = "ssb"
+regions = ["1", "2", "3"]
+
+[[band]]
+id = "air-hf-18"
+group = "aircraft"
+name = "Aeronautical HF, 17.9 MHz"
+start = 17.9
+stop = 17.97
+mode = "am"
+privacy = "utility"
+hear_squelch = "open"
+gain_db = 8.7
+voice = "ssb"
+regions = ["1", "2", "3"]
+
+[[band]]
+id = "air-hf-22"
+group = "aircraft"
+name = "Aeronautical HF, 21.9 MHz"
+start = 21.924
+stop = 22.0
+mode = "am"
+privacy = "utility"
+hear_squelch = "open"
+gain_db = 8.7
+voice = "ssb"
+regions = ["1", "2", "3"]
+
+[[band]]
+id = "marine-hf-4"
+group = "ships"
+name = "Marine HF, 4 MHz"
+start = 4.063
+stop = 4.438
+mode = "am"
+privacy = "utility"
+hear_squelch = "open"
+gain_db = 8.7
+voice = "ssb"
+regions = ["1", "2", "3"]
+
+[[band]]
+id = "marine-hf-6"
+group = "ships"
+name = "Marine HF, 6 MHz"
+start = 6.2
+stop = 6.525
+mode = "am"
+privacy = "utility"
+hear_squelch = "open"
+gain_db = 8.7
+voice = "ssb"
+regions = ["1", "2", "3"]
+
+[[band]]
+id = "marine-hf-8"
+group = "ships"
+name = "Marine HF, 8 MHz"
+start = 8.195
+stop = 8.815
+mode = "am"
+privacy = "utility"
+hear_squelch = "open"
+gain_db = 8.7
+voice = "ssb"
+regions = ["1", "2", "3"]
+
+[[band]]
+id = "marine-hf-12"
+group = "ships"
+name = "Marine HF, 12 MHz"
+start = 12.23
+stop = 13.2
+mode = "am"
+privacy = "utility"
+hear_squelch = "open"
+gain_db = 8.7
+voice = "ssb"
+regions = ["1", "2", "3"]
+
+[[band]]
+id = "marine-hf-16"
+group = "ships"
+name = "Marine HF, 16 MHz"
+start = 16.36
+stop = 17.41
+mode = "am"
+privacy = "utility"
+hear_squelch = "open"
+gain_db = 8.7
+voice = "ssb"
+regions = ["1", "2", "3"]
+
+[[band]]
+id = "marine-hf-22"
+group = "ships"
+name = "Marine HF, 22 MHz"
+start = 22.0
+stop = 22.855
+mode = "am"
+privacy = "utility"
+hear_squelch = "open"
+gain_db = 8.7
+voice = "ssb"
+regions = ["1", "2", "3"]
 
 [[band]]
 id = "airband"
@@ -263,6 +910,7 @@ name = "Digital broadcast (DAB)"
 start = 174.0
 stop = 240.0
 privacy = "digital"
+hear_squelch = "open"
 only = "wide"
 regions = ["1"]
 
@@ -273,6 +921,7 @@ name = "Digital emergency services (TETRA and similar)"
 start = 380.0
 stop = 400.0
 privacy = "digital"
+hear_squelch = "open"
 regions = ["cept"]
 
 [[band]]
@@ -282,6 +931,7 @@ name = "Digital TV (DVB-T)"
 start = 470.0
 stop = 694.0
 privacy = "digital"
+hear_squelch = "open"
 only = "wide"
 regions = ["1"]
 
@@ -292,6 +942,7 @@ name = "Mobile networks"
 start = 694.0
 stop = 960.0
 privacy = "digital"
+hear_squelch = "open"
 regions = ["1", "2", "3"]
 
 [[band]]
@@ -301,6 +952,7 @@ name = "Aircraft transponders (ADS-B)"
 start = 1089.0
 stop = 1091.0
 privacy = "digital"
+hear_squelch = "open"
 regions = ["1", "2", "3"]
 
 [[band]]
@@ -310,6 +962,7 @@ name = "Satellite navigation"
 start = 1559.0
 stop = 1610.0
 privacy = "digital"
+hear_squelch = "open"
 regions = ["1", "2", "3"]
 
 # The groups a person chooses from when looking around, in the order they are offered.

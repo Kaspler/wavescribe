@@ -51,12 +51,14 @@ The one-dongle setup is the place to start: everything else is the same dongle, 
 The three-dongle box is described [below](#the-reference-kit-in-detail).
 
 **Which dongle.** The **RTL-SDR Blog V4** family: the V4 and the V4L ("Lite", the one used
-here). They have a good tuner, a stable crystal, an aluminium case and a built-in bias tee.
+here). They have a good tuner, a stable crystal, an aluminium case, a built-in bias tee, and an
+upconverter that takes them down to medium wave and shortwave.
 The V4L has a USB-A plug. If your computer only has USB-C ports, add a small USB-C to USB-A
 adapter or a hub; any ordinary one will do. The maker also sells a V4Lc with a USB-C plug; it
 belongs to the same family but hasn't been tried with Wavescribe. Buy from the maker's own store
 page on rtl-sdr.com, which also lists local resellers by country: **many marketplace "RTL-SDR
-Blog" dongles are fakes.** Wavescribe is tested with the RTL-SDR Blog V4 family.
+Blog" dongles are fakes.** Wavescribe is tested with the RTL-SDR Blog V4L; the V4 and the
+V4Lc haven't been tested.
 
 Other dongles with the RTL2832U chip work through the same driver; what differs is the tuner
 chip beside it, which the rtl tools name as they open the dongle ("Found … tuner"). Wavescribe
@@ -66,7 +68,9 @@ per receiver (`tuner`, `tuner_checked`):
 
 | Tuner | What happens |
 |---|---|
-| R820T, R820T2, R828D (most RTL-SDR dongles, the V4 family) | 24–1766 MHz, gain steps up to 49.6 dB. |
+| R820T, R820T2, R828D (most RTL-SDR dongles) | 24–1766 MHz, gain steps up to 49.6 dB. |
+| The RTL-SDR Blog V4L (librtlsdr names an R820T and prints `RTL-SDR Blog V4 Lite Detected`) | 0.5–1766 MHz: below 28.8 MHz through its built-in upconverter. Tested here. |
+| The RTL-SDR Blog V4 (an R828D, `RTL-SDR Blog V4 Detected`) | 0.5–1766 MHz the same way, by its maker's description; not run here. |
 | E4000 | About 52–1100 and 1250–2200 MHz, gain steps up to 42 dB. Once opened, its receiver tunes those ranges and refuses the gap between them, naming the tuner. |
 | FC0012, FC0013 | About 22–948 and 22–1100 MHz, gain steps up to about 19 dB, the same way. |
 | Any other (the FC2580), or a dongle not opened yet | Treated as not checked: the R820T's range and gain steps. |
@@ -138,19 +142,28 @@ an **SMA-male to F-male pigtail** for each dongle and an adapter for the antenna
   That's fine for strong FM, but it hurts weak signals such as walkie-talkies and the 70 cm
   amateur band. Better: the FM dongles share the antenna through the splitter, and the dongle
   for those bands gets its own short antenna.
-- TV splitters don't pass medium wave, which Wavescribe doesn't receive anyway.
+- For medium wave and shortwave, connect an antenna made for them straight to one receiver.
 
 ## Limits today
 
 - **Macs with Apple Silicon only.** Not Linux, Intel Macs or Windows.
-- **RTL-SDR dongles only,** tested with the RTL-SDR Blog V4 family ([which dongle](#what-to-buy)).
+- **RTL-SDR dongles only,** tested with the RTL-SDR Blog V4L ([which dongle](#what-to-buy)).
   Airspy, HackRF, SDRplay, SoapySDR devices and receivers over the network aren't supported.
 - **A window of about 2.2 MHz per dongle.** At 2.4 million samples a second (above that, RTL-SDR
   dongles tend to drop samples) a dongle takes in 2.4 MHz, and its filter fades the edges.
   Wavescribe follows FM stations up to 1.08 MHz either side of the dongle's centre (2.16 MHz)
   and narrow channels up to 1.14 MHz (2.28 MHz): stations further apart need more dongles.
-- **24–1766 MHz** with the R820T and R828D tuners ([other tuners](#what-to-buy)). Medium wave
-  and shortwave (below 24 MHz) aren't received.
+- **0.5–1766 MHz with an RTL-SDR Blog V4 or V4L, 24–1766 MHz with other R820T and R828D
+  dongles** ([other tuners](#what-to-buy)). Long wave (below 0.5 MHz) isn't reached. The V3's
+  direct sampling and outside upconverters aren't supported yet.
+- **Medium wave and shortwave are AM only, and experimental.** Single sideband (SSB), which
+  amateur, marine and aircraft radio use there, isn't demodulated. A station there needs a real
+  antenna (an outdoor wire) before there is any text at all. Tested on one RTL-SDR Blog V4L in the
+  evening, with a few metres of wire added to a telescopic whip: two strong shortwave broadcasters
+  came out as text; weaker ones gave fragments or nothing. What is on the air changes within the
+  hour: a signal found earlier can be silent later. Never tested: a plain V4, daytime, a long wire
+  outside connected straight to the receiver, and medium wave as text (its stations were seen, none
+  was transcribed).
 - **No digital radio:** DAB, DMR and other digital voice aren't implemented, and protected
   services (TETRA) are never decoded: Wavescribe has no digital decoder.
 - **One program per dongle.** A second program that opens a dongle in use fails with
@@ -192,7 +205,7 @@ you are; add an outdoor antenna only if measurements show weak signals.
 
 | Item | Role |
 |---|---|
-| **3 × RTL-SDR Blog V4L** (R828S, 1 ppm TCXO, HF upconverter, bias tee, aluminium case, USB-A plug) | **A** and **B** each park on one FM cluster about 2.2 MHz wide. **C** is the flexible one: PMR446, 2 m/70 cm, or a third FM cluster. Identical devices, one driver. Buy from the maker's own store page on rtl-sdr.com, which also lists local resellers by country: **most marketplace "RTL-SDR Blog" units are fakes.** |
+| **3 × RTL-SDR Blog V4L** (R820T as librtlsdr names it, 1 ppm TCXO, HF upconverter, bias tee, aluminium case, USB-A plug) | **A** and **B** each park on one FM cluster about 2.2 MHz wide. **C** is the flexible one: PMR446, 2 m/70 cm, or a third FM cluster. Identical devices, one driver. Buy from the maker's own store page on rtl-sdr.com, which also lists local resellers by country: **most marketplace "RTL-SDR Blog" units are fakes.** |
 | Bus-powered USB hub, USB-C upstream, 4 × USB-A, over-current protection | One cable to the computer |
 | 3 × short USB-A extensions (~15 cm) | The dongles are too wide for adjacent hub ports; the extensions also space them apart for heat and USB noise |
 | 4-way splitter, 5–2400 MHz, F connectors | One antenna feeds all three receivers. ~6.7 dB insertion loss at 40–1000 MHz, harmless for strong FM. Doesn't pass MW |
@@ -254,7 +267,7 @@ clusters that wide and give each cluster a receiver:
 
 - Use **manual gain, not AGC**: strong FM overloads 8-bit dongles.
 - An RTL-SDR at **2.4 MS/s** gives about 2.2 MHz usable ([Limits today](#limits-today)), which is 2–5 real stations per dongle.
-- **librtlsdr 2.0.3 or newer** is needed for the V4L/V4Lc's R828S. The Homebrew bottle is 2.0.3,
+- **librtlsdr 2.0.3 or newer** is needed for the V4L/V4Lc. The Homebrew bottle is 2.0.3,
   so no source build is needed on macOS (rtl-sdr.com's V4L guide describes one; it predates that
   release).
   radioconda bundles 2.0.2, which doesn't know the V4L. The driver recognises the V4L by its
@@ -288,8 +301,8 @@ check that an approved dongle reconnects with no prompt after a replug or a rebo
    rtl_test -t                   # lists every dongle with its tuner
    ```
 
-   A V4L shows up as `RTLSDRBlog, Blog V4L`, then `Found Rafael Micro R820T tuner` (the R828S
-   identifies itself as an R820T) and `RTL-SDR Blog V4 Lite Detected`. `-t` is a benchmark for an
+   A V4L shows up as `RTLSDRBlog, Blog V4L`, then `Found Rafael Micro R820T tuner` and
+   `RTL-SDR Blog V4 Lite Detected`. `-t` is a benchmark for an
    older tuner, so it ends with `No E4000 tuner found, aborting.`: that's expected.
 
    SoapySDR (`brew install soapysdr soapyrtlsdr`) isn't needed. Wavescribe uses an `rtl_sdr`

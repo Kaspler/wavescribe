@@ -12,7 +12,7 @@ from wavescribe.audio import SAMPLE_RATE
 from wavescribe.registry import ModelEntry, ModelRegistry
 
 # What Whisper writes when told the language is Portuguese.
-WHISPER_PT = {2: "Corte de água em Vila Nova amanhã de manhã, disse a câmara."}
+WHISPER_PT = {2: "Corte de água em Vila Exemplo amanhã de manhã, disse a câmara."}
 
 
 def entry(model_id: str, languages: tuple[str, ...] = ("*",)) -> ModelEntry:

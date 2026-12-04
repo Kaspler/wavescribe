@@ -126,9 +126,9 @@ the 25 European ones, stations, alerts, phones and a radio receiver.
 
 - **Internet radio** needs only the Mac.
 - **One RTL-SDR Blog V4 receiver and its antenna** (about €40–60) give a few FM stations that sit
-  close together, and let you find stations and tune anything from 24 to 1766 MHz, which leaves
-  out medium wave and almost all shortwave. Wavescribe is tested with the RTL-SDR Blog V4
-  family.
+  close together, and let you find stations from 24 to 1766 MHz and tune anything from 0.5 MHz,
+  medium wave and shortwave included *(experimental; AM only, no single sideband)*. Wavescribe
+  is tested with the RTL-SDR Blog V4L.
 - **Three receivers behind one antenna and a splitter** (about €150–250) give more stations
   *(experimental)*.
 

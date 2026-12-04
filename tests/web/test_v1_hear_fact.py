@@ -1,7 +1,8 @@
 # SPDX-License-Identifier: Apache-2.0
-"""Digital radio is never played, by hearing a frequency or by hearing whoever talks: through
-the API it is refused with the code ``fact`` and its kind, and the API's description lists that
-code for both operations, so a program knows to expect it."""
+"""Hear whoever talks never listens on digital radio: through the API it is refused with the
+code ``fact`` and its kind, and the API's description lists that code, so a program knows to
+expect it. Hearing a digital frequency by hand is no fact: it plays, for a token given digital
+radio, and the description of hearing a frequency no longer lists ``fact``."""
 
 from __future__ import annotations
 
@@ -23,12 +24,13 @@ def node(tmp_path: Path):
     r.close()
 
 
-def test_digital_radio_is_refused_with_its_fact_and_the_description_says_so(
+def test_a_scan_of_digital_radio_is_refused_with_its_fact_and_says_so(
     node: Running,
 ) -> None:
     control = token(node, "control")
+    # By hand: the token's scope answers, as for any kind it isn't given; no fact.
     status, refused, _ = call(node, "POST", "/radio/ear", control, body={"mhz": TETRA})
-    assert (status, refused["code"], refused["kind"]) == (409, "fact", "digital")
+    assert (status, refused["code"], refused["kind"]) == (403, "not_given", "digital")
     body = {"freqs_mhz": [TETRA, TETRA + 0.025], "mode": "nfm"}
     status, refused, _ = call(node, "POST", "/radio/ear/scan", control, body=body)
     assert (status, refused["code"], refused["kind"]) == (409, "fact", "digital")
@@ -39,5 +41,5 @@ def test_digital_radio_is_refused_with_its_fact_and_the_description_says_so(
     assert call(node, "GET", "/radio/ear", control)[1]["ear"] is None  # nothing plays
 
     paths = call(node, "GET", "/openapi.json")[1]["paths"]
-    for path in ("/api/v1/radio/ear", "/api/v1/radio/ear/scan"):
-        assert "fact" in paths[path]["post"]["x-refusals"], path
+    assert "fact" in paths["/api/v1/radio/ear/scan"]["post"]["x-refusals"]
+    assert "fact" not in paths["/api/v1/radio/ear"]["post"]["x-refusals"]

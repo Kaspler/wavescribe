@@ -306,7 +306,7 @@ def test_other_refusals_of_a_watch_or_a_tune_have_a_code(tmp_path: Path) -> None
         tune = {"device": "a", "language": "de-DE"}
         # what isn't a number of MHz is refused by the body's own type, before the receiver
         for body, want, words in [
-            ({**tune, "mhz": 2000}, (409, "out_of_band"), "tunes 24 to 1766 MHz, no higher."),
+            ({**tune, "mhz": 0.3}, (409, "not_reached"), "no lower: long wave isn't received."),
             ({**tune, "mhz": "abc"}, (400, "bad_request"), "body.mhz must be number"),
             ({**tune, "mhz": 99.5, "device": "z"}, (409, "no_receiver"), "no receiver 'z'."),
             ({**tune, "mhz": 99.5, "mode": "ssb"}, (409, "bad_mode"), "The mode is one of wfm"),

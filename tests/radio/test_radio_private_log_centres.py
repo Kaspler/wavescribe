@@ -15,7 +15,7 @@ import pytest
 from tests.support.app import Running
 from tests.support.logs import json_log  # noqa: F401 (fixture)
 from tests.support.look import radio  # noqa: F401 (fixture)
-from tests.support.radio import (  # noqa: F401
+from tests.support.radio import (  # noqa: F401 (fixtures)
     A,
     B,
     heard,
@@ -24,7 +24,7 @@ from tests.support.radio import (  # noqa: F401
     sky,
     stations,
 )
-from tests.support.receivers import plug, plug_in, returned, unplug, usb, written_by  # noqa: F401
+from tests.support.receivers import plug, plug_in, returned, unplug, usb, written_by  # noqa: F401 (fixtures)
 from tests.support.v1 import call, token
 from tests.support.wait import wait_for
 

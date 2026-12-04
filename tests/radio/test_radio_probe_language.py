@@ -6,6 +6,7 @@ receiver writing stations lends its window to a probe, with no retune."""
 
 from __future__ import annotations
 
+import logging
 import time
 from pathlib import Path
 from types import SimpleNamespace
@@ -187,3 +188,30 @@ def test_a_receiver_writing_stations_lends_its_window_to_a_probe_and_no_other_bu
         k._refresh()
         k.probes.now.clear()
         assert chosen(k, station) is None and not k._still_free("a"), code
+
+
+def test_the_log_names_a_guessed_language_only_on_broadcast_radio(
+    tmp_path: Path, caplog: pytest.LogCaptureFixture
+) -> None:
+    gate = gate_file(tmp_path)
+    prober = Prober(lambda: gate, scorer(speech=0.9, music=0.0))
+    prober.identify = lambda target, audio, done: done({"fr": 0.93, "es": 0.04}) or True
+    caplog.set_level(logging.INFO, logger="wavescribe.radio.probe")
+    for target in (
+        Target(VALLEY, "wfm", privacy="broadcast"),
+        Target(145_500_000, "nfm", 12_500, privacy="amateur"),
+        Target(156_800_000, "nfm", 12_500, privacy="utility"),
+    ):
+        run_probe(prober, target)
+    said = [
+        r.fields  # type: ignore[attr-defined]  # the log's own records carry fields
+        for r in caplog.records
+        if r.getMessage() == "probe_language"
+    ]
+    assert [s.get("language") for s in said] == ["fr", None, None]
+    assert [s.get("guess") for s in said] == [None, "made", "made"]
+    # Of the amateur and utility finds, no line of the log says the language, in any event.
+    after = next(i for i, r in enumerate(caplog.records) if r.getMessage() == "probe_language")
+    for r in caplog.records[after + 1 :]:
+        fields = getattr(r, "fields", {}) or {}
+        assert "fr" not in map(str, fields.values()) and "French" not in r.getMessage(), r

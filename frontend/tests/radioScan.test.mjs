@@ -4,6 +4,8 @@
 import assert from "node:assert/strict";
 import { readdirSync, readFileSync } from "node:fs";
 import { test } from "node:test";
+import { earWith } from "./radioDrawn.mjs";
+import { inside, page, render, text } from "./render.mjs";
 
 const C = await import("../src/radio/scan.ts");
 const { policiesOf } = await import("../src/radio/words.ts");
@@ -592,7 +594,7 @@ test("where the kind of radio asks first, Watch waits for the same tick as Hear 
   );
   assert.match(
     p,
-    /\{watches && \(?\s*<WatchIt\s+\{\.\.\.p\}\s+rx=\{rx!\}\s+tick=\{tick\}\s+tickKind=\{tickKind\}\s+ok=\{ok\}\s+acked=\{acked\}\s+told=\{told\}\s*\/>\s*\)?\}/,
+    /\{watches && rx && \(?\s*<WatchIt\s+\{\.\.\.p\}\s+rx=\{rx\}\s+tick=\{tick\}\s+tickKind=\{tickKind\}\s+ok=\{ok\}\s+acked=\{acked\}\s+told=\{told\}\s*\/>\s*\)?\}/,
   );
   assert.match(
     p,
@@ -871,4 +873,44 @@ test("the page's ears ask /api/v1 for the whole airband in one request; the pers
   } finally {
     globalThis.fetch = was;
   }
+});
+
+test("hearing whoever talks says how many digital radio channels it left out", async () => {
+  // the page names no kind of its own
+  const two = "2 channels are left out: they would only sound like noise.";
+  assert.equal(C.skippedDigitalWords(2), two);
+  assert.equal(
+    C.skippedDigitalWords(1),
+    "One channel is left out: it would only sound like noise.",
+  );
+  assert.equal(C.skippedDigitalWords(0), null);
+  assert.equal(C.skippedDigitalWords(null), null);
+  assert.equal(earOf({ mhz: 446.00625, skipped_digital: 2 }).skipped_digital, 2);
+  assert.equal(earOf({ mhz: 446.00625 }).skipped_digital, null);
+  // drawn under the line of what it hears
+  const { BandActs } = await page("radio/BandActs.tsx");
+  const scan = { freqs_mhz: PMR.channels_mhz, mode: "nfm", holding_mhz: null };
+  const e = earOf({
+    mhz: 446.00625,
+    mode: "nfm",
+    receiver: "a",
+    band: "pmr446",
+    privacy: "private",
+    skipped: 0,
+    skipped_digital: 2,
+    scan: { ...scan, locked_out_mhz: [], hits: {} },
+  });
+  const m = render(BandActs, {
+    band: PMR,
+    bands: [PMR],
+    ear: earWith(e),
+    receivers: [],
+    jobs: {},
+    policies: policiesOf(K.policies, confirmationsWith(["private"])),
+    retention: null,
+    onMove: async () => false,
+    onSel: () => {},
+    onChanged: () => {},
+  });
+  assert.ok(inside(m, "p", "rd-hint").map(text).includes(two));
 });

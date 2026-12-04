@@ -62,7 +62,11 @@ def test_the_shipped_text_has_a_version_a_summary_and_the_gate_on() -> None:
     assert guides.read("terms")["title"] == "Terms of use"
     assert "Version 2 · 30 November 2026" in text.markdown
     # A version after the first says what changed to whoever accepted an older one.
-    assert len(terms.WHAT_CHANGED[text.version]) in (1, 2, 3)
+    assert len(terms.WHAT_CHANGED[text.version]) == 5
+    # Each line is read alone: one that compares names the version, never "they".
+    for line in terms.WHAT_CHANGED[text.version]:
+        assert not re.search(r"\bthey (said|named)\b", line), line
+    assert sum("where version 1 " in line for line in terms.WHAT_CHANGED["2"]) == 2
     # What exists today: each kind not meant for the public asks once to listen, keep more or send.
     said = " ".join(text.markdown.split())  # as it reads, across line breaks
     assert (
@@ -75,6 +79,40 @@ def test_the_shipped_text_has_a_version_a_summary_and_the_gate_on() -> None:
     assert v["heading"] == "Before you start" and len(v["summary"]) == 3
     assert v["summary"][0].startswith("Wavescribe runs on your computer.")
     assert v["question"] == "Have you read the terms of use, and do you accept them?"
+
+
+def test_who_accepted_version_1_is_told_each_change_in_version_2(tmp_path: Path) -> None:
+    """Whoever accepted the first text is told, above the summary, each of the five changes
+    the shipped text makes, and each line says what that text says."""
+
+    def first(d: dict) -> None:
+        d["setup"] = {"terms": {"version": "1", "sha256": "0" * 64, "accepted_at": 1}}
+
+    r = Running(make_app(tmp_path, stations={}))
+    try:
+        r.app.settings.update(first)
+        status, v = r.call("GET", "/api/v1/terms")
+        assert status == 200 and (v["version"], v["changed"], v["accepted"]) == ("2", True, False)
+        assert v["heading"] == "The terms of use have changed" and len(v["summary"]) == 3
+        assert v["what_changed"] == list(terms.WHAT_CHANGED["2"]) and len(v["what_changed"]) == 5
+        said = " ".join(v["markdown"].split())
+        for line, text in zip(
+            v["what_changed"],
+            (
+                "your own and your household's use, where the law where you are allows it; work "
+                "use can need the broadcaster's permission",
+                "If you hear something not meant for you, don't share it or use it.",
+                "keeps the words of aircraft and ship radio for 3 days and of amateur radio for 7, "
+                "none of walkie-talkies and other private radio, and has no words of digital radio",
+                "what Wavescribe keeps of them can fall under privacy law, such as the GDPR, "
+                "most of all if you publish it or share it widely.",
+                "This doesn't limit any liability that the law doesn't allow to be limited.",
+            ),
+            strict=True,
+        ):
+            assert text in said, line
+    finally:
+        r.close()
 
 
 def test_only_the_text_shown_is_accepted_and_a_changed_one_asks_again(
@@ -345,6 +383,34 @@ def test_the_terminal_shows_the_terms_and_accepts_them_without_a_serve(
     assert (saved["version"], saved["sha256"], saved["via"]) == ("1", sha(TEXT), "cli")
     assert main(["--home", str(h), "terms"]) == 0
     assert capsys.readouterr().out.rstrip().endswith("Version 1: accepted.")
+
+
+def test_the_terminal_says_what_changed_since_version_1(
+    gate, tmp_path: Path, capsys, monkeypatch
+) -> None:
+    """`terms`, and the question asked before an action, say each change in the shipped text
+    to whoever accepted version 1, as the page does above the summary."""
+    terms.bind(None)
+    h = tmp_path / "h"
+    (h / "config").mkdir(parents=True)
+    (h / "config" / "ui.toml").write_text(
+        f'[setup.terms]\nversion = "1"\nsha256 = "{"0" * 64}"\naccepted_at = 1\n'
+    )
+    changes = list(terms.WHAT_CHANGED["2"])
+    assert len(changes) == 5
+    flat = lambda out: " ".join(out.split())  # noqa: E731 - as it reads, across line breaks
+
+    assert main(["--home", str(h), "terms"]) == 0
+    out = flat(capsys.readouterr().out)
+    told = "They changed since you accepted version 1. What changed: - " + " - ".join(changes)
+    assert told + " Version 2, not accepted:" in out
+
+    monkeypatch.setattr(terms_cli, "interactive", lambda: True)
+    monkeypatch.setattr(builtins, "input", lambda prompt: "")
+    assert main(["--home", str(h), "listen", "a"]) == 1
+    out = flat(capsys.readouterr().out)
+    asked = "The terms of use have changed: Wavescribe's terms of use, version 2. What changed: - "
+    assert out.startswith(asked + " - ".join(changes) + " - Wavescribe runs on your computer.")
 
 
 def test_how_the_terms_were_accepted_is_kept_as_the_key_and_the_token_say(

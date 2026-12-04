@@ -33,5 +33,7 @@ export function useTopics(...topics: string[]): string {
   ref.current = topics;
   const sub = useCallback((l: Listener) => subscribe(ref.current, l), [key]);
   const snap = useCallback(() => ref.current.map((t) => versions.get(t) || 0).join("."), [key]);
-  return useSyncExternalStore(sub, snap);
+  // The same snapshot when rendered outside a browser (React's server snapshot), as the page's
+  // tests render a component to its markup; the browser never asks for it.
+  return useSyncExternalStore(sub, snap, snap);
 }

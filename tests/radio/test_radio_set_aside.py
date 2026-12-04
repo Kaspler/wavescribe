@@ -17,8 +17,8 @@ from pathlib import Path
 import pytest
 
 from tests.support.app import Running
-from tests.support.look import LOOK, done, two  # noqa: F401
-from tests.support.radio import (  # noqa: F401
+from tests.support.look import LOOK, done, two  # noqa: F401 (a fixture)
+from tests.support.radio import (  # noqa: F401 (fixtures)
     SKY,
     A,
     B,
@@ -29,7 +29,7 @@ from tests.support.radio import (  # noqa: F401
     stations,
     view,
 )
-from tests.support.receivers import (  # noqa: F401
+from tests.support.receivers import (  # noqa: F401 (fixtures)
     centre,
     covering,
     pinned_to_a,

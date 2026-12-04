@@ -120,6 +120,25 @@ test("an ordered list starts where it says, and a numbered line inside a paragra
   assert.equal(doc[1].t, "p");
 });
 
+test("a block that is only an HTML comment isn't shown; other raw HTML stays text", () => {
+  const doc = parseMarkdown(
+    "Before\n\n<!-- tools:start -->\n\nTools\n\n  <!-- one\n  note over lines -->\n\n<!-- tools:end -->\n\nAfter",
+  );
+  assert.deepEqual(
+    doc.map((b) => [b.t, plainText(b.c)]),
+    [
+      ["p", "Before"],
+      ["p", "Tools"],
+      ["p", "After"],
+    ],
+  );
+  // in a paragraph, followed by text, or never closed: shown as it is written
+  const kept = (md) => plainText(parseMarkdown(md)[0].c);
+  assert.equal(kept("Say <!-- this --> here"), "Say <!-- this --> here");
+  assert.equal(kept("<!-- a --> and more"), "<!-- a --> and more");
+  assert.equal(kept("<!-- never closed"), "<!-- never closed");
+});
+
 test("inlines: emphasis, code, links, images, breaks, entities, escapes", () => {
   assert.deepEqual(inline("**bold** and *em* and _em_ and snake_case_word"), [
     { t: "strong", c: [{ t: "text", v: "bold" }] },

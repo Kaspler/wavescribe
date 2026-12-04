@@ -572,9 +572,10 @@ class ReceiverSession:
             self._fm = _fm_part(config, self.region)
             self._nothing_yet()
         self._empty_last = None  # back after a gap: the clock stopped meanwhile
-        if p is None or p.center_hz != config.center_hz or p.gain_db != config.gain_db:
+        gain = bandplan.device_gain(config)[0]  # as it runs there
+        if p is None or p.center_hz != config.center_hz or p.gain_db != gain:
             self.ring.clear()  # first: lines and the place they are from are read unlocked
-            self.places.append(Place(config.center_hz, config.gain_db, t))
+            self.places.append(Place(config.center_hz, gain, t))
         if self.on_land is not None:
             half = config.sample_rate / 2 - NARROW_MARGIN_HZ
             self.on_land(config.id, t, config.center_hz - half, config.center_hz + half)

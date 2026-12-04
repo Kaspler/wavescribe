@@ -92,18 +92,18 @@ note = "Usually pinned flat: fine for FM stations sent flat, weaker for aircraft
 key = "wire"
 name = "Long wire"
 looks = "A long wire strung outside, from a small box to a tree or a pole."
-# Made for shortwave, about 1 to 30 MHz; the receiver tunes from 24 MHz.
-tuned = [[24, 30]]
-cut_for = "shortwave, below 30 MHz"
-note = "Made for shortwave, mostly below 24 MHz, which Wavescribe doesn't tune; here it does best on CB radio at 27 MHz."
+# Made for medium wave and shortwave, 0.5 to 30 MHz.
+tuned = [[0.5, 30]]
+cut_for = "medium wave and shortwave, 0.5–30 MHz"
+note = "It needs a receiver that tunes below 24 MHz, and 10 m of wire or more strung outside, away from the house's wiring, which fills these bands with noise."
 
 [[kind]]
 key = "loop"
 name = "Loop"
 looks = "A ring on a stand, with a small box at its foot."
-tuned = [[24, 30]]
-cut_for = "shortwave, below 30 MHz"
-note = "Made for shortwave, mostly below 24 MHz, which Wavescribe doesn't tune; here it does best on CB radio at 27 MHz."
+tuned = [[0.5, 30]]
+cut_for = "medium wave and shortwave, 0.5–30 MHz"
+note = "It needs a receiver that tunes below 24 MHz. Turning it changes what it hears: a station edge-on to the ring comes in best, one it faces least, which can turn away noise."
 
 [[kind]]
 key = "yagi"

@@ -255,11 +255,11 @@ def test_what_is_kept_is_the_users_to_change(radio: Running) -> None:
         store = radio.app.store
         if store is not None:
             store._next_text_prune = float("inf")
-        url = "/api/manage/radio/policy/private"
+        url = "/api/v1/radio/policy/private"
         status, err = radio.call("POST", url, {"text_days": 1, "audio": True})
         assert status == 409 and (err["code"], err["act"]) == ("unconfirmed", "keep_more")
         assert "policy" not in (radio.app.settings.get("radio") or {})  # nothing until confirmed
-        assert radio.call("POST", "/api/manage/radio/confirmations/private/keep_more")[0] == 200
+        assert radio.call("POST", "/api/v1/radio/confirmations/private/keep_more")[0] == 200
         status, view = radio.call("POST", url, {"text_days": 1, "audio": True})
         assert status == 200 and view["policies"]["private"]["text_days"] == 1
         # A shorter time applies soon: pruned already, or due at once (never, before).
@@ -271,10 +271,10 @@ def test_what_is_kept_is_the_users_to_change(radio: Running) -> None:
             "text_days": 1,
             "audio": True,
         }
-        assert radio.call("POST", "/api/manage/radio/policy/broadcast", {"audio": False})[0] == 400
-        assert (
-            radio.call("POST", "/api/manage/radio/policy/private", {"needs_ack": False})[0] == 400
-        )
+        status, err = radio.call("POST", "/api/v1/radio/policy/broadcast", {"audio": False})
+        assert (status, err["code"]) == (400, "bad_request")  # never a rule of its own
+        status, err = radio.call("POST", "/api/v1/radio/policy/private", {"needs_ack": False})
+        assert (status, err.get("code")) == (400, "bad_request"), err  # no such key
         status, view = radio.call("DELETE", "/api/v1/radio/policy")  # as the page asks it
         assert view["policies"]["private"]["text_days"] == "never"
         assert not bandplan.POLICIES["private"].audio
@@ -332,7 +332,7 @@ def test_digital_services_ask_nothing_and_unknown_receivers_are_refused(radio: R
         (-446.00625, "give a frequency in MHz"),
         (None, "give a frequency in MHz"),
         (0.666, "tunes 24 to 1766 MHz"),
-        (5000, "tunes 24 to 1766 MHz"),
+        (5000, "5000 looks like kHz"),
     ],
 )
 def test_what_cant_be_a_frequency_is_refused_with_the_likely_mistake(

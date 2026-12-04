@@ -3,6 +3,7 @@
 // taken away, refused, held by a scan or the hand tuner, paused), and what the Selected panel says.
 // The player here is a stand-in that records what it was asked: nothing is ever played.
 import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
 import { test } from "node:test";
 import {
   EAR0,
@@ -20,6 +21,7 @@ import {
   hearView,
   sameMhz,
 } from "../src/radio/ear.ts";
+import { refusedWords } from "../src/radio/hearAsk.ts";
 import { policiesOf } from "../src/radio/words.ts";
 import { K, confirmationsWith } from "./kindTable.mjs";
 
@@ -299,6 +301,35 @@ test("opening: asked, not yet answered; the sound starts only once the server an
   assert.equal(r.m.asking, null);
 });
 
+test("playing where voice is single sideband: Hear it says the server's note beside where it plays; nowhere else", async () => {
+  const note =
+    "Voices here are sent in a way that can't be turned into speech here yet (single sideband): you'll hear a garbled hiss, not words.";
+  const ssb = { ...EAR, mhz: 14.2, mode: "am", band: "20m", privacy: "amateur", note };
+  const m = run(
+    [
+      { t: "ask", mhz: 14.2 },
+      { t: "answer", ear: earOf({ ear: ssb }) },
+      { t: "sound", on: true },
+    ],
+    { ...EAR0, missing: false },
+  );
+  assert.equal(earOf({ ear: ssb }).note, note);
+  const v = hearView(m, 14.2, "14.200");
+  assert.equal(v.state, "playing");
+  assert.equal(v.note, note);
+  // the server's null outside such bands, or a blank one: no note at all
+  for (const none of [null, "", "  "])
+    assert.equal("note" in earOf({ ear: { ...ssb, note: none } }), false, String(none));
+  // only while it plays: asked for, nothing yet to say
+  assert.equal(hearView({ ...m, sound: false }, 14.2, "14.200").note, undefined);
+  // the panel's line shows it after what it hears
+  const hear = readFileSync(new URL("../src/radio/Hear.tsx", import.meta.url), "utf8");
+  assert.match(
+    hear,
+    /\{v\.hears && [^\n]*\n\s*\{v\.note && <span className="rd-hear-q"> \{v\.note\}<\/span>\}/,
+  );
+});
+
 test("playing: the server's ear at this frequency, sounding here, on which receiver and what is kept of it", () => {
   const m = run(
     [
@@ -492,6 +523,23 @@ test("refused for no receiver: none tunes there (one that can goes by itself, a 
   );
   assert.equal(hearView(old, 97.5, "97.5").move, null);
   assert.deepEqual(sounded(r.played), []);
+});
+
+test("refused beyond every receiver's reach (not_reached): refused, never busy, the panel and the bar saying the server's sentence", async () => {
+  // POST /ear below what any receiver tunes: 400 not_reached, check_tunable's words (radio/ear.py
+  // play); a 409 for the same code (as v1's hand tuner answers) is the same refusal, never busy
+  const says = "No receiver tunes below 0.5 MHz: long wave isn't received.";
+  for (const status of [400, 409]) {
+    const r = await acted({ POST: refused(status, "not_reached", says) }, (a) =>
+      a.hear({ mhz: 0.2, mode: "am", acknowledge: false, label: "0.200 MHz" }),
+    );
+    const v = hearView(r.m, 0.2, "0.200");
+    assert.equal(r.m.refusal.code, "not_reached", String(status));
+    assert.equal(v.state, "refused", String(status));
+    assert.equal(v.words, says, String(status));
+    assert.equal(refusedWords(r.m.refusal, "0.200"), says, String(status));
+    assert.deepEqual(sounded(r.played), [], String(status));
+  }
 });
 
 // what the page knows each receiver is busy with (its job): C scans, B is tuned by hand
@@ -719,30 +767,34 @@ test("the ear is watched while it is asked for, plays, or sounds here", () => {
 const SAYS = { utility: K.says.utility.listen, private: K.says.private.listen };
 const P = policiesOf(K.policies, confirmationsWith());
 
-test("Hear is never offered for digital radio, whose fact is said instead; a kind not confirmed yet has the tick, in the server's words, with its warning", () => {
+test("Hear is offered for digital radio, as for any kind; a kind not confirmed yet has the tick, in the server's words, with its warning", () => {
   assert.deepEqual(hearRule("digital", P), {
-    offer: false,
+    offer: true,
     tick: null,
     warning: null,
-    fact: K.defaults.digital.fact,
+    fact: null,
+    note: K.defaults.digital.offers.hear.note,
   });
   assert.deepEqual(hearRule("broadcast", P), {
     offer: true,
     tick: null,
     warning: null,
     fact: null,
+    note: null,
   });
   assert.deepEqual(hearRule("utility", P), {
     offer: true,
     tick: SAYS.utility,
     warning: K.kind_names.utility.warning,
     fact: null,
+    note: null,
   });
   assert.deepEqual(hearRule("private", P), {
     offer: true,
     tick: SAYS.private,
     warning: K.kind_names.private.warning,
     fact: null,
+    note: null,
   });
   // off the band plan: as what no band plan lists (private radio)
   assert.deepEqual(hearRule(null, P), {
@@ -750,6 +802,7 @@ test("Hear is never offered for digital radio, whose fact is said instead; a kin
     tick: SAYS.private,
     warning: K.kind_names.private.warning,
     fact: null,
+    note: null,
   });
   // once confirmed, never again for that kind
   assert.deepEqual(hearRule("utility", policiesOf(K.policies, confirmationsWith(["utility"]))), {
@@ -757,13 +810,16 @@ test("Hear is never offered for digital radio, whose fact is said instead; a kin
     tick: null,
     warning: null,
     fact: null,
+    note: null,
   });
-  // no table (an answer it couldn't read): nothing is offered, so nothing can be heard by mistake
+  // no table, or a kind it doesn't carry: offered, never withheld in silence; the server answers
+  // when it is pressed (its tick, or its fact)
   assert.deepEqual(hearRule("broadcast", {}), {
-    offer: false,
+    offer: true,
     tick: null,
     warning: null,
     fact: null,
+    note: null,
   });
 });
 

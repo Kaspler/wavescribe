@@ -4,6 +4,11 @@
 
 type Fields = Record<string, unknown>;
 
+/** Whether Connections shows its delivery log: from the first connection on, and while deliveries
+ * are kept from one since removed. Before that there is nothing to log. */
+export const hasLog = (v: { outputs: readonly unknown[]; deliveries: readonly unknown[] }) =>
+  v.outputs.length > 0 || v.deliveries.length > 0;
+
 const count = (v: unknown) =>
   typeof v === "number" && Number.isFinite(v) && v > 0 ? Math.round(v) : 0;
 const alerts = (n: number) => `${n} ${n === 1 ? "alert" : "alerts"}`;

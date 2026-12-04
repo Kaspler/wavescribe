@@ -3,11 +3,30 @@
 // per receiver laid out beside the ruler so that lanes never cross; the funnel joining a lane to
 // its window; a lane's own scale; and how time runs left from the ruler in a waterfall. Pure
 // functions, so they can be tested without a page.
+import { AIR_HF_IDS, HAM_HF_IDS, SHIPS_HF_IDS, SW_IDS } from "../manage/bands";
 
 export type Span = readonly [number, number];
 
-/** The bottom and the top of the ruler where the receivers don't say otherwise, in MHz: what the
- * tuner reaches (TUNER_MHZ in manage/dial.ts). */
+/** Below 30 MHz the whole scale names only medium wave, and shortwave as one; shortwave's metre
+ * bands are named from 2 times closer, the amateurs', ships' and aircraft's from 4 times; until
+ * then they are drawn as dim bars with no name. */
+const SW_BANDS = new Set(SW_IDS);
+const OTHER_HF = new Set([...HAM_HF_IDS, ...SHIPS_HF_IDS, ...AIR_HF_IDS]);
+
+/** Whether the scale leaves band `id` unnamed, a dim bar, `z` times closer (1: the whole scale),
+ * with `chosen` the band chosen (from Go to, a find or a link), which is always named. */
+export function unnamed(id: string, z: number, chosen: string | null): boolean {
+  if (id === chosen) return false;
+  if (z < 2) return SW_BANDS.has(id) || OTHER_HF.has(id);
+  return z < 4 && OTHER_HF.has(id);
+}
+
+/** Whether band `id` is gathered under the one name Shortwave, `z` times closer: on the whole
+ * scale, where its metre bands have no names of their own. */
+export const underShortwave = (id: string, z: number): boolean => z < 2 && SW_BANDS.has(id);
+
+/** The bottom and the top of the ruler where the receivers don't say otherwise, in MHz: what a
+ * tuner without an upconverter reaches. Each receiver's own reach (`tunes_mhz`) sets the ends. */
 export const LO = 24;
 export const HI = 1766;
 
@@ -85,7 +104,8 @@ export function viewSpan(ends: Span, v: View | null): Span {
   const w = clampView(ends, v);
   if (!w) return ends;
   const h = (Math.log(ends[1]) - Math.log(ends[0])) / 2 / w.z;
-  return [Math.exp(w.c - h), Math.exp(w.c + h)];
+  // never a rounding past the ends, which the ruler would take for no view at all
+  return [Math.max(ends[0], Math.exp(w.c - h)), Math.min(ends[1], Math.exp(w.c + h))];
 }
 
 /** One step closer (`dir` 1) or farther (−1), keeping `at` MHz where it is on the screen; at the
@@ -128,6 +148,15 @@ export function viewShowing(ends: Span, v: View | null, lo: number, hi: number):
   if (l < a + m) return clampView(ends, { z: w.z, c: w.c - (a + m - l) });
   if (h > b - m) return clampView(ends, { z: w.z, c: w.c + (h - (b - m)) });
   return w;
+}
+
+/** The closest view that shows all of `lo` to `hi` MHz, with a tenth of it to spare on each side,
+ * around its middle; the whole scale where none closer does. */
+export function viewOver(ends: Span, lo: number, hi: number): View | null {
+  const all = Math.log(ends[1]) - Math.log(ends[0]),
+    need = (Math.log(hi) - Math.log(lo)) * 1.25;
+  const z = [...ZOOMS].reverse().find((k) => all / k >= need) ?? 1;
+  return clampView(ends, { z, c: (Math.log(lo) + Math.log(hi)) / 2 });
 }
 
 /** The view's words for a screen reader and the zoom's own label: "4 times closer: 88 to 115 MHz",
@@ -216,11 +245,12 @@ export function rulerEnds(reaches: readonly (readonly Span[])[]): Span {
   return lo < hi ? [lo, hi] : [LO, HI];
 }
 
-/** The ruler's tick marks, in MHz, and the ones that carry their number. */
+/** The ruler's tick marks, in MHz, and the ones that carry their number: 1, 3 and 10 where it
+ * reaches medium wave and shortwave, numbered as My setup's column numbers them. */
 export const TICKS = [
-  30, 40, 50, 60, 70, 80, 90, 100, 200, 300, 400, 500, 600, 700, 800, 900, 1000, 1500,
+  1, 3, 10, 30, 40, 50, 60, 70, 80, 90, 100, 200, 300, 400, 500, 600, 700, 800, 900, 1000, 1500,
 ];
-export const MAJOR = new Set([30, 50, 100, 200, 500, 1000, 1500]);
+export const MAJOR = new Set([1, 3, 10, 30, 50, 100, 200, 500, 1000, 1500]);
 
 /** Where a receiver's window is drawn on the ruler: true to size, but never under `min` px so it
  * can always be found, around the same middle. */

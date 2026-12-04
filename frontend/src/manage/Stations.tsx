@@ -19,12 +19,13 @@ import {
   cx,
 } from "../components/ui";
 import { spoken } from "../reading/Column";
+import { confirmStation } from "../lib/confirmations";
 import { type Any, v1 } from "../lib/http";
 import { usePoll } from "../lib/poll";
 import { docUrl, knownLangs, readerLang, refreshPage } from "./api";
 import { STATION_NAME_MAX } from "../lib/limits";
 import { changedFields } from "./drafts";
-import { watchListensWords } from "./bands";
+import { type Band, watchListensWords } from "./bands";
 import MoveThere from "./MoveThere";
 import { FollowWord, useHome } from "./home";
 import {
@@ -37,6 +38,8 @@ import {
 } from "../lib/homeLanguage";
 import { intoOthers, missingTag } from "./translationsMissing";
 import { SpokenField } from "./SpokenField";
+import { autoNoteAt } from "./spokenLang";
+import { ALERT_LANGUAGES_HINT } from "./stationWords";
 
 export function Stations() {
   // The stations, and the receivers a radio station can be on.
@@ -273,10 +276,7 @@ export function RegionNote({ s, reload }: { s: Any; reload: () => Promise<void> 
             // The person's own tick, sent as given: the kind this region counts it as, as the
             // note names it, is confirmed and the stricter one it kept dropped. Where the region
             // changed again meanwhile, nothing is confirmed (region_changed).
-            await v1("POST", "/api/v1/stations/{id}/confirm", {
-              params: { id: s.id },
-              body: { follow_region: s.privacy_region },
-            });
+            await confirmStation(s.id, s.privacy_region);
             await reload();
           }}
         >
@@ -287,20 +287,36 @@ export function RegionNote({ s, reload }: { s: Any; reload: () => Promise<void> 
   );
 }
 
-/** Waits for your languages (a moment), which say whether the station follows them. */
+/** Waits for your languages (a moment), which say whether the station follows them. Every editor
+ * (Settings' list, the card's Edit) asks the server's bands itself, for a radio station only: its
+ * band's note on detecting the language (autoNoteAt). */
 export function StationEditor(props: { s: Any; devices: string[]; reload: () => Promise<void> }) {
   const { loaded } = useHome();
-  return loaded ? <StationEditorForm {...props} /> : null;
+  const radio = !!(props.s.mhz || props.s.fm_mhz)?.length;
+  const [bands, setBands] = useState<Band[] | null>(null);
+  useEffect(() => {
+    if (!radio) return;
+    let on = true;
+    v1("GET", "/api/v1/radio")
+      .then((v) => on && setBands((v.bands as Band[] | undefined) ?? null)) // allowed: the fields Band reads
+      .catch(() => {});
+    return () => {
+      on = false;
+    };
+  }, [radio]);
+  return loaded ? <StationEditorForm {...props} autoNote={autoNoteAt(bands, props.s)} /> : null;
 }
 
 function StationEditorForm({
   s,
   devices,
   reload,
+  autoNote,
 }: {
   s: Any;
   devices: string[];
   reload: () => Promise<void>;
+  autoNote?: string | null;
 }) {
   const [name, setName] = useState(s.name);
   const [lang, setLang] = useState(s.language);
@@ -490,6 +506,7 @@ function StationEditorForm({
           langs={langs}
           onLangs={setLangs}
           known={knownLangs()}
+          autoNote={autoNote}
         />
         {mode === "translate" &&
           (knows && !own ? (
@@ -535,10 +552,7 @@ function StationEditorForm({
             </Field>
           ))}
         {transcribing && s.kind !== "remote" && (
-          <Field
-            label="Translate alerts into"
-            hint="Alerts above Low from this station are also translated into these, for everyone reading the page or receiving webhooks."
-          >
+          <Field label="Translate alerts into" hint={ALERT_LANGUAGES_HINT}>
             <LangChips
               value={alerts}
               onChange={setAlerts}

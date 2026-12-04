@@ -7,6 +7,7 @@
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { test } from "node:test";
+import { laneNames } from "../src/radio/laneNames.ts";
 import {
   fetchMarks,
   finds,
@@ -16,7 +17,6 @@ import {
   inSpan,
   kindTitle,
   kindWords,
-  laneNames,
   lookingOf,
   markLook,
   markRank,
@@ -567,6 +567,31 @@ test("a forgotten ghost stays hidden while it is a ghost, and shows again once i
   assert.equal(v.hidden.size, 0);
   // the set given is never changed
   assert.deepEqual([...forgot], [918]);
+});
+
+test("a ghost can still be heard: Hear it in its band's list and in Selected, beside Forget it", async () => {
+  const { buttons, selected } = await import("./radioDrawn.mjs");
+  const [ghost] = parseMarks({
+    marks: [
+      {
+        ...FX.marks.find((m) => m.id === 918),
+        id: 1,
+        freq_hz: 6123000,
+        kind: "narrow",
+        width_hz: 10000,
+        band: "sw-49m",
+      },
+    ],
+  }).marks;
+  const more = { marks: [ghost], looks: { 1: look(ghost) } };
+  assert.equal(more.looks[1].dismiss, true);
+  const row = selected({ t: "band", id: "sw-49m" }, [], undefined, more);
+  assert.ok(buttons(row).includes("Hear it"));
+  const at = selected({ t: "mark", id: 1, mhz: 6.123 }, [], undefined, more);
+  assert.ok(buttons(at).includes("Hear it"));
+  assert.ok(buttons(at).includes("Forget it"));
+  // keeping it stays as it was: a ghost offers no Add
+  assert.ok(!buttons(at).includes("Add as a station…"));
 });
 
 test("a ghost fades in steps as it ages, never out, and never below the floor", () => {

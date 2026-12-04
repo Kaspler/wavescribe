@@ -165,10 +165,13 @@ class FakeHub:
         return str(snapshot)
 
     def tree(self, repo: str, *, revision=None, recursive=False) -> Iterator[object]:
-        """``HfApi.list_repo_tree`` (a bound method on the class is called without the api)."""
+        """``HfApi.list_repo_tree`` (a bound method on the class is called without the api): the
+        library's own file entries, made from the Hub's answer for each."""
+        from huggingface_hub.hf_api import RepoFile
+
         for name, body in self.FILES.items():
-            lfs = types.SimpleNamespace(sha256=sha(body))
-            yield types.SimpleNamespace(path=name, size=len(body), lfs=lfs)
+            lfs = {"size": len(body), "oid": sha(body), "pointerSize": 134}
+            yield RepoFile(path=name, size=len(body), oid="0" * 40, lfs=lfs)
 
     def metadata(self, url: str) -> object:
         repo, name = url.removeprefix("https://huggingface.co/").split("/resolve/")

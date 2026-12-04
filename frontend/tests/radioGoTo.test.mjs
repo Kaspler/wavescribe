@@ -2,7 +2,7 @@
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { test } from "node:test";
-import { goTo } from "../src/radio/goto.ts";
+import { goTo, goToHint } from "../src/radio/goto.ts";
 
 const ONE = [[[24, 1766]]];
 const THREE = [[[24, 1766]], [[24, 1766]], [[24, 1766]]];
@@ -26,6 +26,28 @@ test("takes a frequency as a person types it, in MHz to the hertz", () => {
     ["118.0000001", 118],
   ])
     assert.deepEqual(goTo(typed, THREE), { mhz }, typed);
+});
+
+test("with a receiver that reaches medium wave and shortwave, kHz is said by its unit and a bare number is MHz", () => {
+  const V4 = [[[0.5, 1766]]];
+  for (const [typed, mhz] of [
+    ["1440 kHz", 1.44],
+    ["1440k", 1.44],
+    ["1440 k", 1.44],
+    ["1440 KHZ", 1.44],
+    ["6070k", 6.07],
+    ["6.07", 6.07],
+    ["0.5", 0.5],
+    ["1440", 1440],
+  ])
+    assert.deepEqual(goTo(typed, V4), { mhz }, typed);
+  assert.deepEqual(goTo("400k", V4), {
+    error: "400 kHz is below what the receiver reaches: 0.5 to 1766 MHz.",
+  });
+  // without an upconverter, medium wave is below what it reaches
+  assert.deepEqual(goTo("1440k", ONE), {
+    error: "1440 kHz is below what the receiver reaches: 24 to 1766 MHz.",
+  });
 });
 
 test("nothing typed is nothing; anything else that isn't a frequency is said so, plainly", () => {
@@ -88,10 +110,11 @@ test("past what the receivers reach, it says so and what they reach", () => {
   assert.deepEqual(goTo("145.5 kHz", THREE), {
     error: "145.5 kHz is below what the receivers reach: 24 to 1766 MHz.",
   });
-  // a number too high for MHz that is in reach as kHz: what to type for it
+  // a number too high for MHz that is in reach as kHz: what to type for it, and the kHz offered
   assert.deepEqual(goTo("145500", THREE), {
     error:
-      "145500 MHz is above what the receivers reach: 24 to 1766 MHz. If you meant kHz, type 145500 kHz.",
+      "145500 MHz is above what the receivers reach: 24 to 1766 MHz. If you meant 145500 kHz, type 145500k.",
+    offer: { mhz: 145.5, words: null },
   });
   // a gap between what the tuners reach, and reaches joined across receivers
   const gap = [
@@ -127,7 +150,7 @@ test("the field sits at the head of the dial and in the phone list's head, typed
   const screen = readFileSync(new URL("../src/radio/Screen.tsx", import.meta.url), "utf8");
   const list = readFileSync(new URL("../src/radio/List.tsx", import.meta.url), "utf8");
   const css = readFileSync(new URL("../src/radio/radio.css", import.meta.url), "utf8");
-  assert.match(screen, /head=\{\s*<GoTo /);
+  assert.match(screen, /head=\{\s*<GoTo\s/);
   assert.match(list, /<Head\s+remote=\{false\}[\s\S]*?>\s*<GoTo\s+/);
   // the remote reader's head has none
   assert.match(list, /<Head remote \/>/);
@@ -146,15 +169,92 @@ test("a frequency gone to is named to the hertz it needs, the same in the panel,
   const src = (f) => readFileSync(new URL(`../src/${f}`, import.meta.url), "utf8");
   // the panel's heading is fmtMhz's; the list's heading and both spoken lines too
   assert.match(src("radio/Panel.tsx"), /const f = fmtMhz\(p\.mhz, mode\)/);
-  assert.match(
-    src("radio/List.tsx"),
-    /const f = fmtMhz\(mhz, mode\);[\s\S]*title=\{`At \$\{f\} MHz`\}/,
-  );
+  // (words.ts mhzWords is fmtMhz's, with kHz beside below 30 MHz)
+  assert.match(src("radio/List.tsx"), /title=\{`At \$\{mhzWords\(mhz, mode, b\?\.id\)\}`\}/);
   assert.match(src("radio/List.tsx"), /return `\$\{fmtMhz\(mhz, /);
   assert.match(src("radio/Screen.tsx"), /return `\$\{fmtMhz\(mhz, b\?\.mode\)\} MHz/);
   // and the bar names what it plays with the Radio screen's words, not another rounding
   assert.match(
     src("components/NowPlaying.tsx"),
-    /import \{ fmtMhz, policiesOf \} from "\.\.\/radio\/words";/,
+    /import \{ fmtMhz, mhzWords, policiesOf \} from "\.\.\/radio\/words";/,
   );
+});
+
+test("a bare number stays MHz: the kHz its digits name is offered, never taken, and below a receiver's reach the server says why", async () => {
+  const V4 = [[[0.5, 1766]]];
+  // the band plan as the server gives it
+  const bands = [
+    { id: "mw", start_mhz: 0.531, stop_mhz: 1.602, reach_note: null },
+    { id: "sw-49m", start_mhz: 5.9, stop_mhz: 6.2, reach_note: null },
+    { id: "20m", start_mhz: 14.0, stop_mhz: 14.35, reach_note: null },
+    { id: "fm", start_mhz: 87.5, stop_mhz: 108, reach_note: null },
+  ];
+  // 1440 is in reach as MHz and goes there; the medium wave channel its digits name is offered
+  assert.deepEqual(goTo("1440", V4, bands), {
+    mhz: 1440,
+    offer: { mhz: 1.44, words: "Meant 1440 kHz, medium wave?" },
+  });
+  // 6070 is past 1766 MHz: said so, what to type, and the kHz offered
+  assert.deepEqual(goTo("6070", V4, bands), {
+    error:
+      "6070 MHz is above what the receiver reaches: 0.5 to 1766 MHz. If you meant 6070 kHz, type 6070k.",
+    offer: { mhz: 6.07, words: null },
+  });
+  // in reach as MHz, its kHz offered only on a broadcast band below 30 MHz, for a bare number
+  assert.deepEqual(goTo("1700", V4, bands), { mhz: 1700 });
+  assert.deepEqual(goTo("101.5", V4, bands), { mhz: 101.5 });
+  assert.deepEqual(goTo("1440 MHz", V4, bands), { mhz: 1440 });
+  assert.deepEqual(goTo("1440", ONE, bands), { mhz: 1440 });
+  // below a receiver's reach, in a band none here reaches: the server's sentence (reach_note)
+  // (bandplan.to_dict's for 49 m with only an R820T here)
+  const said =
+    "Shortwave broadcast, 49 m needs a receiver that reaches shortwave, such as an RTL-SDR Blog V4, and none here does.";
+  const unreached = bands.map((b) => (b.id === "sw-49m" ? { ...b, reach_note: said } : b));
+  assert.deepEqual(goTo("6.07", ONE, unreached), { error: said });
+  assert.deepEqual(goTo("6070k", ONE, unreached), { error: said });
+  // outside every band, the page's line, its numbers from the receivers' own tunes_mhz as the
+  // server sends them (radio/data reachOf), never a fixed reach: a V4L, then a plain R820T
+  const { reachOf } = await import("../src/lib/reach.ts");
+  const v4l = [reachOf([[0.5, 1766]])],
+    r820t = [reachOf([[24, 1766]])];
+  assert.deepEqual(goTo("0.3", v4l, unreached), {
+    error: "0.3 MHz is below what the receiver reaches: 0.5 to 1766 MHz.",
+  });
+  assert.deepEqual(goTo("1800 MHz", v4l, unreached), {
+    error: "1800 MHz is above what the receiver reaches: 0.5 to 1766 MHz.",
+  });
+  assert.deepEqual(goTo("3", r820t, unreached), {
+    error: "3 MHz is below what the receiver reaches: 24 to 1766 MHz.",
+  });
+  assert.deepEqual(goTo("1800 MHz", r820t, unreached), {
+    error: "1800 MHz is above what the receiver reaches: 24 to 1766 MHz.",
+  });
+  // both on the page: what they reach together
+  assert.deepEqual(goTo("0.3", [...v4l, ...r820t], unreached), {
+    error: "0.3 MHz is below what the receivers reach: 0.5 to 1766 MHz.",
+  });
+  // the field is given each receiver's tunes_mhz
+  assert.match(
+    readFileSync(new URL("../src/radio/Screen.tsx", import.meta.url), "utf8"),
+    /reaches=\{v\.receivers\.map\(\(rx\) => rx\.tunes_mhz\)\}/,
+  );
+  // the field's hint says kHz where a receiver reaches medium wave and shortwave
+  assert.equal(goToHint(V4), "101.5 or 1440k");
+  assert.equal(goToHint(THREE), "101.5 MHz");
+  // the offer is a button in Go to and in the bar; the bar reads as Go to does
+  const src = (f) => readFileSync(new URL(`../src/${f}`, import.meta.url), "utf8");
+  const field = src("radio/GoToField.tsx");
+  assert.match(field, /placeholder=\{goToHint\(reaches\)\}/);
+  assert.match(field, /onClick=\{\(\) => take\(offer\)\}>\s*Go there\s*<\/button>/);
+  for (const f of ["radio/Screen.tsx", "radio/List.tsx"])
+    assert.match(src(f), /bands=\{v\??\.bands/, f);
+  const bar = src("components/NowPlaying.tsx");
+  // the bar asks the server whether it is reached, never says the page's own reach line: the
+  // server's sentence first, then the offer
+  assert.match(bar, /const g = goTo\(text, \[\], bands\);/);
+  // the kHz offered only where a receiver here reaches it (1440 with only an R820T: none)
+  assert.match(bar, /const offer = reached\?\.offer;/);
+  assert.doesNotMatch(bar, /g\.offer \?\?/);
+  assert.match(bar, /barSay\(offered \? `\$\{t\} \$\{offered\}` : t, undefined, goThere\)/);
+  assert.match(bar, /\{ label: "Go there", run: \(\) => hearTyped\(`\$\{khz\}k`\) \}/);
 });

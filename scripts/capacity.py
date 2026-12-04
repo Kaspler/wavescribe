@@ -207,8 +207,9 @@ def capacity_toml(
 
 
 def sample(state: Mapping[str, Any], pid: int | None) -> dict[str, Any]:
-    """One row from the server's ``/api/state`` (and the process, when its pid is known)."""
-    s = state.get("status") or {}
+    """One row from the server's health (``GET /api/v1/health``: its ``pipeline``), and the
+    process, when its pid is known."""
+    s = state.get("pipeline") or {}
     stations = (s.get("stations") or {}).values()
     lag = (s.get("lag") or {}).values()
     dropped = s.get("dropped") or {}
@@ -293,7 +294,7 @@ class Server:
         return ask(self.client, method, path, body)
 
     def state(self) -> dict[str, Any]:
-        return self.call("GET", "/api/state")
+        return self.call("GET", "/api/v1/health")
 
     def stations(self) -> dict[str, dict[str, Any]]:
         return {s["id"]: s for s in self.call("GET", "/api/v1/stations")["stations"]}
@@ -324,7 +325,7 @@ class Run:
 
     def connected(self, sid: str) -> bool:
         try:
-            st = ((self.s.state().get("status") or {}).get("stations") or {}).get(sid) or {}
+            st = ((self.s.state().get("pipeline") or {}).get("stations") or {}).get(sid) or {}
         except Exception:  # noqa: BLE001 - the server not answering for a moment: not connected yet
             return False
         return bool(st.get("connected"))
@@ -451,7 +452,7 @@ class Run:
         from wavescribe.catalog.models import machine
 
         m = machine()
-        models = (self.s.state().get("status") or {}).get("models") or {}
+        models = (self.s.state().get("pipeline") or {}).get("models") or {}
         names = [*(models.get("asr") or []), *([models["mt"]] if models.get("mt") else [])]
         writes = [s for s in self.steps if s.phase == "write"]
         trans = [s for s in self.steps if s.phase == "translate"]
@@ -565,6 +566,12 @@ def main(argv: list[str] | None = None) -> int:
     silent = [x for x in order if there[x].get("listen_only")]
     if silent:
         p.error(f"listen only, so nothing written: {', '.join(silent)}; set them to transcribe")
+    followed = [x for x in order if there[x].get("kind") == "remote"]
+    if followed:  # never connected here: each would only wait CONNECT_S to be left out
+        p.error(
+            f"followed from another machine, which writes them there: {', '.join(followed)}; "
+            "measure them on that machine"
+        )
     before = {
         x: (bool(there[x].get("running")), list(there[x].get("translate_to") or [])) for x in order
     }

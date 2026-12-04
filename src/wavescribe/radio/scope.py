@@ -19,7 +19,7 @@ from dataclasses import dataclass
 from itertools import pairwise
 
 from wavescribe.radio import bandplan
-from wavescribe.radio.bandplan import TUNER_RANGE_HZ, Band, Group, channel_width
+from wavescribe.radio.bandplan import HF_SWITCH_HZ, R82XX, Band, Group, channel_width
 
 
 @dataclass(frozen=True)
@@ -41,8 +41,13 @@ class Scope:
 
 
 def tunable(band: Band) -> bool:
-    lo, hi = TUNER_RANGE_HZ
-    return band.stop_hz >= lo and band.start_hz <= hi
+    """Whether a look around may sweep ``band``: one an R820T reaches, never one whose voice
+    isn't demodulated (single sideband), and shortwave broadcasting only from a receiver that
+    reaches below 24 MHz, which a look doesn't choose yet."""
+    lo, hi = R82XX.span
+    hf_broadcast = band.privacy == "broadcast" and band.stop_hz <= HF_SWITCH_HZ
+    reached = band.stop_hz >= lo and band.start_hz <= hi
+    return reached and band.voice is None and not hf_broadcast
 
 
 def offered(region: str) -> list[Offer]:
@@ -116,7 +121,7 @@ def runs(visit: Iterable[Band], region: str) -> list[Run]:
     chosen = {b.id: b for b in visit}
     here = {b.id: b for b in bandplan.region_bands(region) if tunable(b)} | chosen
     cuts = sorted({e for b in here.values() for e in (b.start_hz, b.stop_hz)})
-    lo, hi = TUNER_RANGE_HZ
+    lo, hi = R82XX.span
     # Between two cuts every frequency is in the same bands: the narrowest owns the stretch.
     parts: list[tuple[int, int, Band | None]] = []
     for a, z in pairwise(cuts):

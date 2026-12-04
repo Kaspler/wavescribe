@@ -28,6 +28,9 @@ Environment:
                         line); others say "Found Rafael Micro R820T tuner". An Elonics E4000's
                         PLL doesn't lock on a hop outside what it tunes, and says so with the
                         hop's frequency, as librtlsdr does
+    FAKE_RTL_V4         serials ("a,b") that are RTL-SDR Blog V4s: after an R828D (say so in
+                        FAKE_RTL_TUNERS) it says "RTL-SDR Blog V4 Detected", after an R820T
+                        "RTL-SDR Blog V4 Lite Detected", as librtlsdr does on every open
 """
 
 import argparse
@@ -158,6 +161,11 @@ def main() -> int:
     tuner = tuners.get(a.d or "", "Rafael Micro R820T")
     if tuner != "-":
         print(f"Found {tuner} tuner", file=sys.stderr)
+    if (a.d or "") in os.environ.get("FAKE_RTL_V4", "").split(",") and tuner.endswith(
+        ("R828D", "R820T")
+    ):
+        lite = " Lite" if tuner.endswith("R820T") else ""
+        print(f"RTL-SDR Blog V4{lite} Detected", file=sys.stderr)
     pll = list(filter(None, os.environ.get("FAKE_POWER_PLL", "").split(",")))
     if "startup" in pll:
         print("[R82XX] PLL not locked!", file=sys.stderr)

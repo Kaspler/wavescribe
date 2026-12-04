@@ -34,7 +34,7 @@ import {
   scanOn,
   scanRows,
   scanState,
-  skippedWords,
+  leftOutWords,
   type Watch,
   watchingSay,
   watchKeeps,
@@ -181,16 +181,8 @@ export function BandActs(p: BandActsProps) {
       {scans && (
         <WhoeverTalks {...p} tick={tick} tickKind={tickKind} ok={ok} acked={acked} told={told} />
       )}
-      {watches && (
-        <WatchIt
-          {...p}
-          rx={rx!}
-          tick={tick}
-          tickKind={tickKind}
-          ok={ok}
-          acked={acked}
-          told={told}
-        />
+      {watches && rx && (
+        <WatchIt {...p} rx={rx} tick={tick} tickKind={tickKind} ok={ok} acked={acked} told={told} />
       )}
     </div>
   );
@@ -251,7 +243,7 @@ function WhoeverTalks(p: BandActsProps & Tick) {
       talked = (mhz: number) => (scan.hits[mhz.toFixed(5)] ?? 0) > 0;
     const at = scan.holding_mhz ?? (talked(e.mhz) ? e.mhz : null),
       n = at != null ? channelNo(b, at) : null;
-    const skipped = skippedWords(e.skipped, e.receiver);
+    const left = leftOutWords(e);
     return (
       <section className="rd-scan" aria-label={SCAN_NAME}>
         <div role="status" className="rd-hear">
@@ -277,7 +269,7 @@ function WhoeverTalks(p: BandActsProps & Tick) {
             </Button>
           )}
         </div>
-        {skipped && <p className="rd-hint">{skipped}</p>}
+        {left && <p className="rd-hint">{left}</p>}
         {rows.length ? (
           <ul className="rd-ents rd-scan-rows" aria-label="Channels someone talked on">
             {rows.map((r) => {

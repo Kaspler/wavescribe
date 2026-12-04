@@ -67,6 +67,7 @@ from wavescribe.translate.checks import (
     without_flag,
 )
 from wavescribe.translate.pauses import Backlog, Pauses, paused_reason
+from wavescribe.workers.drops import Drops
 from wavescribe.workers.queue import (
     JOB_KINDS,
     LLM_JOB_PRIORITY,
@@ -94,8 +95,6 @@ TEXT_OVERLOAD_S = 120.0
 MT_BEHIND_S = 120.0
 MT_STALE_S = 300.0
 RULES_OVERLOAD_S = 120.0  # an LLM rule check waiting this long: alerts come late
-DROP_WINDOW_S = 600.0  # drops are counted per station over the last ten minutes
-DROP_LOG_S = 60.0  # and logged at most this often, with how many
 # Why work was dropped: "full" (no room in its queue, or displaced by more urgent work) and
 # "stale" (a translation too late to be useful) are the machine not keeping up; "paused" a line
 # of a station whose translation gave way (translate/pauses.py), which the load says on its own;
@@ -114,10 +113,27 @@ RESTART_INITIAL_S = 1.0
 RESTART_MAX_S = 60.0
 RESTART_STEADY_S = 30.0  # a run this long without failing starts the delay afresh
 STOP_WAIT_S = 10.0  # a station started while it stops waits this long for the stop to finish
+STOP_JOIN_S = 10.0  # a stop waits this long for each thread to end
 # Sentinel priorities: STOP_NOW sorts before every queued job, STOP_DRAINED after all of them.
 _STOP_NOW = float("-inf")
 _STOP_DRAINED = float("inf")
 _CONTROL = -1.0  # model loads and swaps: ahead of every utterance, behind STOP_NOW
+
+
+class _Watch:
+    """Whether a worker still works, in real time as a stop's joins wait: stalled once what
+    ``sign`` reads hasn't changed for ``STOP_DRAIN_STALL_S``."""
+
+    def __init__(self, sign: Callable[[], object]) -> None:
+        self._sign = sign
+        self._last = sign()
+        self._since = time.monotonic()
+
+    def stalled(self) -> bool:
+        now, sign = time.monotonic(), self._sign()
+        if sign != self._last:
+            self._last, self._since = sign, now
+        return now - self._since >= STOP_DRAIN_STALL_S
 
 
 @dataclass(frozen=True)
@@ -221,37 +237,6 @@ def fan_out(*callbacks: Callable[..., object] | None) -> Callable[..., None]:
                 log.exception("observer %r failed", callback)
 
     return call
-
-
-class _Recent:
-    """Counts per key over the last ``window_s``, in one-minute buckets: bounded memory."""
-
-    def __init__(self, window_s: float = DROP_WINDOW_S, bucket_s: float = 60.0) -> None:
-        self.window_s, self.bucket_s = window_s, bucket_s
-        self._counts: dict[tuple, deque[list[float]]] = {}
-        self._lock = threading.Lock()
-
-    def add(self, key: tuple, now: float, n: int = 1) -> None:
-        bucket = now // self.bucket_s
-        keep = int(self.window_s // self.bucket_s) + 1
-        with self._lock:
-            rows = self._counts.setdefault(key, deque(maxlen=keep))
-            if rows and rows[-1][0] == bucket:
-                rows[-1][1] += n
-            else:
-                rows.append([bucket, n])
-
-    def totals(self, now: float) -> dict[tuple, int]:
-        oldest = (now - self.window_s) // self.bucket_s
-        out: dict[tuple, int] = {}
-        with self._lock:
-            for key, rows in list(self._counts.items()):
-                n = sum(int(c) for b, c in rows if b > oldest)
-                if n:
-                    out[key] = n
-                elif not rows or rows[-1][0] <= oldest:
-                    del self._counts[key]  # nothing recent: forget it
-        return out
 
 
 def work_kind(item: object) -> str:
@@ -379,6 +364,9 @@ MT_IDLE_UNLOAD_S = 900.0  # a station's own translator is dropped after 15 min u
 # A language model that has finished nothing and written no word for this long is stuck inside
 # a call Python can't interrupt: the status says so, and only a restart frees it.
 STUCK_S = 300.0
+# A stop that finishes the queued work gives up on a worker that has taken nothing for as long:
+# what is left is abandoned, and the log says so.
+STOP_DRAIN_STALL_S = STUCK_S
 
 NO_VAD = (
     "transcribing needs the speech detector (Silero VAD): download it under Settings → "
@@ -522,7 +510,7 @@ class Pipeline:
         self._asr_q = WorkQueue(
             ASR_QUEUE_MAX,
             lambda item: isinstance(item, tuple),  # (station, utterance)
-            lambda e: self._drop("asr", e[2][0].id, "full"),
+            lambda e: self._drops.drop("asr", e[2][0].id, "full"),
         )
         self._mt_q = WorkQueue(
             MT_QUEUE_MAX,
@@ -542,12 +530,7 @@ class Pipeline:
         # Station id -> its run, until its source worker ends; guarded by _lock.
         self._live: dict[str, _Live] = {}
         self._threads: list[threading.Thread] = []  # guarded by _lock
-        self._dropped = {"asr": 0, "mt": 0, "rules": 0, "filter": 0}  # since the start
-        self._dropped_why: Counter[tuple[str, str]] = Counter()  # (stage, why) since the start
-        self._recent_drops = _Recent()  # (stage, why, station) over DROP_WINDOW_S
-        self._drop_lock = threading.Lock()
-        self._unlogged: Counter[tuple[str, str, str]] = Counter()  # drops since the last log
-        self._drops_logged_at = float("-inf")
+        self._drops = Drops(self._clock)  # what was dropped, counted (workers/drops.py)
         self._asr_doing: tuple[str, float] | None = None  # (station, ready_at) being heard
         self._mt_doing: tuple[str, float] | None = None  # (station, text_ready) translating
         self._mt_swept_at = 0.0
@@ -803,7 +786,7 @@ class Pipeline:
                 if until_idle and not self._live:
                     drain = True
                     break
-                self._log_drops()
+                self._drops.log()
                 self._give_way()
                 if self._clock.monotonic() >= next_health:
                     self._log_health()
@@ -811,7 +794,7 @@ class Pipeline:
                 self._clock.sleep(0.2)
         finally:
             self.stop(drain=drain)
-            self._log_drops(force=True)
+            self._drops.log(force=True)
 
     def end(self) -> None:
         """Ask ``run`` to end as Ctrl-C ends it, without finishing the queued utterances: its
@@ -821,7 +804,10 @@ class Pipeline:
         self._stop.set()
 
     def stop(self, *, drain: bool = False) -> None:
-        """Stop the sources; with ``drain``, finish the queued utterances first."""
+        """Stop the sources; with ``drain``, finish the queued work first, while the workers
+        work: one that hasn't moved for ``STOP_DRAIN_STALL_S`` is stuck, and what it leaves
+        is abandoned. The log says which. Every wait here ends, in real time, so a stuck model
+        can't hold a stop for ever."""
         self._drain = drain
         if not drain:
             self._stop.set()
@@ -830,11 +816,85 @@ class Pipeline:
             live.source.close()
         for t in self._listed():
             if t.name.startswith("source-"):
-                t.join(timeout=10)
-        self._put_sentinel(self._asr_q, wait=self._alive("asr"))  # a dead one's never empties
+                t.join(timeout=STOP_JOIN_S)
+        # A dead speech worker's queue never empties: no marker is waited for, and none takes
+        # the place of its work.
+        marked = self._alive("asr") and self._put_sentinel(self._asr_q, watch=self._watch("asr"))
+        if drain:
+            self._drain_or_abandon(marked)
         for t in self._listed():
-            t.join(timeout=None if drain else 10)
+            t.join(timeout=STOP_JOIN_S)
         self._stop.set()
+
+    def _drain_or_abandon(self, marked: bool) -> None:
+        """A drained stop: speech, then translation, finish their queues while they work
+        (``_watch``). One that hasn't moved for ``STOP_DRAIN_STALL_S`` is stalled, and one
+        that ended with work queued is dead; with speech stalled, translation still finishes
+        the lines already written. What a stalled or dead worker leaves is abandoned, and the
+        log says so."""
+        stalled: list[str] = []
+        if self._alive("asr") and not (marked and self._ended_working("asr")):
+            stalled.append("asr")
+            # It won't hand translation its marker, so the stop does; should its call come
+            # back, it ends at once.
+            self._end_waiting(self._asr_q)
+            if self._alive("mt") and not self._put_sentinel(
+                self._mt_q, drained=True, watch=self._watch("mt")
+            ):
+                stalled.append("mt")
+        if "mt" not in stalled and self._alive("mt") and not self._ended_working("mt"):
+            stalled.append("mt")
+        left = {"asr": self._asr_q.work_left(), "mt": self._mt_q.work_left()}
+        dead = [n for n in ("asr", "mt") if n not in stalled and left[n] and not self._alive(n)]
+        if not stalled and not dead:
+            event(log, "stop", drained=True)
+            return
+        self._stop.set()  # a worker that comes back takes nothing more, and waits give up
+        for q in (self._asr_q, self._mt_q):
+            self._end_waiting(q)
+        event(
+            log,
+            "stop",
+            level=logging.WARNING,
+            drained=False,
+            stalled=stalled,
+            dead=dead,
+            abandoned=left,
+            after_s=STOP_DRAIN_STALL_S,
+        )
+
+    @staticmethod
+    def _end_waiting(q: WorkQueue) -> None:
+        """A marker that ends a worker waiting for work at once. Never in place of queued work:
+        a full queue's worker isn't waiting, and its work is counted as abandoned."""
+        if q.qsize() < q.maxsize:
+            with contextlib.suppress(queue.Full):
+                q.put_nowait((_STOP_NOW, 0, None))
+
+    def _watch(self, name: str) -> _Watch:
+        """What moves while a worker works: what it has taken from its queue and, for
+        translation, the language model's call and its last word (what ``stuck`` reads)."""
+        if name == "asr":
+            return _Watch(self._asr_q.taken)
+
+        def translating() -> tuple:
+            on = self._llm_on
+            if on is None:
+                return (self._mt_q.taken(),)
+            return (self._mt_q.taken(), on[2], getattr(on[3], "alive_at", None))
+
+        return _Watch(translating)
+
+    def _ended_working(self, name: str) -> bool:
+        """Wait for a worker to end while it works (``_watch``): False once it hasn't moved for
+        ``STOP_DRAIN_STALL_S``."""
+        watch = self._watch(name)
+        for t in [t for t in self._listed() if t.name == name]:
+            while t.is_alive():
+                t.join(timeout=0.2)
+                if t.is_alive() and watch.stalled():
+                    return False
+        return True
 
     def gate_path(self) -> Path | None:
         """The speech/music gate's model file, where it is on this Mac (radio/probe.py)."""
@@ -854,7 +914,7 @@ class Pipeline:
         # Translation waits go by the second, the monotonic clock.
         now, tick = self._clock.wall(), self._clock.monotonic()
         text_since, mt_since, rules_since = self._waiting()
-        drops = self._recent_drops.totals(now)
+        drops = self._drops.recent(now)
         stations = {}
         for sid, live in list(self._live.items()):
             h = live.source.health
@@ -920,10 +980,10 @@ class Pipeline:
             "stations": stations,
             "asr_queue": self._asr_q.qsize(),
             "mt_queue": self._mt_q.qsize(),
-            "dropped": dict(self._dropped),
+            "dropped": self._drops.totals(),
             # The same since the start by stage and why: lost to load (CAPACITY: "full",
             # "stale"), or not (a reply that wasn't a translation, a model that raised, …).
-            "dropped_why": self._dropped_why_view(),
+            "dropped_why": self._drops.why_view(),
             "rechecks": self._plan.recheck.status() if self._plan.recheck else None,
             "music_skipped_s": round(self._music_s),
             "asr_busy": round(self._busy_fraction("asr", now), 3),
@@ -970,7 +1030,7 @@ class Pipeline:
         ``hide`` (ids) named "a station", once."""
         now, tick = self._clock.wall(), self._clock.monotonic()
         text_since, mt_since, rules_since = self._waiting()
-        drops = self._recent_drops.totals(now)
+        drops = self._drops.recent(now)
         return self._load(now, tick, text_since, mt_since, rules_since, drops, hide)
 
     def _load(
@@ -1048,19 +1108,6 @@ class Pipeline:
 
     # -- drops ------------------------------------------------------------------------------
 
-    def _drop(self, stage: str, station_id: str | None, why: str) -> None:
-        """Count work that was dropped: in the totals, per station over the last ten minutes,
-        and in the log once a minute (``_log_drops``), never once per item."""
-        now = self._clock.wall()
-        with self._drop_lock:
-            self._dropped[stage] = self._dropped.get(stage, 0) + 1
-            self._dropped_why[stage, why] += 1
-            if why != "failed":  # a model that raised has logged it already
-                self._unlogged[stage, why, station_id or "-"] += 1
-        if station_id is not None:
-            self._recent_drops.add((stage, why, station_id), now)
-        self._log_drops()
-
     def _made_way(self, entry: tuple) -> None:
         """A translation queue entry that more urgent work took the place of."""
         item = entry[2]
@@ -1074,7 +1121,7 @@ class Pipeline:
         translation paused): counted, marked as left out because the machine was busy, and
         finished with the text alone, so it is stored and shown all the same."""
         self._left_out(result, self._current(result.station).translation_targets, BUSY)
-        self._drop("mt", result.station.id, why)
+        self._drops.drop("mt", result.station.id, why)
         if why == "paused":
             self._pauses.count(result.station.id)
         self._finish(result)
@@ -1191,30 +1238,6 @@ class Pipeline:
             out.append(Backlog(sid, st.name, behind, rank, bool(st.remote)))
         return out
 
-    def _log_drops(self, force: bool = False) -> None:
-        """One warning per stage and reason for the drops since the last one, at most every
-        ``DROP_LOG_S``: the first drop after a quiet spell is logged at once."""
-        now = self._clock.monotonic()
-        with self._drop_lock:
-            if not self._unlogged or (not force and now - self._drops_logged_at < DROP_LOG_S):
-                return
-            pending, self._unlogged = self._unlogged, Counter()
-            self._drops_logged_at = now
-        grouped: dict[tuple[str, str], Counter[str]] = {}
-        for (stage, why, sid), n in pending.items():
-            grouped.setdefault((stage, why), Counter())[sid] += n
-        for (stage, why), per in grouped.items():
-            event(
-                log,
-                "drop",
-                level=logging.WARNING,
-                stage=stage,
-                why=why,
-                n=sum(per.values()),
-                stations=",".join(f"{s}:{n}" for s, n in per.items()),
-                next_log_in_s=DROP_LOG_S,
-            )
-
     def child_pids(self) -> dict[str, int]:
         """The helper processes our sources run (ffmpeg, rtl_sdr), by station."""
         out = {}
@@ -1225,13 +1248,6 @@ class Pipeline:
             pid = getattr(proc, "pid", None)
             if isinstance(pid, int):
                 out[sid] = pid
-        return out
-
-    def _dropped_why_view(self) -> dict[str, dict[str, int]]:
-        out: dict[str, dict[str, int]] = {}
-        with self._drop_lock:
-            for (stage, why), n in sorted(self._dropped_why.items()):
-                out.setdefault(stage, {})[why] = n
         return out
 
     def lag(self, now: float | None = None) -> dict[str, dict[str, float | int | None]]:
@@ -1286,7 +1302,7 @@ class Pipeline:
                 (0, next(self._tiebreak), TranslationJob(text, source, wanted, callback))
             )
         except queue.Full:  # only jobs in the queue, none of them station lines
-            self._drop("mt", None, "full")
+            self._drops.drop("mt", None, "full")
             callback({}, None)
 
     def request_llm(
@@ -1320,7 +1336,7 @@ class Pipeline:
         rules = name == "llm-rules"
         if self._plan.mt is None:
             if rules:
-                self._drop("rules", station, "no_llm")
+                self._drops.drop("rules", station, "no_llm")
             return False
         self._start_mt()
         now = self._clock.wall()
@@ -1339,7 +1355,7 @@ class Pipeline:
             except queue.Full:
                 continue
         if rules:
-            self._drop("rules", station, "full")
+            self._drops.drop("rules", station, "full")
         elif given_up is None:  # a job that makes way says so itself to whoever waits for it
             event(log, "drop", level=logging.WARNING, stage="mt", station=name)
         return False
@@ -1438,17 +1454,32 @@ class Pipeline:
     def _alive(self, name: str) -> bool:
         return any(t.name == name and t.is_alive() for t in list(self._threads))
 
-    def _put_sentinel(self, q: WorkQueue, wait: bool = True, drained: bool | None = None) -> None:
+    def _put_sentinel(
+        self,
+        q: WorkQueue,
+        wait: bool = True,
+        drained: bool | None = None,
+        watch: _Watch | None = None,
+    ) -> bool:
         """Tell a worker to finish: after its queued work (``drained``, by default when the
-        stop drains) or at once."""
+        stop drains) or at once. Whether the marker went in."""
         if (self._drain if drained is None else drained) and wait:
             # The worker is consuming, so room will appear; unless a stop that doesn't drain
-            # comes meanwhile and the worker ends without taking it.
-            with contextlib.suppress(queue.Full):
-                q.put((_STOP_DRAINED, 0, None), give_up=self._stop.is_set)
-        else:
-            with contextlib.suppress(queue.Full):  # a busy worker sees _stop after this item
-                q.put_nowait((_STOP_NOW, 0, None))
+            # comes meanwhile and the worker ends without taking it, or the worker has stopped
+            # moving (``watch``) with its queue full.
+            try:
+                q.put(
+                    (_STOP_DRAINED, 0, None),
+                    give_up=lambda: self._stop.is_set() or (watch is not None and watch.stalled()),
+                )
+            except queue.Full:
+                return False
+            return True
+        try:  # a busy worker sees _stop after this item
+            q.put_nowait((_STOP_NOW, 0, None))
+        except queue.Full:
+            return False
+        return True
 
     def _listed(self) -> list[threading.Thread]:
         with self._lock:
@@ -1647,7 +1678,7 @@ class Pipeline:
         try:
             self._asr_q.put_nowait((station.priority, next(self._tiebreak), (station, utt)))
         except queue.Full:
-            self._drop("asr", station.id, "full")
+            self._drops.drop("asr", station.id, "full")
 
     def _models_for(self, station: Station) -> list[tuple[ModelEntry, Path]]:
         """The speech models a station needs loaded: its own, and the Whisper that re-checks
@@ -1745,8 +1776,8 @@ class Pipeline:
             self._asr_work()
         finally:
             # However it ended, a crash included: the translation worker is told to finish,
-            # and nothing waits for this one to be ready. A drained stop joins every worker
-            # without a timeout, so it would otherwise wait forever. Unless the run is stopping
+            # and nothing waits for this one to be ready. A drained stop waits for every worker
+            # while it takes work, so it would otherwise give up on it. Unless the run is stopping
             # at once, it finishes the lines already waiting for translation first: a crash
             # here must not lose what was heard before it.
             self._asr_ready.set()
@@ -1806,7 +1837,8 @@ class Pipeline:
     ) -> None:
         """Transcribe one utterance and hand it on (ASR thread)."""
         if planned[0].id not in loaded and not self._try_load_asr(loaded, *planned):
-            self._drop("asr", station.id, "no_model")  # the status says why, and when it's tried
+            # the status says why, and when it's tried
+            self._drops.drop("asr", station.id, "no_model")
             return
         self._asr_models[planned[0].id] = self._clock.wall()
         started = self._clock.wall()
@@ -1822,12 +1854,12 @@ class Pipeline:
             asr_ms = _ms(t0)
             check = check_transcript(transcript.text, utt.duration, station.language)
         except Exception as e:  # noqa: BLE001 - a failed transcription drops the utterance and is counted
-            self._drop("asr", station.id, "failed")
+            self._drops.drop("asr", station.id, "failed")
             self._failed("asr", planned[0].id, f"station {station.id}", e)
             return
         self._worked(planned[0].id, f"station {station.id}")
         if check.drop:
-            self._dropped["filter"] += 1
+            self._drops.filtered()
             event(
                 log,
                 "filtered",
@@ -1927,7 +1959,7 @@ class Pipeline:
     def lost_rule_check(self, station_id: str | None) -> None:
         """An LLM rule's check no model could take (where the assistant runs failed, and
         nothing answered for it): counted against its station, as a possibly missed alert."""
-        self._drop("rules", station_id, "no_model")
+        self._drops.drop("rules", station_id, "no_model")
 
     def _no_model_why(self, chosen: tuple[ModelEntry, Path] | None) -> str:
         """Why a job's translator isn't there, in plain words (``modelload``)."""
@@ -2019,7 +2051,7 @@ class Pipeline:
                     self._notify(result.callback, {}, None)
                 elif isinstance(result, LlmJob):
                     if result.name == "llm-rules":  # a possibly missed alert: counted
-                        self._drop("rules", result.station, "no_model")
+                        self._drops.drop("rules", result.station, "no_model")
                     self._notify(result.no_model, self._no_model_why(chosen))
                 elif isinstance(result, Result):
                     targets = current.translation_targets if current is not None else ()
@@ -2095,15 +2127,13 @@ class Pipeline:
         try:
             out = translator.translate(text, source, target)
         except Exception as e:  # noqa: BLE001 - a failed translation goes on without this language
-            with self._drop_lock:
-                self._dropped["mt"] += 1
-                self._dropped_why["mt", FAILED] += 1
+            self._drops.failed_translation()
             self._failed("mt", translator.model_id, f"into {target}", e)
             return None, FAILED
         self._worked(translator.model_id, f"into {target}")
         reply = check_reply(out, text)
         if reply.text is None:
-            self._drop("mt", station_id, reply.why or FAILED)
+            self._drops.drop("mt", station_id, reply.why or FAILED)
             return None, reply.why or FAILED
         return reply.text, ""
 
@@ -2171,7 +2201,7 @@ class Pipeline:
             peak_rss_mb=round(usage.peak_rss_bytes / 2**20) if usage is not None else None,
             asr_queue=self._asr_q.qsize(),
             mt_queue=self._mt_q.qsize(),
-            dropped=dict(self._dropped),
+            dropped=self._drops.totals(),
             translation_paused=[p.station_id for p in self._pauses.all()],
             sources=sources,
         )

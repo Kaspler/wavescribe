@@ -546,7 +546,11 @@ class Store:
             raise DiskGone(str(e)) from e
 
     def _wrote(self) -> None:
-        if self._cant:  # it wrote: there is room again
+        """A write that worked: for a disk that couldn't be reached, it is back. For a full
+        disk it says nothing: a small row (an alert, a station's own row) may still fit where a
+        line doesn't, so only a line kept again (``add_transcript``) or room measured again
+        (``cant_keep``) ends it."""
+        if self._gone:
             self._can_again("words")
 
     # -- a full disk, or one that can't be reached ---------------------------------------------
@@ -746,6 +750,7 @@ class Store:
                 ),
             )
         result.segment_id = segment_id
+        self._can_again("words")  # a line and its index kept: the words are kept again
         self.achievements.line_stored(result)
         audio_ok = policy is None or policy.audio
         if self.archive is not None and self.archive.enabled and u.samples.size and audio_ok:

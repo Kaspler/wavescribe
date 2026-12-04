@@ -12,7 +12,7 @@ from pathlib import Path
 import pytest
 
 from tests.support.fakes.clock import FakeClock
-from tests.support.radio import (  # noqa: F401
+from tests.support.radio import (  # noqa: F401 (fixtures)
     A,
     B,
     power,

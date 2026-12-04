@@ -6,37 +6,43 @@
      "now": true,
      "after": null,
      "fact": null,
-     "setting": null
+     "setting": null,
+     "note": null
     },
     "hear": {
      "now": true,
      "after": null,
      "fact": null,
-     "setting": null
+     "setting": null,
+     "note": null
     },
     "scan": {
      "now": true,
      "after": null,
      "fact": null,
-     "setting": null
+     "setting": null,
+     "note": null
     },
     "watch": {
      "now": true,
      "after": null,
      "fact": null,
-     "setting": null
+     "setting": null,
+     "note": null
     },
     "ear": {
      "now": true,
      "after": null,
      "fact": null,
-     "setting": null
+     "setting": null,
+     "note": null
     },
     "caught": {
      "now": true,
      "after": null,
      "fact": null,
-     "setting": null
+     "setting": null,
+     "note": null
     }
    },
    "kept": {
@@ -55,37 +61,43 @@
      "now": true,
      "after": null,
      "fact": null,
-     "setting": null
+     "setting": null,
+     "note": null
     },
     "hear": {
      "now": true,
      "after": null,
      "fact": null,
-     "setting": null
+     "setting": null,
+     "note": null
     },
     "scan": {
      "now": true,
      "after": null,
      "fact": null,
-     "setting": null
+     "setting": null,
+     "note": null
     },
     "watch": {
      "now": true,
      "after": null,
      "fact": null,
-     "setting": null
+     "setting": null,
+     "note": null
     },
     "ear": {
      "now": true,
      "after": null,
      "fact": null,
-     "setting": null
+     "setting": null,
+     "note": null
     },
     "caught": {
      "now": true,
      "after": null,
      "fact": null,
-     "setting": null
+     "setting": null,
+     "note": null
     }
    },
    "kept": {
@@ -104,37 +116,43 @@
      "now": false,
      "after": "listen",
      "fact": null,
-     "setting": null
+     "setting": null,
+     "note": null
     },
     "hear": {
      "now": false,
      "after": "listen",
      "fact": null,
-     "setting": null
+     "setting": null,
+     "note": null
     },
     "scan": {
      "now": true,
      "after": null,
      "fact": null,
-     "setting": null
+     "setting": null,
+     "note": null
     },
     "watch": {
      "now": false,
      "after": "listen",
      "fact": null,
-     "setting": null
+     "setting": null,
+     "note": null
     },
     "ear": {
      "now": false,
      "after": "listen",
      "fact": null,
-     "setting": null
+     "setting": null,
+     "note": null
     },
     "caught": {
      "now": true,
      "after": null,
      "fact": null,
-     "setting": null
+     "setting": null,
+     "note": null
     }
    },
    "kept": {
@@ -153,37 +171,43 @@
      "now": false,
      "after": null,
      "fact": "Wavescribe doesn't decode digital radio: it shows that a signal is there.",
-     "setting": null
+     "setting": null,
+     "note": null
     },
     "hear": {
-     "now": false,
+     "now": true,
      "after": null,
-     "fact": "Wavescribe doesn't decode digital radio: it shows that a signal is there.",
-     "setting": null
+     "fact": null,
+     "setting": null,
+     "note": "Digital radio: it will sound like noise; Wavescribe has no decoder for it."
     },
     "scan": {
      "now": true,
      "after": null,
      "fact": null,
-     "setting": null
+     "setting": null,
+     "note": null
     },
     "watch": {
      "now": false,
      "after": null,
      "fact": "Wavescribe doesn't decode digital radio: it shows that a signal is there.",
-     "setting": null
+     "setting": null,
+     "note": null
     },
     "ear": {
      "now": false,
      "after": null,
      "fact": "Wavescribe doesn't decode digital radio: it shows that a signal is there.",
-     "setting": null
+     "setting": null,
+     "note": null
     },
     "caught": {
      "now": false,
      "after": null,
      "fact": "Wavescribe doesn't decode digital radio: it shows that a signal is there.",
-     "setting": null
+     "setting": null,
+     "note": null
     }
    },
    "kept": {
@@ -202,37 +226,43 @@
      "now": false,
      "after": "listen",
      "fact": null,
-     "setting": null
+     "setting": null,
+     "note": null
     },
     "hear": {
      "now": false,
      "after": "listen",
      "fact": null,
-     "setting": null
+     "setting": null,
+     "note": null
     },
     "scan": {
      "now": true,
      "after": null,
      "fact": null,
-     "setting": null
+     "setting": null,
+     "note": null
     },
     "watch": {
      "now": false,
      "after": "listen",
      "fact": null,
-     "setting": null
+     "setting": null,
+     "note": null
     },
     "ear": {
      "now": false,
      "after": "listen",
      "fact": null,
-     "setting": null
+     "setting": null,
+     "note": null
     },
     "caught": {
      "now": false,
      "after": "keep_more",
      "fact": null,
-     "setting": null
+     "setting": null,
+     "note": null
     }
    },
    "kept": {
@@ -253,37 +283,43 @@
      "now": true,
      "after": null,
      "fact": null,
-     "setting": null
+     "setting": null,
+     "note": null
     },
     "hear": {
      "now": true,
      "after": null,
      "fact": null,
-     "setting": null
+     "setting": null,
+     "note": null
     },
     "scan": {
      "now": true,
      "after": null,
      "fact": null,
-     "setting": null
+     "setting": null,
+     "note": null
     },
     "watch": {
      "now": true,
      "after": null,
      "fact": null,
-     "setting": null
+     "setting": null,
+     "note": null
     },
     "ear": {
      "now": true,
      "after": null,
      "fact": null,
-     "setting": null
+     "setting": null,
+     "note": null
     },
     "caught": {
      "now": true,
      "after": null,
      "fact": null,
-     "setting": null
+     "setting": null,
+     "note": null
     }
    },
    "kept": {
@@ -302,37 +338,43 @@
      "now": true,
      "after": null,
      "fact": null,
-     "setting": null
+     "setting": null,
+     "note": null
     },
     "hear": {
      "now": true,
      "after": null,
      "fact": null,
-     "setting": null
+     "setting": null,
+     "note": null
     },
     "scan": {
      "now": true,
      "after": null,
      "fact": null,
-     "setting": null
+     "setting": null,
+     "note": null
     },
     "watch": {
      "now": true,
      "after": null,
      "fact": null,
-     "setting": null
+     "setting": null,
+     "note": null
     },
     "ear": {
      "now": true,
      "after": null,
      "fact": null,
-     "setting": null
+     "setting": null,
+     "note": null
     },
     "caught": {
      "now": true,
      "after": null,
      "fact": null,
-     "setting": null
+     "setting": null,
+     "note": null
     }
    },
    "kept": {
@@ -351,37 +393,43 @@
      "now": false,
      "after": "listen",
      "fact": null,
-     "setting": null
+     "setting": null,
+     "note": null
     },
     "hear": {
      "now": false,
      "after": "listen",
      "fact": null,
-     "setting": null
+     "setting": null,
+     "note": null
     },
     "scan": {
      "now": true,
      "after": null,
      "fact": null,
-     "setting": null
+     "setting": null,
+     "note": null
     },
     "watch": {
      "now": false,
      "after": "listen",
      "fact": null,
-     "setting": null
+     "setting": null,
+     "note": null
     },
     "ear": {
      "now": false,
      "after": "listen",
      "fact": null,
-     "setting": null
+     "setting": null,
+     "note": null
     },
     "caught": {
      "now": true,
      "after": null,
      "fact": null,
-     "setting": null
+     "setting": null,
+     "note": null
     }
    },
    "kept": {
@@ -400,37 +448,43 @@
      "now": false,
      "after": null,
      "fact": "Wavescribe doesn't decode digital radio: it shows that a signal is there.",
-     "setting": null
+     "setting": null,
+     "note": null
     },
     "hear": {
-     "now": false,
+     "now": true,
      "after": null,
-     "fact": "Wavescribe doesn't decode digital radio: it shows that a signal is there.",
-     "setting": null
+     "fact": null,
+     "setting": null,
+     "note": "Digital radio: it will sound like noise; Wavescribe has no decoder for it."
     },
     "scan": {
      "now": true,
      "after": null,
      "fact": null,
-     "setting": null
+     "setting": null,
+     "note": null
     },
     "watch": {
      "now": false,
      "after": null,
      "fact": "Wavescribe doesn't decode digital radio: it shows that a signal is there.",
-     "setting": null
+     "setting": null,
+     "note": null
     },
     "ear": {
      "now": false,
      "after": null,
      "fact": "Wavescribe doesn't decode digital radio: it shows that a signal is there.",
-     "setting": null
+     "setting": null,
+     "note": null
     },
     "caught": {
      "now": false,
      "after": null,
      "fact": "Wavescribe doesn't decode digital radio: it shows that a signal is there.",
-     "setting": null
+     "setting": null,
+     "note": null
     }
    },
    "kept": {
@@ -449,37 +503,43 @@
      "now": true,
      "after": "listen",
      "fact": null,
-     "setting": null
+     "setting": null,
+     "note": null
     },
     "hear": {
      "now": true,
      "after": "listen",
      "fact": null,
-     "setting": null
+     "setting": null,
+     "note": null
     },
     "scan": {
      "now": true,
      "after": null,
      "fact": null,
-     "setting": null
+     "setting": null,
+     "note": null
     },
     "watch": {
      "now": true,
      "after": "listen",
      "fact": null,
-     "setting": null
+     "setting": null,
+     "note": null
     },
     "ear": {
      "now": true,
      "after": "listen",
      "fact": null,
-     "setting": null
+     "setting": null,
+     "note": null
     },
     "caught": {
      "now": false,
      "after": "keep_more",
      "fact": null,
-     "setting": null
+     "setting": null,
+     "note": null
     }
    },
    "kept": {
@@ -500,37 +560,43 @@
      "now": true,
      "after": null,
      "fact": null,
-     "setting": null
+     "setting": null,
+     "note": null
     },
     "hear": {
      "now": true,
      "after": null,
      "fact": null,
-     "setting": null
+     "setting": null,
+     "note": null
     },
     "scan": {
      "now": true,
      "after": null,
      "fact": null,
-     "setting": null
+     "setting": null,
+     "note": null
     },
     "watch": {
      "now": true,
      "after": null,
      "fact": null,
-     "setting": null
+     "setting": null,
+     "note": null
     },
     "ear": {
      "now": true,
      "after": null,
      "fact": null,
-     "setting": null
+     "setting": null,
+     "note": null
     },
     "caught": {
      "now": true,
      "after": null,
      "fact": null,
-     "setting": null
+     "setting": null,
+     "note": null
     }
    },
    "kept": {
@@ -549,37 +615,43 @@
      "now": true,
      "after": null,
      "fact": null,
-     "setting": null
+     "setting": null,
+     "note": null
     },
     "hear": {
      "now": true,
      "after": null,
      "fact": null,
-     "setting": null
+     "setting": null,
+     "note": null
     },
     "scan": {
      "now": true,
      "after": null,
      "fact": null,
-     "setting": null
+     "setting": null,
+     "note": null
     },
     "watch": {
      "now": true,
      "after": null,
      "fact": null,
-     "setting": null
+     "setting": null,
+     "note": null
     },
     "ear": {
      "now": true,
      "after": null,
      "fact": null,
-     "setting": null
+     "setting": null,
+     "note": null
     },
     "caught": {
      "now": true,
      "after": null,
      "fact": null,
-     "setting": null
+     "setting": null,
+     "note": null
     }
    },
    "kept": {
@@ -598,37 +670,43 @@
      "now": false,
      "after": "listen",
      "fact": null,
-     "setting": null
+     "setting": null,
+     "note": null
     },
     "hear": {
      "now": false,
      "after": "listen",
      "fact": null,
-     "setting": null
+     "setting": null,
+     "note": null
     },
     "scan": {
      "now": true,
      "after": null,
      "fact": null,
-     "setting": null
+     "setting": null,
+     "note": null
     },
     "watch": {
      "now": false,
      "after": "listen",
      "fact": null,
-     "setting": null
+     "setting": null,
+     "note": null
     },
     "ear": {
      "now": false,
      "after": "listen",
      "fact": null,
-     "setting": null
+     "setting": null,
+     "note": null
     },
     "caught": {
      "now": true,
      "after": null,
      "fact": null,
-     "setting": null
+     "setting": null,
+     "note": null
     }
    },
    "kept": {
@@ -647,37 +725,43 @@
      "now": false,
      "after": null,
      "fact": "Wavescribe doesn't decode digital radio: it shows that a signal is there.",
-     "setting": null
+     "setting": null,
+     "note": null
     },
     "hear": {
-     "now": false,
+     "now": true,
      "after": null,
-     "fact": "Wavescribe doesn't decode digital radio: it shows that a signal is there.",
-     "setting": null
+     "fact": null,
+     "setting": null,
+     "note": "Digital radio: it will sound like noise; Wavescribe has no decoder for it."
     },
     "scan": {
      "now": true,
      "after": null,
      "fact": null,
-     "setting": null
+     "setting": null,
+     "note": null
     },
     "watch": {
      "now": false,
      "after": null,
      "fact": "Wavescribe doesn't decode digital radio: it shows that a signal is there.",
-     "setting": null
+     "setting": null,
+     "note": null
     },
     "ear": {
      "now": false,
      "after": null,
      "fact": "Wavescribe doesn't decode digital radio: it shows that a signal is there.",
-     "setting": null
+     "setting": null,
+     "note": null
     },
     "caught": {
      "now": false,
      "after": null,
      "fact": "Wavescribe doesn't decode digital radio: it shows that a signal is there.",
-     "setting": null
+     "setting": null,
+     "note": null
     }
    },
    "kept": {
@@ -696,37 +780,43 @@
      "now": true,
      "after": "listen",
      "fact": null,
-     "setting": null
+     "setting": null,
+     "note": null
     },
     "hear": {
      "now": true,
      "after": "listen",
      "fact": null,
-     "setting": null
+     "setting": null,
+     "note": null
     },
     "scan": {
      "now": true,
      "after": null,
      "fact": null,
-     "setting": null
+     "setting": null,
+     "note": null
     },
     "watch": {
      "now": true,
      "after": "listen",
      "fact": null,
-     "setting": null
+     "setting": null,
+     "note": null
     },
     "ear": {
      "now": true,
      "after": "listen",
      "fact": null,
-     "setting": null
+     "setting": null,
+     "note": null
     },
     "caught": {
      "now": false,
      "after": null,
      "fact": null,
-     "setting": "Its words aren't kept now: set how long under What's kept."
+     "setting": "Its words aren't kept now: set how long under What's kept.",
+     "note": null
     }
    },
    "kept": {

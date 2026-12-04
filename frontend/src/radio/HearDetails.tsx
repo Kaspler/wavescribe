@@ -11,7 +11,7 @@ import { S } from "../lib/live";
 import { useTopics } from "../lib/store";
 import { type Band } from "../manage/bands";
 import { bandAt } from "../manage/dial";
-import { type Ear, earLabel, earOf, type HearAsk, sameMhz } from "./ear";
+import { type Ear, earLabel, earOf, type HearAsk, sameMhz, squelchAsk, squelchStep } from "./ear";
 import { earPlayer, type EarApi } from "./Hear";
 import { fmtMhz } from "./words";
 import {
@@ -71,7 +71,6 @@ export function TuneFold({
   useEffect(() => setWidth(widthOf(e)), [e.mhz, e.mode]);
   const ask = (o: { mode?: string; squelch_db?: number | null; channel_khz?: number | null }) => {
     const md = o.mode ?? mode;
-    const sq = !hasSquelch(md) ? null : "squelch_db" in o ? o.squelch_db : e.squelch_db;
     const ch =
       md !== mode || !hasWidth(md) ? null : "channel_khz" in o ? (o.channel_khz ?? null) : width;
     widthAt = ch != null ? { mhz: e.mhz, mode: md, khz: ch } : null;
@@ -80,7 +79,8 @@ export function TuneFold({
       mhz: e.mhz,
       mode: md,
       acknowledge: tick === true,
-      squelch_db: sq,
+      // the squelch only once chosen here; then it goes with each ask while it is heard this way
+      ...squelchAsk(e.mhz, md, o),
       label,
       ...(ch != null ? { channel_khz: ch } : {}),
     });
@@ -215,12 +215,15 @@ function Level({ e }: { e: Ear }) {
 export function useStepKeys({
   mhz,
   bands,
+  reach,
   ear,
   select,
   jump,
 }: {
   mhz: number | null;
   bands: Band[];
+  /** How far the arrows go outside every band (tune.ts stepReach). */
+  reach: readonly [number, number];
   ear: EarApi;
   select: (mhz: number) => void;
   /** The next signal from `mhz` that way, with its name and the kind it is heard as there. */
@@ -263,7 +266,7 @@ export function useStepKeys({
     const hit = k.altKey ? jump!(mhz, dir) : null;
     const to = k.altKey
       ? (hit?.mhz ?? null)
-      : arrowStep(mhz, dir * (k.shiftKey ? 10 : 1), stepNow(band, mode), band, mode);
+      : arrowStep(mhz, dir * (k.shiftKey ? 10 : 1), stepNow(band, mode), band, mode, reach);
     if (k.altKey) k.preventDefault();
     if (to == null) {
       if (k.altKey) say(`No signal further ${dir > 0 ? "up" : "down"} in the receivers' windows.`);
@@ -291,7 +294,7 @@ export function useStepKeys({
         mhz: to,
         mode: md,
         acknowledge: false,
-        squelch_db: e!.mode === md ? e!.squelch_db : null,
+        ...squelchStep(mhz, to, md),
         label: earLabel(hit?.name ?? null, f),
       });
     }

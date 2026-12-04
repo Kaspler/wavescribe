@@ -15,6 +15,9 @@ package enum ServerExit: Equatable, Sendable {
     case portTaken
     /// 5: a newer Wavescribe wrote the data, which this one can't read.
     case newerData
+    /// 126 or 127, from the app's command (a shell script): the Python it runs is missing or
+    /// can't be run, so the app is damaged. Starting it again wouldn't change that.
+    case damaged
     /// Anything else, a crash or a signal: started again after a delay.
     case restart
 
@@ -42,6 +45,7 @@ package enum ServerExit: Equatable, Sendable {
         case 3: self = .homeInUse
         case 4: self = .portTaken
         case 5: self = .newerData
+        case 126, 127: self = .damaged
         default: self = .restart
         }
     }

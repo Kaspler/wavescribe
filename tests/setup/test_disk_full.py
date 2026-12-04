@@ -5,6 +5,8 @@ stand-in ffmpeg that runs out of space as the real one does."""
 
 from __future__ import annotations
 
+import http.client
+import json
 import logging
 import sys
 import time
@@ -18,6 +20,7 @@ from tests.support.pipeline import result
 from tests.support.v1 import TOKEN_EVERY_S, call, token
 from tests.support.wait import wait_for
 from wavescribe import platform
+from wavescribe.alerts import Alert
 from wavescribe.store import AudioArchive, Store, cant_keep_said
 from wavescribe.web import server
 
@@ -66,7 +69,7 @@ def test_a_full_disk_keeps_nothing_new_says_so_once_and_keeps_again_when_there_i
             assert full["said"] == cant_keep_said("words") and full["since"] <= time.time()
             # Said once, in its sentence; never a traceback, never at each write.
             [line_said] = said(caplog, "cant_keep")
-            assert line_said.fields["said"] == cant_keep_said("words")  # type: ignore[attr-defined]
+            assert line_said.fields["said"] == cant_keep_said("words")  # type: ignore[attr-defined]  # ours
             assert not any(r.exc_info for r in caplog.records)
             make_room(writes)
             assert store.add_transcript(result("a", "depois", time.time())) is not None
@@ -116,7 +119,7 @@ def test_sound_that_cant_be_kept_is_said_the_words_are_kept_and_no_half_file_is_
         flag.touch()
         assert store.add_transcript(result("a", "sem som", time.time())) is not None
         wait_for(lambda: (store.cant_keep() or {}).get("what") == "sound")
-        assert store.cant_keep()["said"] == cant_keep_said("sound")  # type: ignore[index]
+        assert store.cant_keep()["said"] == cant_keep_said("sound")  # type: ignore[index]  # it is set
         assert [r["text"] for r in store.search("som")] == ["sem som"]  # the words still are
         assert not list(audio.rglob("*.ogg"))  # never half a file
         flag.unlink()
@@ -168,4 +171,121 @@ def test_the_header_health_and_the_api_say_it_and_stop_once_there_is_room(
         wait_for(lambda: (h := how())[0][0] != "problem" and h[3] is None, every=TOKEN_EVERY_S)
         assert how()[2][0] != "problem"
     finally:
+        r.close()
+
+
+def test_a_small_write_that_still_fits_doesnt_end_it_while_lines_arent_kept(
+    tmp_path: Path, caplog: pytest.LogCaptureFixture
+) -> None:
+    """On a full disk a small row may still fit (an alert, a station's own row) where a line
+    doesn't: the state stays, said once, until a line is kept again or there is room."""
+    space = Space()
+    with writers() as made:
+        store = Store(tmp_path / "w.db", free_space=space)
+    r = Running(make_app(tmp_path, store=store))
+    try:
+        reader = token(r, "read")
+
+        def problem() -> str | None:
+            status, got, _ = call(r, "GET", "/status", reader)
+            assert status == 200, got
+            return got["problem"]
+
+        with caplog.at_level(logging.INFO, logger="wavescribe.store"):
+            fill(writing(made, store.path), space)
+            assert store.add_transcript(result("a", BIG, time.time())) is None
+            store.add_alert(
+                Alert("water", "high", ["a"], "pt-PT", "corte", [], time.time(), time.time())
+            )
+            assert store.alerts()[0]["quote"] == "corte"  # it fitted
+            assert store.add_transcript(result("a", BIG, time.time())) is None
+            full = store.cant_keep()
+            assert full is not None and full["what"] == "words", full
+            wait_for(lambda: problem() == cant_keep_said("words"), every=TOKEN_EVERY_S)
+            assert len(said(caplog, "cant_keep")) == 1 and not said(caplog, "keeping_again")
+            space.free = 10 * 1024**3  # room again, measured
+            assert store.cant_keep() is None
+            wait_for(lambda: problem() is None, every=TOKEN_EVERY_S)
+        assert len(said(caplog, "keeping_again")) == 1 and len(said(caplog, "cant_keep")) == 1
+    finally:
+        r.close()
+
+
+def line_and_alert(events: http.client.HTTPResponse, within: float) -> tuple[dict, dict]:
+    """The first final line and the first alert on the page's stream, failing after ``within``
+    seconds with which never came."""
+    seen: dict[str, list[dict]] = {"utterance": [], "alert": []}
+    name, deadline = None, time.monotonic() + within
+
+    def lines() -> list[dict]:
+        return [u for u in seen["utterance"] if u["final"]]
+
+    try:
+        while not (seen["alert"] and lines()) and time.monotonic() < deadline:
+            line = events.readline().decode().strip()
+            if line.startswith("event:"):
+                name = line.split(":", 1)[1].strip()
+            elif line.startswith("data:") and name in seen:
+                seen[name].append(json.loads(line[5:]))
+    except TimeoutError:
+        pass  # nothing more came
+    missing = [w for w, got in (("the line", lines()), ("the alert", seen["alert"])) if not got]
+    assert not missing, f"{' and '.join(missing)} never reached the page in {within} s"
+    return lines()[0], seen["alert"][0]
+
+
+def test_on_a_full_disk_its_lines_are_shown_and_its_alerts_raised(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """What can't be kept still reaches the page as it is heard: each line and the alert it
+    raises; and the header and the API still say nothing new is kept, though the alert's own
+    row fitted."""
+    monkeypatch.setattr(server, "PROBLEM_AFTER_S", 0.1)
+    space = Space()
+    with writers() as made:
+        store = Store(tmp_path / "w.db", free_space=space)
+    r = Running(make_app(tmp_path, store=store))
+    # /api/events and /api/hello are the page's own stream and header: /api/v1 has neither.
+    page = http.client.HTTPConnection(*r.server.server_address[:2], timeout=20)
+    try:
+        fill(writing(made, store.path), space)
+        # The pages it has left take the smallest of lines until none fits either.
+        assert any(
+            store.add_transcript(result("b", "a", time.time())) is None for _ in range(10**4)
+        )
+        kept = store.counts()["segments"]
+        page.request("GET", "/api/events")
+        events = page.getresponse()
+        assert events.status == 200
+        assert call(r, "POST", "/stations/a/start", token(r, "control"))[0] == 200
+        shown, alert = line_and_alert(events, within=20)
+        assert shown["text"] == "Corte de água amanhã" and shown["station"] == "a"
+        assert (alert["rule"], alert["stations"], alert["quote"]) == ("water", ["a"], shown["text"])
+        assert store.counts()["segments"] == kept  # and none of it kept
+        wait_for(
+            lambda: any(a["rule"] == "water" for a in store.alerts()),
+            what="the alert's own row wasn't kept",
+        )
+        full = store.cant_keep()
+        assert full is not None and full["what"] == "words", f"the alert's row ended it: {full}"
+
+        reader = token(r, "read")
+
+        def header() -> tuple:
+            hello = r.call("GET", "/api/hello")[1]
+            return hello["state"], hello["problem"]
+
+        def status() -> tuple:
+            got = call(r, "GET", "/status", reader)[1]
+            return got["state"], got["problem"]
+
+        said = ("problem", cant_keep_said("words"))
+        wait_for(lambda: header() == said, what="the header doesn't say the disk is full")
+        wait_for(
+            lambda: status() == said,
+            what="/api/v1/status doesn't say the disk is full",
+            every=TOKEN_EVERY_S,
+        )
+    finally:
+        page.close()
         r.close()

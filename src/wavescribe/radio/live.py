@@ -47,17 +47,24 @@ from wavescribe.dsp.rds import RdsDecoder
 from wavescribe.dsp.wfm import WfmDemodulator
 from wavescribe.log import event
 from wavescribe.radio.bandplan import (
+    HEAR_OPEN_DB,
     Band,
+    centre_off,
+    device_gain,
+    given_gain,
+    hear_squelch_db,
     kind_given,
     logged_where,
     lookup,
     mhz_text,
+    one_path,
     privacy_of,
+    takes_hf,
 )
 from wavescribe.radio.keeper import claiming, lift
 from wavescribe.radio.service import LIVE_HOLDER, RadioError, require_listen, span_mhz
 from wavescribe.radio.watch import OVERLOAD_SHOWN_S, overload_report
-from wavescribe.radio.words import joined, receiver_name, sentence, them
+from wavescribe.radio.words import joined, receiver_name, sentence, squelch_said, them
 from wavescribe.ready import tool_missing
 from wavescribe.sources import SourceHealth
 
@@ -192,13 +199,18 @@ class ScanAsk:
         return Tuning(freq_hz, self.mode, channel_hz=self.channel_hz)
 
     def inside(self, cfg: SdrDevice) -> list[int]:
-        """The channels a receiver tuned as ``cfg`` hears: in its window, and off its centre, or
-        the scan would stop there for good."""
+        """The channels a receiver tuned as ``cfg`` hears: in its window, off its centre, or
+        the scan would stop there for good, and on its centre's side of an upconverter's
+        switch."""
+        from wavescribe.sources.sdr import reach
+
+        switch = reach(cfg.serial).switch_hz
         return [
             f
             for f in self.freqs
             if in_band(f, cfg.center_hz, cfg.sample_rate, self.mode)
             and off_centre(f, cfg.center_hz, self.mode, self.channel_hz)
+            and one_path(switch, f, cfg.center_hz)
         ]
 
     def start(
@@ -502,7 +514,9 @@ class LiveService:
             "mode": t.mode,
             "squelch_db": t.squelch_db,
             "channel_khz": t.channel_hz / 1e3 if t.channel_hz else None,
-            "gain_db": rx.device.config.gain_db,
+            # What was given there (``bandplan.given_gain``): none below 30 MHz takes the
+            # band's gain again on resume.
+            "gain_db": given_gain(rx.device.config),
             "from": self._views.get(device_id),
             "acknowledge": True,
         }
@@ -545,13 +559,16 @@ class LiveService:
         if view not in (None, "find", "listen"):
             raise LiveError("'from' is the view that tunes the receiver: find or listen.")
         region, _ = self.app.radio.region()
-        try:
-            from wavescribe.sources.sdr import tuner_for
+        from wavescribe.sources.sdr import reach
 
+        try:
             freq = frequency_hz(raw.get("mhz"))
-            check_tunable(freq, tuner_for(d.serial))  # its own tuner's ranges, once known
         except ValueError as e:
-            raise LiveError(sentence(str(e))) from e
+            raise LiveError(sentence(str(e)), "bad_frequency") from e
+        try:  # its own tuner's reach, once known
+            check_tunable(freq, reach(d.serial), f"Receiver {receiver_name(d.id)}")
+        except ValueError as e:
+            raise LiveError(sentence(str(e)), "not_reached") from e
         band = lookup(freq, region)
         mode = str(raw.get("mode") or (band.mode if band and band.mode else "nfm"))
         if mode not in MODES:
@@ -561,6 +578,8 @@ class LiveService:
             squelch_db = float(squelch) if squelch not in (None, "") else None
         except (TypeError, ValueError) as e:
             raise LiveError("The squelch is a level in dB, e.g. -40.") from e
+        if "squelch_db" not in raw:  # not chosen: the band's own, as Hear it's
+            squelch_db = hear_squelch_db(band, mode)
         channel_hz = None if mode == "wfm" else _channel_hz(raw) or band_channel_hz(band, mode)
         tuning = Tuning(freq, mode, squelch_db=squelch_db, channel_hz=channel_hz)
         self._check_ack(d.id, freq, mode, region, bool(raw.get("acknowledge")), tuning.width_hz)
@@ -611,11 +630,19 @@ class LiveService:
             raise LiveError("The gain is a number in dB, e.g. 30.") from e
         if not 0 < want_gain <= 60:  # rtl_sdr takes 0 as automatic gain: never wanted here
             raise LiveError("The gain is a number of dB above 0, e.g. 30.")
-        fits = in_band(freq, dev_cfg.center_hz, dev_cfg.sample_rate, mode) and off_centre(
-            freq, dev_cfg.center_hz, mode, channel_hz
+        from wavescribe.sources.sdr import reach
+
+        switch = reach(d.serial).switch_hz  # a window takes in one side of it
+        fits = (
+            in_band(freq, dev_cfg.center_hz, dev_cfg.sample_rate, mode)
+            and off_centre(freq, dev_cfg.center_hz, mode, channel_hz)
+            and one_path(switch, freq, dev_cfg.center_hz)
         )
-        centre = dev_cfg.center_hz if fits else freq - OFF_CENTRE_HZ[mode]
-        cfg = dataclasses.replace(dev_cfg, center_hz=round(centre), gain_db=want_gain)
+        centre = dev_cfg.center_hz if fits else centre_off(freq, OFF_CENTRE_HZ[mode], switch)
+        cfg = dataclasses.replace(dev_cfg, center_hz=round(centre))
+        if gain not in (None, ""):  # given: below 30 MHz its own there, else the receiver's
+            field = "hf_gain_db" if takes_hf(cfg) else "gain_db"
+            cfg = dataclasses.replace(cfg, **{field: want_gain})
         try:
             # Built here once, where the page gets the reason. The receiver builds its own
             # on the dongle's thread, and a failure there could only detach it.
@@ -688,7 +715,7 @@ class LiveService:
             "open": rx is not None,
             "center_mhz": cfg.center_hz / 1e6,
             "span_mhz": span_mhz(cfg),
-            "gain_db": cfg.gain_db,
+            "gain_db": device_gain(cfg)[0],  # as it runs there (``bandplan.gain_at``)
             "holders": self._holders(d.id, kinds),
             "paused": self._names((self._paused.get(d.id) or {}).get("stations", []), kinds),
         }
@@ -710,13 +737,16 @@ class LiveService:
                 "channel_khz": t.width_hz / 1e3,
                 "signal_db": _r(h.signal_db) if h.connected else None,
                 "squelch_open": h.squelch_open if t.mode != "wfm" else None,
+                **squelch_said(t.mode != "wfm", h.squelch_open if h.connected else None),
                 "connected": h.connected,
                 "reconnects": h.reconnects,
                 "clipped": h.clipped,
                 "overload": self._overload(rx),
                 "error": rx.error,
                 "rds": h.rds if t.mode == "wfm" else None,
-                "band": band.to_dict() if band else None,
+                # Tunable as the receivers here reach it (this one is tuned there).
+                "band": band.to_dict(self.app.radio.reaches()) if band else None,
+                "note": band.note if band else None,  # where voice is single sideband
                 "privacy": band.privacy if band else "private",
                 "scan": rx.scan.to_dict(self._clock()) if rx.scan else None,
                 "audio": rx.station_id,
@@ -793,14 +823,15 @@ class LiveService:
         }
         if isinstance(raw.get("translate_to"), list):  # none included: the home's otherwise
             tune["translate_to"] = raw["translate_to"]
-        if t.squelch_db is not None:
+        if t.squelch_db not in (None, HEAR_OPEN_DB):  # open is for listening: hiss isn't words
             tune["squelch_db"] = t.squelch_db
         does = raw.get("does", "translate")
         if does == "listen":
             tune["transcribe"] = False
         elif does == "transcribe":
             tune["translate"] = False
-        return self.app.radio.tune(tune, kinds=kinds)
+        # The receiver takes the gain the person was hearing it at.
+        return self.app.radio.tune(tune, kinds=kinds, gain_db=device_gain(rx.device.config)[0])
 
     # -- internals ------------------------------------------------------------------------
 
@@ -896,7 +927,7 @@ class LiveService:
             "live_open",
             device=d.id,
             mode=tuning.mode,
-            gain_db=cfg.gain_db,
+            gain_db=device_gain(cfg)[0],
             privacy=privacy,
             **logged_where(privacy, mhz=tuning.freq_hz / 1e6, center_mhz=cfg.center_hz / 1e6),
         )

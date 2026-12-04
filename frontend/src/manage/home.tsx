@@ -13,7 +13,8 @@ import {
   followSentence,
   homeBody,
   homeFrom,
-  reachOf,
+  translateReachOf,
+  USE_YOURS,
 } from "../lib/homeLanguage";
 import { langNameEn, sameLang } from "../lib/lang";
 import { offerLanguages, ownLanguages } from "../lib/offer";
@@ -87,7 +88,7 @@ export function FollowWord({
       ? (["Choose its own", onOwn] as const)
       : null
     : onUse
-      ? (["Use your languages", onUse] as const)
+      ? ([USE_YOURS, onUse] as const)
       : null;
   return (
     <span className="m-follow">
@@ -159,7 +160,7 @@ function Reach({ home }: { home: Home }) {
       key: home,
     },
   );
-  const { rows, total, own } = reachOf(data?.stations, home);
+  const { rows, total, own } = translateReachOf(data?.stations, home);
   if (!total) return null;
   const names = own.map((s, i) => (
     <span key={s.id}>
@@ -191,13 +192,13 @@ function Reach({ home }: { home: Home }) {
         <p className="m-hint m-reach-own">
           {own.length === 1 ? (
             <>
-              {names} has languages of its own: changing yours leaves it as it is. On its card, Use
-              your languages makes it follow yours.
+              {names} has languages of its own: changing yours leaves it as it is. On its card,{" "}
+              {USE_YOURS} makes it follow yours.
             </>
           ) : (
             <>
               With languages of their own: {names}. Changing yours leaves them as they are; on a
-              card, Use your languages makes it follow yours.
+              card, {USE_YOURS} makes it follow yours.
             </>
           )}
         </p>

@@ -79,7 +79,7 @@ from wavescribe.clock import clock_of, pause
 from wavescribe.config import SdrTuning, Station, StationsConfig
 from wavescribe.dsp import DEFAULT_CHANNEL_HZ
 from wavescribe.log import event
-from wavescribe.radio.bandplan import TUNER_RANGE_HZ, logged_centre
+from wavescribe.radio.bandplan import logged_centre
 from wavescribe.radio.words import receiver_name
 from wavescribe.radio.writer import (
     ANY,
@@ -95,6 +95,7 @@ from wavescribe.radio.writer import (
     covers,
 )
 from wavescribe.refusal import said
+from wavescribe.settings import set_aside_receivers
 
 if TYPE_CHECKING:
     from wavescribe.app import App
@@ -202,11 +203,7 @@ class Keeper:
             if isinstance(over, dict) and (c := Cover.read(over)) is not None
         }
         # The receivers the person set aside for another program (``set_aside``).
-        self.aside: set[str] = {
-            rid
-            for rid, over in saved.items()
-            if isinstance(over, dict) and over.get("set_aside") is True
-        }
+        self.aside: set[str] = set_aside_receivers(saved)
         self.failed: dict[str, str] = {}  # station id -> why its last start here failed
         self._timer: threading.Timer | None = None
         # The app's: binding rebuilds its config under it, and a reload reconciles under it.
@@ -260,8 +257,7 @@ class Keeper:
         for d in config.devices:
             trouble = self.trouble(d.serial)
             busy = ANOTHER_PROGRAM if trouble == "busy" else None
-            tuner = sdr.tuner_for(d.serial)
-            tunes = tuner.ranges if tuner is not None else (TUNER_RANGE_HZ,)
+            tuner = sdr.reach(d.serial)
             out.append(
                 Receiver(
                     d.id,
@@ -270,8 +266,9 @@ class Keeper:
                     connected=trouble not in ("unplugged", "failed"),
                     held_by=self.held_by(d.id) or busy,
                     since=self.since.get(d.id, 0.0),
-                    tunes=tunes,
+                    tunes=tuner.ranges,
                     lent=d.id in lent,
+                    switch_hz=tuner.switch_hz,
                 )
             )
         return out

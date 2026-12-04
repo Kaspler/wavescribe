@@ -295,7 +295,7 @@ class App:
         # one for both, so that what is put in effect here is what the store keeps by.
         self.policies = policies or (store.policies if store is not None else Policies())
         self.started_at = time.time()
-        # Paused (POST /api/pause): since when, and what resume starts again. Never saved.
+        # Paused (POST /api/v1/pause): since when, and what resume starts again. Never saved.
         self.paused_since: float | None = None
         self._held: dict[str, Any] = {}
         self._pause_lock = threading.RLock()  # one pause or resume at a time
@@ -1037,6 +1037,7 @@ class App:
         }
 
     def stations_view(self) -> list[dict[str, Any]]:
+        from wavescribe.radio.bandplan import note_at
         from wavescribe.radio.service import reach_center_mhz
         from wavescribe.radio.writer import Waiting
 
@@ -1050,6 +1051,7 @@ class App:
         why = self.keeper.words(assigned)  # why each kept station waits, in words
         follows = self._following_ids()  # the home's languages, for want of their own
         waits_on = self.keeper.waiting_on(assigned)  # the receiver each one waits for
+        region = self._radio_region()
         out = []
         for s in self.config.stations:
             planned = self.plan.asr.get(s.id)
@@ -1076,6 +1078,8 @@ class App:
                     # Translation languages its translator lacks; it runs and translates the rest.
                     "translate_to_missing": self.untranslated.get(s.id, []),
                     "privacy": s.privacy,
+                    # Where voice is single sideband: kept, and heard in AM as noise, said so.
+                    "note": note_at(s.sdr.freq_hz, region) if s.sdr is not None else None,
                     # Kept stricter after a change of region, until confirmed (radio/service.py).
                     "privacy_region": s.privacy_region,
                     # As /api/state says them: why its receiver doesn't hear it, and where it would.
@@ -1506,7 +1510,7 @@ class App:
             return list(self._held.get("stations", [])) if self.paused_since is not None else []
 
     def pause(self) -> dict[str, Any]:
-        """Stop all listening (POST /api/pause): every station, band watch and remote station,
+        """Stop all listening (POST /api/v1/pause): every station, band watch and remote station,
         the receivers tuned by hand and the receivers' spectrum watches, a scan, and internet
         addresses being heard before they are kept (trials.py). Every receiver is let go; the
         models stay loaded, and the page, history, search and Ask keep working. Nothing of it
@@ -1539,7 +1543,7 @@ class App:
 
     def resume(self) -> dict[str, Any]:
         """Start again what pause stopped, with the page's changes made meanwhile (POST
-        /api/resume). Resuming when not paused changes nothing."""
+        /api/v1/resume). Resuming when not paused changes nothing."""
         with self._pause_lock:
             if self.paused_since is not None:
                 t0 = time.monotonic()

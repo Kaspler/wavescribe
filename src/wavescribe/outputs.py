@@ -313,7 +313,7 @@ class OutputConfig:
         d["headers"] = {k: "•••" for k in self.headers}
         return d
 
-    def wants_alert(self, rule: str, severity: str, stations: list[str]) -> bool:
+    def wants_alert(self, rule: str | None, severity: str, stations: list[str]) -> bool:
         if not self.enabled or "alert" not in self.events:
             return False
         if SEVERITIES.index(severity) < SEVERITIES.index(self.min_severity):
@@ -460,8 +460,12 @@ def _fit(config: OutputConfig, ev: dict[str, Any]) -> dict[str, Any] | None:
     waited), and without the translations and context it no longer asks for. The URL, the
     format and the headers are the output's own at every try."""
     ids = [s.get("id") for s in ev.get("stations") or [] if isinstance(s, Mapping)]
+    ids = [i for i in ids if isinstance(i, str)]  # an id that isn't a name is no station's
+    severity = ev.get("severity")
+    if not isinstance(severity, str):
+        return None  # no severity this version knows
     try:
-        asked = replace(config, enabled=True).wants_alert(ev.get("rule"), ev.get("severity"), ids)
+        asked = replace(config, enabled=True).wants_alert(ev.get("rule"), severity, ids)
     except ValueError:  # a severity this version doesn't know
         return None
     if not asked:

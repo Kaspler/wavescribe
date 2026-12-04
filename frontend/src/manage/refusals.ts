@@ -15,6 +15,11 @@ export interface Refused {
   privacy: string | null;
   /** acknowledge: the server's sentence the person confirms for it ("I may listen to…"). */
   says: string | null;
+  /** retune, for a station heard by hand: the gain its receiver would take (`gain_db`), and the
+   * stations on that receiver that would run at it too (`gain_stations`; empty where the
+   * caller isn't given their kinds), null where it isn't that question. */
+  gainDb: number | null;
+  gainStations: { id: string; name: string; running: boolean }[] | null;
 }
 
 const finite = (x: unknown): x is number => typeof x === "number" && Number.isFinite(x);
@@ -40,6 +45,20 @@ export function refused(message: string, data?: Record<string, unknown> | null):
     says:
       code === "acknowledge" && typeof data?.says === "string" && data.says.trim()
         ? data.says
+        : null,
+    gainDb: code === "retune" && finite(data?.gain_db) ? data.gain_db : null,
+    gainStations:
+      code === "retune" && Array.isArray(data?.gain_stations)
+        ? data.gain_stations.flatMap((o: unknown) => {
+            return o &&
+              typeof o === "object" &&
+              "id" in o &&
+              "name" in o &&
+              typeof o.id === "string" &&
+              typeof o.name === "string"
+              ? [{ id: o.id, name: o.name, running: "running" in o && o.running === true }]
+              : [];
+          })
         : null,
   };
 }

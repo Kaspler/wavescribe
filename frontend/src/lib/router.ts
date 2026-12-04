@@ -254,7 +254,10 @@ const sub = (l: () => void) => {
   addEventListener("hashchange", l);
   return () => removeEventListener("hashchange", l);
 };
-export const useHash = () => useSyncExternalStore(sub, () => location.hash);
+const hash = () => location.hash;
+// The same snapshot outside a browser (React's server snapshot), for a component rendered to its
+// markup in the page's tests; the browser never asks for it.
+export const useHash = () => useSyncExternalStore(sub, hash, hash);
 export const go = (hash: string) => {
   if (location.hash !== hash) location.hash = hash;
 };

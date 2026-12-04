@@ -1,0 +1,635 @@
+{
+  "files": {
+    "frontend/src/components/NowPlaying.tsx": 762,
+    "frontend/src/components/ui.tsx": 1083,
+    "frontend/src/help/markdown.ts": 726,
+    "frontend/src/journey/Journey.tsx": 1191,
+    "frontend/src/journey/words.ts": 765,
+    "frontend/src/lib/models.ts": 636,
+    "frontend/src/manage/AlertRules.tsx": 1304,
+    "frontend/src/manage/Models.tsx": 1079,
+    "frontend/src/manage/Outputs.tsx": 890,
+    "frontend/src/manage/Stations.tsx": 723,
+    "frontend/src/manage/Status.tsx": 659,
+    "frontend/src/manage/WhereModels.tsx": 822,
+    "frontend/src/radio/CaughtList.tsx": 607,
+    "frontend/src/radio/Events.tsx": 1037,
+    "frontend/src/radio/Lane.tsx": 839,
+    "frontend/src/radio/List.tsx": 1216,
+    "frontend/src/radio/Map.tsx": 1431,
+    "frontend/src/radio/Panel.tsx": 1151,
+    "frontend/src/radio/Screen.tsx": 1591,
+    "frontend/src/radio/data.ts": 773,
+    "frontend/src/radio/ear.ts": 967,
+    "frontend/src/radio/look.ts": 753,
+    "frontend/src/radio/marks.ts": 704,
+    "frontend/src/radio/setup/OneByOne.tsx": 661,
+    "frontend/src/radio/setup/Picker.tsx": 748,
+    "frontend/src/radio/words.ts": 695,
+    "frontend/src/reading/Column.tsx": 1140,
+    "frontend/src/reading/Summary.tsx": 993,
+    "frontend/src/shell/InternetPage.tsx": 754,
+    "frontend/src/shell/KeepDialog.tsx": 749,
+    "frontend/tests/radioEar.test.mjs": 893,
+    "frontend/tests/radioLook.test.mjs": 778,
+    "frontend/tests/radioMarks.test.mjs": 762,
+    "frontend/tests/radioMove.test.mjs": 692,
+    "frontend/tests/radioNowPlaying.test.mjs": 604,
+    "frontend/tests/radioScan.test.mjs": 874,
+    "frontend/tests/radioTrouble.test.mjs": 813,
+    "scripts/capacity.py": 602,
+    "scripts/check_debt.py": 739,
+    "scripts/commit_checks.py": 1106,
+    "src/wavescribe/admin.py": 2014,
+    "src/wavescribe/agent/home_cli.py": 648,
+    "src/wavescribe/agent/mcp.py": 732,
+    "src/wavescribe/alerts/__init__.py": 1397,
+    "src/wavescribe/app.py": 3219,
+    "src/wavescribe/catalog/models.py": 953,
+    "src/wavescribe/catalog/stations.py": 1002,
+    "src/wavescribe/cli.py": 1932,
+    "src/wavescribe/config.py": 1127,
+    "src/wavescribe/doctor.py": 1717,
+    "src/wavescribe/dsp/activity.py": 800,
+    "src/wavescribe/dsp/openwatch.py": 1186,
+    "src/wavescribe/dsp/rds.py": 745,
+    "src/wavescribe/modelfetch.py": 667,
+    "src/wavescribe/outputs.py": 1464,
+    "src/wavescribe/outside/assistant.py": 736,
+    "src/wavescribe/pipeline.py": 2243,
+    "src/wavescribe/radio/antennas.py": 842,
+    "src/wavescribe/radio/bandplan.py": 1327,
+    "src/wavescribe/radio/catalog.py": 610,
+    "src/wavescribe/radio/check.py": 879,
+    "src/wavescribe/radio/cli.py": 1844,
+    "src/wavescribe/radio/confirmations.py": 734,
+    "src/wavescribe/radio/ear.py": 1877,
+    "src/wavescribe/radio/history.py": 645,
+    "src/wavescribe/radio/keeper.py": 1314,
+    "src/wavescribe/radio/live.py": 988,
+    "src/wavescribe/radio/look.py": 1237,
+    "src/wavescribe/radio/marking.py": 1058,
+    "src/wavescribe/radio/marks.py": 815,
+    "src/wavescribe/radio/plan.py": 1273,
+    "src/wavescribe/radio/receiver.py": 708,
+    "src/wavescribe/radio/scan.py": 1611,
+    "src/wavescribe/radio/service.py": 3087,
+    "src/wavescribe/registry.py": 891,
+    "src/wavescribe/remote.py": 604,
+    "src/wavescribe/rules/llm.py": 623,
+    "src/wavescribe/service.py": 698,
+    "src/wavescribe/setup.py": 1399,
+    "src/wavescribe/sources/sdr.py": 1332,
+    "src/wavescribe/store.py": 2458,
+    "src/wavescribe/system.py": 679,
+    "src/wavescribe/web/api.py": 1088,
+    "src/wavescribe/web/feed.py": 1049,
+    "src/wavescribe/web/server.py": 2303,
+    "src/wavescribe/web/v1/core.py": 831,
+    "src/wavescribe/web/v1/heard.py": 864,
+    "src/wavescribe/web/v1/radio.py": 2879,
+    "src/wavescribe/web/v1/settings.py": 1078,
+    "src/wavescribe/web/v1/table.py": 845,
+    "tests/alerts/test_alerts.py": 1050,
+    "tests/alerts/test_digest.py": 1369,
+    "tests/alerts/test_notify.py": 728,
+    "tests/alerts/test_outbox.py": 669,
+    "tests/alerts/test_outside.py": 2080,
+    "tests/core/test_app.py": 1806,
+    "tests/pipeline/test_llm_turns.py": 677,
+    "tests/pipeline/test_pipeline.py": 1068,
+    "tests/radio/test_radio_antennas.py": 630,
+    "tests/radio/test_radio_cli.py": 644,
+    "tests/radio/test_radio_dropouts.py": 880,
+    "tests/radio/test_radio_look.py": 902,
+    "tests/radio/test_radio_plan.py": 865,
+    "tests/radio/test_radio_probe.py": 710,
+    "tests/radio/test_radio_watch.py": 759,
+    "tests/setup/test_catalog_models.py": 893,
+    "tests/setup/test_catalog_stations.py": 800,
+    "tests/setup/test_data_folder.py": 678,
+    "tests/setup/test_doctor.py": 609,
+    "tests/setup/test_modelfetch.py": 674,
+    "tests/setup/test_models_plan.py": 870,
+    "tests/setup/test_setup.py": 778,
+    "tests/setup/test_terms.py": 618,
+    "tests/story_fixture.py": 993,
+    "tests/tooling/test_commit_checks.py": 769,
+    "tests/web/test_agent.py": 828,
+    "tests/web/test_api_v1.py": 1114,
+    "tests/web/test_v1_radio_withheld.py": 1494,
+    "tests/web/test_v1_withheld_everywhere.py": 1175
+  },
+  "functions": {
+    "frontend/src/App.tsx": {
+      "App": 207,
+      "Shortcuts": 154
+    },
+    "frontend/src/components/NowPlaying.tsx": {
+      "NowPlaying": 619
+    },
+    "frontend/src/components/playingBar.ts": {
+      "viewOf": 201
+    },
+    "frontend/src/components/ui.tsx": {
+      "LangPicker": 108,
+      "ListPick": 128
+    },
+    "frontend/src/help/FirstVisit.tsx": {
+      "FirstVisit": 113,
+      "Slot": 94
+    },
+    "frontend/src/help/Help.tsx": {
+      "Help": 140
+    },
+    "frontend/src/help/markdown.ts": {
+      "inline": 194,
+      "parseBlocks": 159
+    },
+    "frontend/src/journey/Journey.tsx": {
+      "Foot": 82,
+      "GetPage": 166,
+      "Journey": 211,
+      "ModelCardView": 142,
+      "ReadyPage": 125,
+      "YouPage": 112
+    },
+    "frontend/src/journey/words.ts": {
+      "readyRows": 115,
+      "readyRows.(anonymous)": 103
+    },
+    "frontend/src/lib/menu.tsx": {
+      "Menu": 96
+    },
+    "frontend/src/lib/poll.ts": {
+      "usePoll": 85
+    },
+    "frontend/src/manage/AlertRules.tsx": {
+      "Delivery": 231,
+      "RuleEditor": 497,
+      "RuleRow": 130,
+      "RulesPage": 128
+    },
+    "frontend/src/manage/Confirm.tsx": {
+      "ConfirmTick": 86
+    },
+    "frontend/src/manage/FeedApi.tsx": {
+      "Tokens": 108
+    },
+    "frontend/src/manage/Internet.tsx": {
+      "RemoteMode": 88
+    },
+    "frontend/src/manage/Models.tsx": {
+      "Catalogue": 113,
+      "ModelRow": 262,
+      "Recommended": 166
+    },
+    "frontend/src/manage/Outputs.tsx": {
+      "OutputEditor": 591,
+      "OutputRow": 97,
+      "Outputs": 148
+    },
+    "frontend/src/manage/Radio.tsx": {
+      "KeptRow": 139
+    },
+    "frontend/src/manage/Receivers.tsx": {
+      "DeviceForm": 103,
+      "FirstReceiver": 89,
+      "UseDongle": 95
+    },
+    "frontend/src/manage/Stations.tsx": {
+      "StationEditorForm": 391,
+      "StationRow": 114
+    },
+    "frontend/src/manage/Status.tsx": {
+      "Machine": 89,
+      "Retention": 143,
+      "Status": 88
+    },
+    "frontend/src/manage/SummarySchedule.tsx": {
+      "SummarySchedule": 346
+    },
+    "frontend/src/manage/WhereModels.tsx": {
+      "AssistantRow": 114,
+      "Change": 397,
+      "KindsOnline": 124
+    },
+    "frontend/src/radio/AddReceiver.tsx": {
+      "AddReceiver": 143
+    },
+    "frontend/src/radio/BandActs.tsx": {
+      "WatchIt": 118,
+      "WhoeverTalks": 180
+    },
+    "frontend/src/radio/BandGuide.tsx": {
+      "GuideLines": 104
+    },
+    "frontend/src/radio/CaughtList.tsx": {
+      "CaughtList": 154,
+      "SpotItem": 128
+    },
+    "frontend/src/radio/Events.tsx": {
+      "EventCard": 127,
+      "EventRows": 124,
+      "TimeMap": 195,
+      "useEvents": 96
+    },
+    "frontend/src/radio/FoundList.tsx": {
+      "FoundList": 121
+    },
+    "frontend/src/radio/GoToField.tsx": {
+      "GoTo": 94
+    },
+    "frontend/src/radio/HearAskDialog.tsx": {
+      "Asking": 106
+    },
+    "frontend/src/radio/HearDetails.tsx": {
+      "TuneFold": 122,
+      "useStepKeys": 98
+    },
+    "frontend/src/radio/Lane.tsx": {
+      "Lane": 724
+    },
+    "frontend/src/radio/List.tsx": {
+      "AtSection": 236,
+      "LocalList": 453,
+      "LocalRows": 155
+    },
+    "frontend/src/radio/LookAround.tsx": {
+      "LookChooser": 116,
+      "LookHead": 198
+    },
+    "frontend/src/radio/Map.tsx": {
+      "Dial": 1159,
+      "Dial.(anonymous)": 118
+    },
+    "frontend/src/radio/NoReceiver.tsx": {
+      "NoneState": 100
+    },
+    "frontend/src/radio/Panel.tsx": {
+      "BandView": 246,
+      "BandView.(anonymous)": 116,
+      "FreqView": 343,
+      "Panel": 149
+    },
+    "frontend/src/radio/PlanSheet.tsx": {
+      "PlanMap": 83,
+      "PlanSheet": 395
+    },
+    "frontend/src/radio/RxMenu.tsx": {
+      "RxActions": 93
+    },
+    "frontend/src/radio/SaveHere.tsx": {
+      "SaveHere": 83
+    },
+    "frontend/src/radio/Screen.tsx": {
+      "RadioMap": 1381,
+      "RadioMap.(anonymous)": 99,
+      "RadioMap.go": 88
+    },
+    "frontend/src/radio/Spectrum.tsx": {
+      "StretchSpectrum": 132
+    },
+    "frontend/src/radio/WatchPanel.tsx": {
+      "WatchBand": 252
+    },
+    "frontend/src/radio/data.ts": {
+      "waterfallSource": 94
+    },
+    "frontend/src/radio/ear.ts": {
+      "earActions": 127,
+      "hearView": 121
+    },
+    "frontend/src/radio/rxitems.ts": {
+      "rxMenuItems": 192
+    },
+    "frontend/src/radio/setup/Check.tsx": {
+      "CheckSetup": 101
+    },
+    "frontend/src/radio/setup/Column.tsx": {
+      "Column": 161,
+      "LightSide": 86
+    },
+    "frontend/src/radio/setup/Details.tsx": {
+      "RxDetails": 86
+    },
+    "frontend/src/radio/setup/MySetup.tsx": {
+      "MySetup": 288
+    },
+    "frontend/src/radio/setup/OneByOne.tsx": {
+      "KindsInPlace": 217,
+      "ReceiverCard": 230,
+      "ReceiversOneByOne": 95
+    },
+    "frontend/src/radio/setup/Picker.tsx": {
+      "AntennaPicker": 544
+    },
+    "frontend/src/radio/setup/ReceiverParts.tsx": {
+      "useTuning": 88
+    },
+    "frontend/src/radio/setup/Yours.tsx": {
+      "YourAntennas": 105
+    },
+    "frontend/src/radio/setup/checkWords.ts": {
+      "finding": 168
+    },
+    "frontend/src/reading/Alerts.tsx": {
+      "AlertItem": 233
+    },
+    "frontend/src/reading/Ask.tsx": {
+      "Ask": 116
+    },
+    "frontend/src/reading/Column.tsx": {
+      "ColFoot": 104,
+      "ColumnHead": 182,
+      "ParaView": 119,
+      "Transcript": 239,
+      "UttView": 82
+    },
+    "frontend/src/reading/FirstRun.tsx": {
+      "FirstRun": 122
+    },
+    "frontend/src/reading/Header.tsx": {
+      "CommandField": 145
+    },
+    "frontend/src/reading/LaterNote.tsx": {
+      "TranslationNote": 96
+    },
+    "frontend/src/reading/LlmOffer.tsx": {
+      "LlmOfferView": 119
+    },
+    "frontend/src/reading/PhoneList.tsx": {
+      "PhoneList": 87
+    },
+    "frontend/src/reading/Rack.tsx": {
+      "Channel": 110,
+      "OffStations": 110,
+      "Rack": 82
+    },
+    "frontend/src/reading/Reading.tsx": {
+      "Reading": 96
+    },
+    "frontend/src/reading/Search.tsx": {
+      "HitRow": 83
+    },
+    "frontend/src/reading/StationMenu.tsx": {
+      "StationMenu": 107
+    },
+    "frontend/src/reading/Summary.tsx": {
+      "Chooser": 216,
+      "SummaryPanel": 101
+    },
+    "frontend/src/shell/Earlier.tsx": {
+      "Earlier": 234
+    },
+    "frontend/src/shell/InternetPage.tsx": {
+      "Directory": 163,
+      "PasteLink": 223,
+      "Row": 92
+    },
+    "frontend/src/shell/KeepDialog.tsx": {
+      "KeepForm": 482,
+      "Opening": 137
+    },
+    "frontend/src/shell/StationCard.tsx": {
+      "StationCard": 210
+    },
+    "frontend/src/terms/TermsPage.tsx": {
+      "TermsPage": 157
+    },
+    "macos/scripts/check-image.py": {
+      "check": 101
+    },
+    "macos/scripts/notices.py": {
+      "notices": 85
+    },
+    "scripts/capacity.py": {
+      "main": 97
+    },
+    "src/wavescribe/admin.py": {
+      "models_plan": 458,
+      "models_plan.job_view": 151,
+      "models_view": 112,
+      "move_receiver": 93,
+      "receivers_view": 82,
+      "update_device": 87
+    },
+    "src/wavescribe/agent/cli.py": {
+      "add_parser": 139
+    },
+    "src/wavescribe/agent/client.py": {
+      "follow": 106
+    },
+    "src/wavescribe/agent/home_cli.py": {
+      "add_parser": 111
+    },
+    "src/wavescribe/agent/setup_cli.py": {
+      "add_parser": 84
+    },
+    "src/wavescribe/alerts/__init__.py": {
+      "Alerter._add": 102,
+      "Alerter._deliver": 156,
+      "parse_alerts": 97
+    },
+    "src/wavescribe/alerts/cap.py": {
+      "to_cap": 85
+    },
+    "src/wavescribe/api_cli.py": {
+      "operation_parser": 86
+    },
+    "src/wavescribe/app.py": {
+      "App.__init__": 271,
+      "App.ingest": 155,
+      "App.start_station": 81,
+      "App.stations_view": 88
+    },
+    "src/wavescribe/ask.py": {
+      "Asker._run": 118
+    },
+    "src/wavescribe/cli.py": {
+      "build_parser": 379,
+      "cmd_alerts": 133,
+      "cmd_listen": 147,
+      "cmd_serve": 175
+    },
+    "src/wavescribe/config.py": {
+      "_build_station": 214
+    },
+    "src/wavescribe/digest/digester.py": {
+      "Digester._run": 108
+    },
+    "src/wavescribe/digest/request.py": {
+      "parse_request": 118
+    },
+    "src/wavescribe/digest/schedule.py": {
+      "parse_schedule": 86
+    },
+    "src/wavescribe/doctor.py": {
+      "Doctor.check_config": 190,
+      "Doctor.check_disk": 111,
+      "Doctor.check_environment": 121,
+      "Doctor.check_models": 113,
+      "Doctor.check_unattended": 95
+    },
+    "src/wavescribe/dsp/activity.py": {
+      "ActivityDetector.__init__": 160,
+      "ActivityDetector._frame": 150
+    },
+    "src/wavescribe/dsp/openwatch.py": {
+      "OpenWatch.__init__": 93,
+      "OpenWatch._update": 88
+    },
+    "src/wavescribe/dsp/rds.py": {
+      "RdsDecoder._take": 113
+    },
+    "src/wavescribe/outputs.py": {
+      "OutputConfig._read": 122,
+      "Outputs.deliver": 100
+    },
+    "src/wavescribe/outside/assistant.py": {
+      "Assistant.complete": 95
+    },
+    "src/wavescribe/outside/cli.py": {
+      "add_parser": 100,
+      "cmd_jobs": 99
+    },
+    "src/wavescribe/pipeline.py": {
+      "Pipeline.__init__": 120,
+      "Pipeline._mt_worker": 142,
+      "Pipeline.status": 93,
+      "plan_available": 83
+    },
+    "src/wavescribe/radio/antennas.py": {
+      "build": 83
+    },
+    "src/wavescribe/radio/catalog.py": {
+      "Catalog.record": 90
+    },
+    "src/wavescribe/radio/check.py": {
+      "say": 192
+    },
+    "src/wavescribe/radio/cli.py": {
+      "add_parser": 469,
+      "cmd_rds": 83
+    },
+    "src/wavescribe/radio/ear.py": {
+      "Ear._loan_plan": 96,
+      "Ear.look_there": 124
+    },
+    "src/wavescribe/radio/found.py": {
+      "rows": 98
+    },
+    "src/wavescribe/radio/history.py": {
+      "History.view": 86
+    },
+    "src/wavescribe/radio/ladder.py": {
+      "view": 92
+    },
+    "src/wavescribe/radio/look.py": {
+      "Look.view": 82
+    },
+    "src/wavescribe/radio/marking.py": {
+      "MarkKeeper._ladder": 123,
+      "MarkKeeper.view": 106
+    },
+    "src/wavescribe/radio/plan.py": {
+      "keep": 164
+    },
+    "src/wavescribe/radio/scan.py": {
+      "find_signals": 92,
+      "name_fm": 91,
+      "scan": 109,
+      "scan_runs": 82,
+      "sweep": 152
+    },
+    "src/wavescribe/radio/service.py": {
+      "RadioService._add_on": 81,
+      "RadioService._run": 81,
+      "RadioService.receivers": 107,
+      "RadioService.start_look": 101,
+      "RadioService.start_scan": 126,
+      "RadioService.tune": 119
+    },
+    "src/wavescribe/radio/watch_cli.py": {
+      "add_parsers": 101,
+      "cmd_watch": 120
+    },
+    "src/wavescribe/settings.py": {
+      "effective_config": 94
+    },
+    "src/wavescribe/sources/sdr.py": {
+      "RtlSdrDevice._run_once": 146
+    },
+    "src/wavescribe/sources/stream.py": {
+      "StreamSource._run_once": 110
+    },
+    "src/wavescribe/store.py": {
+      "Store.catches": 102,
+      "Store.search": 90
+    },
+    "src/wavescribe/web/feed.py": {
+      "events": 249,
+      "metrics": 106
+    },
+    "tests/alerts/test_outside.py": {
+      "serve": 86,
+      "test_each_answer_keeps_where_it_was_made_never_the_address": 90
+    },
+    "tests/core/test_app.py": {
+      "test_lan_viewers_dont_see_radio_that_stays_here": 99
+    },
+    "tests/core/test_system.py": {
+      "test_smoke_on_this_mac": 86
+    },
+    "tests/fake_rtl_sdr.py": {
+      "main": 83
+    },
+    "tests/radio/test_fake_world.py": {
+      "test_the_page_fixture_serves_the_made_up_receivers": 89
+    },
+    "tests/radio/test_kind_rules.py": {
+      "test_your_own_walkie_talkie_listened_to_kept_sent_out_and_each_taken_back": 107
+    },
+    "tests/radio/test_radio_antennas.py": {
+      "test_antennas_are_made_changed_linked_and_deleted_on_the_page": 108
+    },
+    "tests/radio/test_radio_dropouts.py": {
+      "test_a_long_wait_is_logged_when_it_starts_hourly_and_when_it_ends_not_at_each_try": 89
+    },
+    "tests/radio/test_radio_plan.py": {
+      "test_every_way_of_proposing_stations_asks_the_same_rule": 104
+    },
+    "tests/setup/test_recheck.py": {
+      "test_real_models_recheck_and_cost": 97
+    },
+    "tests/setup/test_terms.py": {
+      "test_before_any_acceptance_nothing_goes_online_or_listens": 94
+    },
+    "tests/story_fixture.py": {
+      "load_story": 122
+    },
+    "tests/story_serve.py": {
+      "install": 146
+    },
+    "tests/support/withheld.py": {
+      "world": 126
+    },
+    "tests/tooling/test_running_commands.py": {
+      "test_a_real_serve_is_found_in_its_home_and_driven_from_the_terminal": 108
+    },
+    "tests/web/test_agent.py": {
+      "test_mcp_offers_the_operations_a_read_token_may_use": 89
+    },
+    "tests/web/test_api_v1_radio.py": {
+      "test_finds_on_radio_that_stays_here_are_given_only_to_a_token_that_reads_all_kept": 87
+    },
+    "tests/web/test_headless_first_run.py": {
+      "first_run": 96
+    },
+    "tests/web/test_v1_withheld_everywhere.py": {
+      "refused_alike": 119,
+      "test_no_answer_places_a_kind_of_radio_the_token_is_not_given": 123,
+      "walk": 81
+    }
+  }
+}

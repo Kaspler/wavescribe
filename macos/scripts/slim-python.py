@@ -3,9 +3,10 @@
 
 usage: python3 -I -B slim-python.py PY_DIR
 
-Run with the app's own Python, after the packages are installed and before their bytecode is
-compiled. Licence files inside a folder that goes, of a package that stays, are kept. Exits
-non-zero when a library still links one that was left out.
+The one place the app's Python is trimmed. Run with the app's own Python, after the packages
+are installed and before their bytecode is compiled. Licence files inside a folder that goes, of
+a package that stays, are kept, unless nothing of what they cover ships. Exits non-zero when a
+library still links one that was left out.
 """
 
 from __future__ import annotations
@@ -30,14 +31,16 @@ def size(p: Path) -> int:
     return sum(f.lstat().st_size for f in p.rglob("*") if f.is_file() or f.is_symlink())
 
 
-def remove(paths: list[Path], rule: str) -> None:
+def remove(paths: list[Path], rule: str, licences: bool = True) -> None:
+    """Files and folders; with `licences` False, their licence files go too."""
+    kept = LICENCE.match if licences else (lambda _name: None)
     total = 0
     for p in paths:
         if not (p.exists() or p.is_symlink()):
             continue
         if p.is_dir() and not p.is_symlink():
             for f in p.rglob("*"):
-                if (f.is_file() or f.is_symlink()) and not LICENCE.match(f.name):
+                if (f.is_file() or f.is_symlink()) and not kept(f.name):
                     total += size(f)
                     f.unlink()
             for d in sorted((d for d in p.rglob("*") if d.is_dir()), key=lambda x: -len(str(x))):
@@ -45,7 +48,7 @@ def remove(paths: list[Path], rule: str) -> None:
                     d.rmdir()
             if not any(p.iterdir()):
                 p.rmdir()
-        elif not LICENCE.match(p.name):
+        elif not kept(p.name):
             total += size(p)
             p.unlink()
     saved.append((rule, total))
@@ -69,6 +72,51 @@ def drop(names: list[str], rule: str) -> None:
 
 
 sys.path[:] = [str(SP)] + [p for p in sys.path if "site-packages" not in p]
+
+# What no Python program here runs: the installers, the Tk GUI toolkit, the C headers.
+LIB = PY / "lib"
+STDLIB = LIB / "python3.12"
+remove(
+    [
+        SP / "pip",
+        *SP.glob("pip-*.dist-info"),
+        STDLIB / "ensurepip",
+        STDLIB / "tkinter",
+        STDLIB / "idlelib",
+        STDLIB / "turtledemo",
+        STDLIB / "turtle.py",
+        *(STDLIB / "lib-dynload").glob("_tkinter.*"),
+        *(
+            p
+            for name in ("tcl", "tk", "itcl", "thread", "libtcl", "libtk")
+            for p in LIB.glob(name + "*")
+        ),
+        PY / "include",
+        PY / "share",
+    ],
+    "pip, Tk and IDLE, the C headers",
+    licences=False,
+)
+remove(
+    [d for d in SP.rglob("tests") if d.is_dir()], "the packages' own test suites", licences=False
+)
+# LGPL or GPL native code that Wavescribe doesn't need: soundfile (libsndfile; transformers and
+# librosa check whether it is installed), and scipy.odr with the GCC runtime libraries only it
+# loads.
+drop(["soundfile"], "soundfile with libsndfile (LGPL)")
+dylibs = SP / "scipy/.dylibs"
+remove(
+    [
+        SP / "scipy/odr",
+        *(
+            f
+            for name in ("libgfortran", "libquadmath", "libgcc_s")
+            for f in dylibs.glob(name + ".*")
+        ),
+    ],
+    "scipy.odr with the GCC runtime libraries (GPL with the runtime exception, and LGPL)",
+    licences=False,
+)
 
 # Whole distributions nothing imports while Wavescribe runs: installed only as other packages'
 # requirements for parts of them Wavescribe doesn't use.
@@ -209,6 +257,10 @@ gone = (
     "libjaccl",
     "libpython3.12.dylib",
     "libportaudio",
+    "libsndfile",
+    "libgfortran",
+    "libquadmath",
+    "libgcc_s",
 )
 links = subprocess.run(["otool", "-L", *map(str, machos)], capture_output=True, text=True).stdout
 bad = sorted(

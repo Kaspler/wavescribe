@@ -85,8 +85,19 @@ def interactive() -> bool:
         return False
 
 
+def _changes(view: dict[str, Any]) -> list[str]:
+    """What changed since the version accepted before, as the page says it above the summary;
+    nothing when that isn't so or the server names no change."""
+    said = view.get("what_changed") if view.get("changed") else None
+    if not said:
+        return []
+    fill = [textwrap.fill(s, 94, initial_indent="- ", subsequent_indent="  ") for s in said]
+    return ["What changed:", *fill, ""]
+
+
 def _summary(view: dict[str, Any]) -> str:
     lines = [f"{view['heading']}: Wavescribe's terms of use, version {view['version']}.", ""]
+    lines += _changes(view)
     for s in view["summary"]:
         lines.append(textwrap.fill(s, 94, initial_indent="- ", subsequent_indent="  "))
     lines += ["", f"The full terms: {typed('terms')}", ""]
@@ -184,6 +195,8 @@ def _terms(args: argparse.Namespace) -> int:
             print(
                 f"They changed since you accepted version {view['accepted_previous']['version']}."
             )
+            for line in _changes(view):
+                print(line)
         print(
             f"Version {view['version']}, not accepted: "
             f'"{typed(f"terms accept --version {view['version']}")}" accepts it.'

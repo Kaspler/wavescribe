@@ -69,7 +69,6 @@ from dataclasses import dataclass
 from typing import TYPE_CHECKING
 
 import numpy as np
-from scipy import fft as sp_fft
 
 from wavescribe.dsp import NARROW_MARGIN_HZ
 
@@ -366,6 +365,10 @@ class ActivityDetector:
         total = np.count_nonzero(at_limits)
         self.clipped = float(total) / (2 * whole * self._n)
         clips = np.count_nonzero(at_limits, axis=1) if total else np.zeros(whole, dtype=np.int64)
+        # Inside: every command's parser reaches this module (the watch command's options), and
+        # scipy takes about 140 ms to import; once imported, this is a lookup.
+        from scipy import fft as sp_fft
+
         power = np.abs(sp_fft.fft(rows * self._window, axis=1, workers=1)) ** 2
         k = 0
         while k < whole:

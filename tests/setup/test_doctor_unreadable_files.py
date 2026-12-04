@@ -5,7 +5,7 @@ of the alerts file; it stops only for alert rules it can read but not use."""
 
 from pathlib import Path
 
-from tests.support.doctor import folder, no_real_launchd, run  # noqa: F401
+from tests.support.doctor import folder, no_real_launchd, run  # noqa: F401 (fixtures)
 from wavescribe.doctor import FAIL
 
 

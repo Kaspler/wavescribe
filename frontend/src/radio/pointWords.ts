@@ -1,7 +1,7 @@
 // What the pointer's label says over the picture: the frequency there; over a mark, what it is and
 // what a click does, in a few words ("Valley FM, 98.3 MHz · on the air · click to hear", "145.500
-// MHz · seen here before · click to hear", "446.100 MHz · digital radio: not played"). Labels and
-// states only: what a kind is, or why it isn't played, is explained where it is chosen.
+// MHz · seen here before · click to hear", "446.100 MHz · digital radio: only noise"). Labels and
+// states only: what a kind is, and what hearing it gives, is explained where it is chosen.
 import type { MarkLook } from "./marks";
 
 /** A mark's state in two or three words. */
@@ -31,8 +31,8 @@ export interface PointAt {
   look?: MarkLook | null;
   /** Heard by a look, with no mark for it. */
   found?: boolean;
-  /** A fact rules hearing its kind out: the kind's name ("digital radio"). */
-  notPlayed?: string | null;
+  /** Its kind is heard as noise (its hear cell has a note): the kind's name ("digital radio"). */
+  noise?: string | null;
   /** The lane's receiver can't be used now, as said ("Receiver B · not plugged in"). */
   off?: string | null;
   /** Its antenna there, where the light says it is weak: "weak with rabbit ears, 52 cm each". */
@@ -75,7 +75,7 @@ export function pointTip(p: PointAt): string {
   const there = p.name != null || p.kept || p.look || p.found;
   const margin = p.margin ? MARGIN[p.margin] : null;
   if (!there)
-    return [at, p.notPlayed ? `${p.notPlayed}: not played` : null, margin, p.weak]
+    return [at, p.noise ? `${p.noise}: only noise` : null, margin, p.weak]
       .filter(Boolean)
       .join(" · ");
   const what = p.name && p.name !== p.f ? `${p.name}, ${at}` : at;
@@ -86,6 +86,6 @@ export function pointTip(p: PointAt): string {
       : p.found
         ? "found by a look"
         : null;
-  const act = p.notPlayed ? `${p.notPlayed}: not played` : "click to hear";
+  const act = p.noise ? `${p.noise}: only noise` : "click to hear";
   return [what, state, margin, p.weak, act].filter(Boolean).join(" · ");
 }

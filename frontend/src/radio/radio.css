@@ -499,6 +499,19 @@
   text-wrap: pretty;
   box-shadow: var(--shadow-pop);
 }
+/* the kHz offered beside what was typed: the same box, under the error where there is one */
+.rd-goto-offer {
+  display: block;
+  margin-top: 4px;
+  padding: 6px 9px;
+  border: 1px solid var(--rule-strong);
+  border-radius: 6px;
+  background: var(--raised);
+  color: var(--ink);
+  font-size: var(--t-sm);
+  line-height: 1.4;
+  box-shadow: var(--shadow-pop);
+}
 
 .rd-lz {
   flex: 1;
@@ -1200,10 +1213,9 @@
   right: -1px;
   width: 4px;
 }
-.rd-bar.unheard {
-  background: none;
-  box-shadow: inset 0 0 0 1px var(--band-ink-2);
-  opacity: 0.55;
+/* on the whole scale, HF bands named only closer in */
+.rd-bar.dim {
+  opacity: 0.3;
 }
 .rd-bar.heard {
   background: var(--band-ink);
@@ -1586,15 +1598,11 @@
 .rd-blab .r .rg {
   white-space: nowrap;
 } /* "87.5–108" never broken at its dash when the count goes under it */
-.rd-blab.unheard .n {
-  font-weight: 500;
-  color: var(--ink-2);
-}
 /* a band the antennas aren't made for fades with the light (never below 4.5:1 on the page) */
-.rd-blab:not(.unheard):not(.sel) .nt {
+.rd-blab:not(.sel) .nt {
   color: color-mix(in srgb, var(--ink) calc(60% + 40% * var(--lv, 1)), var(--surface));
 }
-.rd-blab.far:not(.unheard):not(.sel) .n {
+.rd-blab.far:not(.sel) .n {
   font-weight: 500;
 }
 .rd-blab .hc {

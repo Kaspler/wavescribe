@@ -7,7 +7,8 @@
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { test } from "node:test";
-import { findLabel, ladderOf, laneNames, LATELY, lately, parseMarks } from "../src/radio/marks.ts";
+import { laneNames } from "../src/radio/laneNames.ts";
+import { findLabel, ladderOf, LATELY, lately, parseMarks } from "../src/radio/marks.ts";
 import { stayLabel, stayTitle, stayWords } from "../src/radio/words.ts";
 
 const src = (f) => readFileSync(new URL(`../src/${f}`, import.meta.url), "utf8");
@@ -289,20 +290,14 @@ test("the find's panel draws only the server's words, the same for every kind of
       `${f}: Stay here's words are words.ts's`,
     );
     assert.match(s, /\{hv && tick && \(|\{asks &&\s+\(?\s*<ListenTick/, f);
-    assert.doesNotMatch(
-      s.split("const stayHere")[1].split("};")[0],
-      /hear\(|play/,
-      `${f}: staying plays nothing`,
-    );
+    // staying only moves a receiver there (hooks.ts useStayHere): it plays nothing
+    assert.match(s, /useStayHere\([^;]*\.onMove,/, `${f}: staying plays nothing`);
   }
   assert.match(
     panel,
-    /if \(!facts\.free\) return told\.tell\("rd-freq-free"\);\s*setStaying\(true\);\s*try \{\s*await p\.onMove\(facts\.free, p\.mhz\);/,
+    /useStayHere\(facts\.free, p\.mhz, p\.onMove, \(\) =>\s*told\.tell\("rd-freq-free"\)/,
   );
-  assert.match(
-    list,
-    /if \(!free\) return told\.tell\("rd-at-free"\);\s*setStaying\(true\);\s*try \{\s*await at\.onMove\(free, mhz\);/,
-  );
+  assert.match(list, /useStayHere\(free, mhz, at\.onMove, \(\) => told\.tell\("rd-at-free"\)\)/);
   // Ignore: a quiet link to the route, with the way back; never for a kept station or a ghost
   assert.match(panel, /\{m && !k && !look\?\.dismiss && \(/);
   assert.match(
@@ -385,7 +380,7 @@ test("a reason the page doesn't know keeps its words; the look's and the plan's 
         "Sound",
         null,
         "needs_keeping",
-        "Add it as a station to hear it: a receiver staying here shows only its shape",
+        "The receiver here can't listen to it by itself now: press Hear it to listen yourself, or free a receiver",
       ),
       rung(2, "Shape", null, "some_new_reason", "Later"),
     ],
@@ -396,7 +391,7 @@ test("a reason the page doesn't know keeps its words; the look's and the plan's 
       [null, "Later"],
       [
         "needs_keeping",
-        "Add it as a station to hear it: a receiver staying here shows only its shape",
+        "The receiver here can't listen to it by itself now: press Hear it to listen yourself, or free a receiver",
       ],
     ],
   );

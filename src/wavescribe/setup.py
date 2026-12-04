@@ -665,6 +665,13 @@ class _Need:
     cannot: str | None = None
     picks: list[dict[str, Any]] = field(default_factory=list)  # every pick, first recommended
 
+    @property
+    def chosen(self) -> dict[str, Any]:
+        """The pick of a need kept for having one (models to download, the download order)."""
+        if self.pick is None:
+            raise ValueError(f"no model can be had for {self.job}")
+        return self.pick
+
 
 def _plan_inputs(app: App, goals: list[str]) -> tuple[str, list[str], list[str], str]:
     """What models_plan is asked: want, languages on the air, languages to read in, home state.
@@ -787,7 +794,7 @@ def receivers_view(app: App) -> dict[str, Any]:
     in the order the page colours them (``colour_order``), whether it is plugged in and free,
     what holds it, its antenna and the antenna's place, and what it is for (``role``, with
     ``role_default`` and ``role_when_default``; set with
-    ``POST /api/manage/receivers/<id>/role``); and the dongles plugged in but not set up
+    ``POST /api/v1/receivers/<id>/role``); and the dongles plugged in but not set up
     (``found``)."""
     from wavescribe import admin
     from wavescribe.radio import roles as receiver_roles
@@ -860,14 +867,14 @@ def _verdict(
         missing.append(
             {
                 "kind": "model",
-                "id": n.pick["id"],
-                "name": n.pick["name"],
-                "size_gb": n.pick["size_gb"],
+                "id": n.chosen["id"],
+                "name": n.chosen["name"],
+                "size_gb": n.chosen["size_gb"],
                 "noun": n.noun,
-                "downloading": n.pick["id"] in downloading,
+                "downloading": n.chosen["id"] in downloading,
             }
         )
-    gb, unknown = _gb(n.pick["size_gb"] for n in models)
+    gb, unknown = _gb(n.chosen["size_gb"] for n in models)
     if DECLINED_GOAL.get(goal.id) in off:
         verdict, words = "declined", f"{goal.name}: switched off by you"
         if models:
@@ -942,7 +949,9 @@ def _order(
     for k, (pick, n, recommended) in enumerate(rows):
         pid = pick["id"] if pick else extras[k - len(seq)]
         entry = reg.get(pid)
-        if k and not (recommended and n.job in ALWAYS_NOUN and seq[k - 1].job in ALWAYS_NOUN):
+        if k and not (
+            recommended and n is not None and n.job in ALWAYS_NOUN and seq[k - 1].job in ALWAYS_NOUN
+        ):
             batch += 1
         unlocks = []
         for gid, left in pending.items():
@@ -1001,7 +1010,7 @@ def _sequence(goals: list[Goal], needs: dict[str, list[_Need]], off: list[str]) 
         for n in needs[group]:
             if n.pick is None or n.installed:
                 continue
-            if all(s.pick["id"] != n.pick["id"] for s in seq):
+            if all(s.chosen["id"] != n.pick["id"] for s in seq):
                 seq.append(n)
     return seq
 
@@ -1056,7 +1065,7 @@ def _jobs(
     out = []
     for jid, name, ns in jobs:
         missing = list({n.pick["id"]: n for n in ns if n.pick and not n.installed}.values())
-        gb, unknown = _gb(n.pick["size_gb"] for n in missing)
+        gb, unknown = _gb(n.chosen["size_gb"] for n in missing)
         cannot = next((n.cannot for n in ns if n.pick is None), None)
         if jid in off:
             state, words = "declined", f"{name}: switched off by you"

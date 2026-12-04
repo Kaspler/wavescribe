@@ -281,7 +281,7 @@ def test_rules_read_a_rechecked_line_once_on_its_final_text(tmp_path: Path) -> N
     assert [(a["rule"], a["severity"], a["mentions"]) for a in alerts] == [("water", "critical", 1)]
     [row] = [u for u in run.store.recent("a") if u["text"] == WHISPER_PT[2]]
     assert row["flags"] == [FLAG]
-    assert run.store.search("Vila Nova")  # the index follows the new text
+    assert run.store.search("Vila Exemplo")  # the index follows the new text
 
 
 def test_rules_read_a_kept_line_once_and_keep_it_low(tmp_path: Path) -> None:

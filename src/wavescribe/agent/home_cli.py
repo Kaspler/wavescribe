@@ -54,7 +54,8 @@ def server() -> Any:
         )
     url = holder.get("url")
     if not isinstance(url, str) or not url:
-        command = holder.get("command") if isinstance(holder.get("command"), str) else "serve"
+        command = holder.get("command")
+        command = command if isinstance(command, str) else "serve"
         pid = f" (pid {holder['pid']})" if isinstance(holder.get("pid"), int) else ""
         if command == "serve":
             raise NotReached(f"Wavescribe is starting in this home{pid}: try again in a moment")
@@ -149,8 +150,8 @@ def _stations(n: int) -> str:
 def _pause(args: argparse.Namespace, client: Any) -> int:
     from wavescribe.events import to_json
 
-    before = ask(client, "GET", "/api/hello")
-    answer = ask(client, "POST", f"/api/{args.command}", {})
+    before = ask(client, "GET", "/api/v1/hello")
+    answer = ask(client, "POST", f"/api/v1/{args.command}", {})
     if args.json:
         print(to_json(answer))
         return 0
@@ -167,7 +168,7 @@ def _pause(args: argparse.Namespace, client: Any) -> int:
     elif not before.get("paused"):
         print("Listening wasn't paused: nothing changed.")
     else:
-        running = ask(client, "GET", "/api/hello").get("listening", 0)
+        running = ask(client, "GET", "/api/v1/hello").get("listening", 0)
         print(f"Listening again: {_stations(running)} running.")
     return 0
 
@@ -235,7 +236,7 @@ def _list(args: argparse.Namespace, client: Any) -> int:
     widths = [max(len(r[i]) for r in rows) for i in range(len(rows[0]))]
     for r in rows:
         print("  ".join(c.ljust(w) for c, w in zip(r, widths, strict=True)).rstrip())
-    if ask(client, "GET", "/api/hello").get("paused"):
+    if ask(client, "GET", "/api/v1/hello").get("paused"):
         print(f"Listening is paused: `{typed('resume')}` starts what was running.", file=sys.stderr)
     return 0
 
@@ -428,6 +429,9 @@ def _translate(args: argparse.Namespace, client: Any) -> int:
 def cmd_stations_translate(args: argparse.Namespace) -> int:
     if args.hours is not None and not args.hours > 0:
         print("wavescribe: --hours must be more than 0", file=sys.stderr)
+        return USAGE
+    if not 1 <= args.limit <= 500:
+        print("wavescribe: --limit takes a number of lines from 1 to 500", file=sys.stderr)
         return USAGE
     return _run(_translate, args)
 

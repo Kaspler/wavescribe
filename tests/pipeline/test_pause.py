@@ -1,5 +1,5 @@
 # SPDX-License-Identifier: Apache-2.0
-"""Pausing all listening and resuming it (POST /api/pause, /api/resume), and what a program
+"""Pausing all listening and resuming it (POST /api/v1/pause, /api/v1/resume), and what a program
 reads of how things stand: GET /api/hello, /api/state's ``paused`` and the feed's status event.
 
 The made-up receivers of tests/page_fixture.py show that pause lets go of every receiver and
@@ -38,7 +38,7 @@ def test_pause_stops_every_station_keeps_what_is_saved_and_resume_starts_them_ag
     node: Running, tmp_path: Path
 ) -> None:
     app = node.app
-    status, body = node.call("POST", "/api/pause", {"ignored": True})
+    status, body = node.call("POST", "/api/v1/pause", {"ignored": True})
     assert status == 200 and body["paused"] is True and body["since"] > 0
     assert app.pipeline.status()["stations"] == {}
     assert sorted(EndlessSource.closed) == ["a", "b"]
@@ -46,7 +46,7 @@ def test_pause_stops_every_station_keeps_what_is_saved_and_resume_starts_them_ag
     assert saved_run(tmp_path) == ["a", "b"]  # the next serve starts them: pause isn't kept
     since = body["since"]
     assert body["resumes"] == ["a", "b"]  # what resume starts again, in the order held
-    assert node.call("POST", "/api/pause") == (
+    assert node.call("POST", "/api/v1/pause") == (
         200,
         {"paused": True, "since": since, "resumes": ["a", "b"]},
     )
@@ -63,13 +63,13 @@ def test_pause_stops_every_station_keeps_what_is_saved_and_resume_starts_them_ag
     assert saved_run(tmp_path) == ["a", "c"]
     assert node.call("GET", "/api/state")[1]["status"]["resumes"] == ["a", "c"]  # c in, b out
 
-    assert node.call("POST", "/api/resume", "x") == (
+    assert node.call("POST", "/api/v1/resume", "x") == (
         200,
         {"paused": False, "since": None, "resumes": []},
     )
     wait_for(lambda: set(app.pipeline.status()["stations"]) == {"a", "c"})
     assert not app.pipeline.keep_models
-    assert node.call("POST", "/api/resume") == (
+    assert node.call("POST", "/api/v1/resume") == (
         200,
         {"paused": False, "since": None, "resumes": []},
     )
@@ -84,31 +84,31 @@ def test_models_stay_loaded_while_paused(node: Running, monkeypatch) -> None:
     monkeypatch.setattr(pipeline, "ASR_IDLE_UNLOAD_S", 0)
     loaded = {"m": object()}
     node.app.pipeline._asr_models["m"] = 0.0
-    node.call("POST", "/api/pause")
+    node.call("POST", "/api/v1/pause")
     node.app.pipeline._unload_idle(loaded)
     assert loaded and "m" in node.app.pipeline._asr_models
-    node.call("POST", "/api/resume")
+    node.call("POST", "/api/v1/resume")
     node.app.pipeline._unload_idle(loaded)  # running again: only what no station uses goes
     assert set(loaded) <= {"m"}
 
 
 def test_the_page_keeps_working_while_paused(node: Running) -> None:
-    node.call("POST", "/api/pause")
+    node.call("POST", "/api/v1/pause")
     assert node.call("GET", "/api/alerts")[0] == 200
     assert node.call("GET", "/api/history?station=a")[0] == 200
     assert node.call("GET", "/api/search?q=agua")[0] == 200
     # A station's settings still change while paused.
     status, _ = node.call("POST", "/api/manage/stations/a", {"translate_to": ["fr"]})
     assert status == 200
-    node.call("POST", "/api/resume")
+    node.call("POST", "/api/v1/resume")
 
 
 def test_pause_and_resume_are_page_changes(node: Running) -> None:
-    for path in ("/api/pause", "/api/resume"):
+    for path in ("/api/v1/pause", "/api/v1/resume"):
         status, _ = node.call("POST", path, headers={"X-Wavescribe": ""})
-        assert status == 403  # without the header a cross-site form could send
+        assert status == 401  # without the header a cross-site form could send: a token
         status, _ = node.call("POST", path, headers={"X-Forwarded-For": "192.0.2.7"})
-        assert status == 403  # through a proxy: another machine's
+        assert status == 401  # through a proxy: another machine's, with a token
     assert node.app.paused_since is None
 
 
@@ -169,18 +169,18 @@ def test_hello_from_this_machine_and_from_another(
     assert status == 200 and "pid" not in there and "home" not in there
     assert {k: v for k, v in here.items() if k not in ("pid", "home", "notifier")} == there
 
-    node.call("POST", "/api/pause")
+    node.call("POST", "/api/v1/pause")
     _, paused = get(node, "/api/hello")
     assert paused["paused"] is True and paused["listening"] == 0
     assert (paused["state"], paused["problem"]) == ("paused", None)
-    node.call("POST", "/api/resume")
+    node.call("POST", "/api/v1/resume")
 
 
 def test_the_feed_status_event_says_how_things_stand(node: Running, monkeypatch) -> None:
     import wavescribe.web.feed as feed
 
     monkeypatch.setattr(feed, "KEEPALIVE_S", 0.5)
-    node.call("POST", "/api/pause")
+    node.call("POST", "/api/v1/pause")
     conn = http.client.HTTPConnection(*node.server.server_address, timeout=10)
     conn.request("GET", "/feed/v1/events?events=status")
     resp = conn.getresponse()
@@ -191,7 +191,7 @@ def test_the_feed_status_event_says_how_things_stand(node: Running, monkeypatch)
     assert event["type"] == "status" and event["paused"] is True
     assert (event["state"], event["problem"]) == ("paused", None)
     t0 = time.monotonic()
-    node.call("POST", "/api/resume")  # said at once, not at the next 10 s
+    node.call("POST", "/api/v1/resume")  # said at once, not at the next 10 s
     while not (line := resp.readline().decode()).startswith("data:"):
         pass
     conn.close()
@@ -364,7 +364,7 @@ def test_pause_lets_go_of_every_receiver_and_resume_opens_them_again() -> None:
         post(f.url, "/api/v1/radio/hand/c", {"mhz": 120.5, "mode": "am"})
         wait_for(lambda: rtl_sdr_children(pid) == sorted(SERIALS), 20)
 
-        assert post(f.url, "/api/pause")["paused"] is True
+        assert post(f.url, "/api/v1/pause")["paused"] is True
         wait_for(lambda: rtl_sdr_children(pid) == [], 10)
         state = read(f.url, "/api/state")
         assert state["paused"] and not any(s["running"] for s in state["stations"])
@@ -378,7 +378,7 @@ def test_pause_lets_go_of_every_receiver_and_resume_opens_them_again() -> None:
         time.sleep(1.0)
         assert rtl_sdr_children(pid) == []  # nothing opens them again meanwhile
 
-        assert post(f.url, "/api/resume")["paused"] is False
+        assert post(f.url, "/api/v1/resume")["paused"] is False
         wait_for(lambda: rtl_sdr_children(pid) == sorted(SERIALS), 20)
         state = read(f.url, "/api/state")
         assert {s["id"] for s in state["stations"] if s["running"]} == {"valley", "harbour"}

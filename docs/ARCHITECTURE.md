@@ -178,9 +178,8 @@ every request needs the `X-Wavescribe` header and a `Host` that names the machin
 `/api/v1` is the API. `/api/manage` is being retired: every route it has is matched by an
 `/api/v1` route (`web/v1/parity.py`). What still calls it is the Radio screen with My setup
 (the radio view, scans and looks, the plan, marks, finds and notes, watches, hearing, and
-moving a receiver, setting its role or setting it aside) and Now playing's hearing. So do the
-`wavescribe radio` commands that reach a running `serve`. It takes no new routes, and a route
-goes once nothing calls it, so that list only shrinks.
+moving a receiver or setting it aside) and Now playing's hearing. It takes no new routes, and
+a route goes once nothing calls it, so that list only shrinks.
 
 **`/api/v1`** (`web/v1/`, reference [API.md](API.md)) is one route table (`web/v1/table.py`).
 Each route is declared once with `route()`: method, path, token scope, name, summary,

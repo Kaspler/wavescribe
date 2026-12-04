@@ -104,7 +104,7 @@ export function WhereModels({ builtIn }: { builtIn?: string | null }) {
   );
 }
 
-function AssistantRow({
+export function AssistantRow({
   s,
   v,
   confs,
@@ -270,7 +270,7 @@ const PLACE_WORDS: Record<
   },
 };
 
-function Change({
+export function Change({
   s,
   v,
   confs,
@@ -696,7 +696,7 @@ function Result({ t }: { t: Tested }) {
  * when switched on (off by default), which asks for that kind's own confirmation (send_out)
  * first, unticked, in the server's words, with that kind's own warning beside its switch. A
  * kind with nothing of it to send says so as a fact (the server's `note`). */
-function KindsOnline({
+export function KindsOnline({
   classes,
   warning,
   confs,
@@ -712,8 +712,7 @@ function KindsOnline({
   // Switching a kind on asks for its own confirmation first, unticked, when it isn't given yet;
   // the server refuses without it too (code unconfirmed, act send_out), and its sentence is asked.
   const send = async (cls: string, on: boolean) => {
-    // A kind from the server's own list (GET /api/v1/jobs).
-    const kind = cls as SetOnlineClass["params"]["cls"];
+    const kind = cls as SetOnlineClass["params"]["cls"]; // allowed: from GET /api/v1/jobs
     await v1("POST", "/api/v1/online/{cls}", { params: { cls: kind }, body: { on } });
     setAsking(null);
     await reload();

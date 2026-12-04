@@ -31,7 +31,7 @@ def test_matching_respects_word_boundaries() -> None:
     # bandwatch's lesson: substring matching made "freq" match inside "centerfreq".
     assert spans("água", "Vamos aguardar pela decisão.") == []
     assert spans("ataque", "O contra-ataque falhou.") == ["ataque"]
-    assert spans("cheia", "A sala estava cheia de gente; cheias no Tejo.") == ["cheia", "cheias"]
+    assert spans("cheia", "A sala estava cheia de gente; cheias no rio.") == ["cheia", "cheias"]
 
 
 def test_acronyms_match_exactly() -> None:
@@ -74,11 +74,11 @@ def test_marks_that_are_part_of_a_word_are_kept() -> None:
 def test_near_a_local_place_raises_the_severity(tmp_path: Path) -> None:
     rules = RuleSet.load(RULES, [pack(tmp_path)])
     [far] = rules.evaluate("Corte de água em Lisboa amanhã.", "pt-PT")
-    [near] = rules.evaluate("Corte de água em Vila Nova amanhã.", "pt-PT")
+    [near] = rules.evaluate("Corte de água em Vila Exemplo amanhã.", "pt-PT")
     assert (far.rule_id, far.severity, far.places) == ("water", "high", [])
-    assert (near.severity, near.places) == ("critical", ["Vila Nova"])
-    text = "Corte de água em Vila Nova amanhã."
-    assert [text[a:b] for a, b in near.spans] == ["Corte de água", "Vila Nova"]
+    assert (near.severity, near.places) == ("critical", ["Vila Exemplo"])
+    text = "Corte de água em Vila Exemplo amanhã."
+    assert [text[a:b] for a, b in near.spans] == ["Corte de água", "Vila Exemplo"]
 
 
 def test_text_heard_as_another_language_never_alarms(tmp_path: Path) -> None:
@@ -191,7 +191,8 @@ def test_a_keyword_pack_of_the_wrong_shape_names_its_file(tmp_path: Path) -> Non
 def test_a_keyword_pack_is_read_as_utf_8_whatever_the_systems_default(tmp_path: Path) -> None:
     pack_file = tmp_path / "pt.toml"
     pack_file.write_text(
-        'language = "pt"\n[topics]\nwater = ["corte de água"]\n[places]\nlocal = ["Évora"]\n',
+        'language = "pt"\n[topics]\nwater = ["corte de água"]\n'
+        '[places]\nlocal = ["Monte Exemplo"]\n',
         encoding="utf-8",
     )
     # A fresh interpreter whose default text encoding isn't UTF-8 (the "C" locale with the
@@ -218,7 +219,7 @@ def test_a_keyword_pack_is_read_as_utf_8_whatever_the_systems_default(tmp_path: 
     if codecs.lookup(got["encoding"]).name == "utf-8":
         pytest.skip("this system's default text encoding can't be set to another")
     assert got["topics"] == {"water": ["corte de água"]}
-    assert got["places"] == {"local": ["Évora"]}
+    assert got["places"] == {"local": ["Monte Exemplo"]}
 
 
 def regex_rules(tmp_path: Path, *patterns: str, **extra) -> RuleSet:
@@ -247,8 +248,8 @@ def test_regex_rules_keep_to_their_stations_and_one_utterance(tmp_path: Path) ->
     from wavescribe.rules import REGEX_TEXT_CHARS
 
     rules = regex_rules(tmp_path, r"\bsturm\b", stations=["b"])
-    assert rules.evaluate("Sturm über Hamburg", "de-DE", station="a") == []
-    assert rules.evaluate("Sturm über Hamburg", "de-DE", station="b")
+    assert rules.evaluate("Sturm über Beispielstadt", "de-DE", station="a") == []
+    assert rules.evaluate("Sturm über Beispielstadt", "de-DE", station="b")
     late = "x" * REGEX_TEXT_CHARS + " Sturm"
     assert rules.evaluate(late, "de-DE", station="b") == []  # only an utterance's worth is read
 

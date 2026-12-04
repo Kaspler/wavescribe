@@ -593,7 +593,7 @@ def test_the_api_gives_the_plan_to_a_control_token_and_confirming_is_an_admins_o
 def test_a_receiver_kept_for_looking_around_is_never_placed(tmp_path: Path) -> None:
     r = heard(tmp_path)
     try:
-        assert r.call("POST", "/api/manage/receivers/b/role", {"role": "look"})[0] == 200
+        assert r.call("POST", "/api/v1/receivers/b/role", {"role": "look"})[0] == 200
         p = r.call("GET", "/api/manage/radio/plan")[1]["plan"]
         assert [w["receiver"] for w in p["windows"]] == ["a"]
         assert p["now"] == [TALK.id, MUSIC.id] and p["more"] == [[NEWS.id]]
@@ -629,6 +629,33 @@ def test_a_kind_that_asks_first_is_listed_once_confirmed_never_proposed_and_kept
         assert v["found"]["asks_first"] == []
         [row] = [f for f in v["found"]["finds"] if f["id"] == walkie]
         assert row["asks_first"] is True and walkie not in v["plan"]["now"]
+    finally:
+        r.close()
+
+
+def test_plan_add_acknowledge_confirms_the_kind_as_the_command_first(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    from tests.support.commands import held, run
+    from wavescribe.control import load_key
+    from wavescribe.radio import confirmations
+
+    r = heard(tmp_path)
+    h = tmp_path / "h"
+    walkie = "446031250"
+    try:
+        body = {"groups": ["broadcast", "walkie-talkies"]}
+        assert r.call("POST", "/api/v1/radio/look_around", body)[0] == 200
+        with held(h, monkeypatch, url=f"{r.url}/"):
+            r.server.control_key = load_key(h / "data", create=True)  # run in its home
+            code, out, _ = run(capsys, h, "radio", "plan", "--add", walkie)
+            assert code == 1 and "private" not in confirmations.CONFIRMED, out
+            before = len(r.app.config.stations)
+            add = ("radio", "plan", "--add", walkie, "--acknowledge", "private")
+            code, out, _ = run(capsys, h, *add)
+            assert code == 0, out
+        assert confirmations.CONFIRMED["private"]["listen"].by == "cli"
+        assert len(r.app.config.stations) == before + 1  # the find, followed
     finally:
         r.close()
 

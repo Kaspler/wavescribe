@@ -199,7 +199,7 @@ def test_read_commands_print_one_json_object_a_line(tmp_path, monkeypatch, capsy
     (tmp_path / "data" / "radio" / "heard.json").write_text(
         json.dumps({"version": 1, "entries": {"99000000": heard}})
     )
-    assert lines(["radio", "heard", "--json"]) == [heard]
+    assert lines(["radio", "heard", "--json"]) == [{**heard, "hear_note": None}]  # worked out
 
 
 def test_json_names_stations_from_the_stations_file_or_as_the_store_kept_them(

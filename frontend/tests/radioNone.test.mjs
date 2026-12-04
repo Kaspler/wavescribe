@@ -6,6 +6,7 @@ import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { registerHooks } from "node:module";
 import { test } from "node:test";
+import { elements, inside, page, render, text } from "./render.mjs";
 import {
   andList,
   IDLE_DIAL,
@@ -22,6 +23,11 @@ import {
 const src = (f) => readFileSync(new URL(`../src/radio/${f}`, import.meta.url), "utf8");
 const rx = (id, trouble = null) => ({ id, trouble });
 const said = (rx) => rx.trouble;
+// the None state drawn once: nothing set up, with or without a receiver plugged in
+const { NoneState } = await page("radio/NoReceiver.tsx");
+const PLUGGED = [{ serial: "00000001", name: "Generic RTL2832U", index: 0 }];
+const drawn = (more = {}) => render(NoneState, { kind: "nothing", look: async () => {}, ...more });
+const linkTo = (markup, href) => elements(markup, "a").find((a) => a.href === href);
 
 test("no receiver to show: none set up, or every one unplugged; any that can run shows the map", () => {
   assert.equal(noneOf([], said), "nothing");
@@ -85,24 +91,23 @@ test("meanwhile leads to the internet's stations, named in one place", () => {
     assert.doesNotMatch(src(f), /#\/add\/internet/, f);
   // setting up a receiver leads, unless a plugged-in receiver's one press (Use one) is the main
   // button already: then it steps back, so the screen has one; the internet's stations come second
-  assert.match(
-    src("NoReceiver.tsx"),
-    /<LinkButton\s+href="#\/radio\/setup"\s+variant=\{offer && tools && dongles\.length > 0 \? "secondary" : "primary"\}\s+icon="antenna"\s*>\s*Set up my radio\s*<\/LinkButton>/,
-  );
-  assert.match(
-    src("NoReceiver.tsx"),
-    /<LinkButton href=\{INTERNET_HASH\} variant="secondary" icon="globe">\s*\{MEANWHILE\}\s*<\/LinkButton>/,
-  );
+  const alone = drawn();
+  assert.equal(linkTo(alone, SETUP_HASH).class, "btn btn-primary btn-md");
+  assert.equal(linkTo(drawn({ dongles: PLUGGED }), SETUP_HASH).class, "btn btn-secondary btn-md");
+  assert.equal(linkTo(alone, INTERNET_HASH).class, "btn btn-secondary btn-md");
+  assert.deepEqual(inside(alone, "a", "btn").map(text), ["Set up my radio", MEANWHILE]);
 });
 
 test("a receiver plugged in is offered with Find's own one press, from the view the screen already asks for", () => {
-  const none = src("NoReceiver.tsx");
+  // Find's one press in the note, in place of the note's own words; none without one plugged in
+  const plugged = drawn({ dongles: PLUGGED });
+  assert.deepEqual(inside(plugged, "button").map(text), ["Use it and show it here"]);
+  assert.deepEqual(inside(drawn(), "button"), []);
   // reused, not forked: no receiver is made here, and nothing is polled of its own
-  assert.match(none, /import \{ ToolSaid, UseDongle \} from "\.\.\/manage\/Receivers";/);
-  assert.match(none, /<UseDongle\s+dongles=\{dongles\}\s+tools=\{tools\}/);
-  assert.doesNotMatch(none, /makeReceiver|post\(|fetch\(|setInterval|usePoll/);
+  const code = src("NoReceiver.tsx");
+  assert.doesNotMatch(code, /makeReceiver|post\(|fetch\(|setInterval|usePoll/);
   // and says nothing to the header's lamp
-  assert.doesNotMatch(none, /setNotice|Lamp|lib\/live/);
+  assert.doesNotMatch(code, /setNotice|Lamp|lib\/live/);
   // the wide screen asks every 2 s, the list every 4 s; the server lists USB without opening anything
   assert.match(src("Screen.tsx"), /const radio = usePoll\(async \(\) => \{[\s\S]*?\}, 2000\);/);
   assert.match(src("List.tsx"), /usePoll\(radioView, 4000\)/);

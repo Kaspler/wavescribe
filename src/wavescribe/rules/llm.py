@@ -150,7 +150,7 @@ class LlmRuleChecker:
         self._verify_lock = threading.Lock()
         self._held: list[_Verify] = []
         self._verdicts = {"confirmed": 0, "rejected": 0}
-        self._not_run = dict.fromkeys(NOT_RUN, 0)  # tries that didn't answer, by why
+        self._not_run: dict[str, int] = dict.fromkeys(NOT_RUN, 0)  # tries not answered, by why
         self.last_ms: float | None = None
         self._closed = threading.Event()
         if timer:
@@ -286,8 +286,9 @@ class LlmRuleChecker:
             rule = by_id.get(str(m.get("rule")))
             line = m.get("line")
             # A bool is an int to Python: `"line": true` must not count as line 1.
-            numbered = isinstance(line, int) and not isinstance(line, bool)
-            if rule is None or not numbered or not 1 <= line <= len(results):
+            if rule is None or isinstance(line, bool) or not isinstance(line, int):
+                continue
+            if not 1 <= line <= len(results):
                 continue
             hits = found.setdefault(line, [])
             spans = quote_spans(results[line - 1].transcript.text, m.get("words"))

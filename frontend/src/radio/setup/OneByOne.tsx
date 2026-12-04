@@ -41,6 +41,7 @@ import {
   SCALE,
   type Setup,
   antennaWords,
+  scaleOf,
 } from "./model";
 import { SizeField, savedWords } from "./Picker";
 import { freshDongles, isGone, rxEvery, rxName } from "./receivers";
@@ -352,6 +353,7 @@ function ReceiverCard({
           gaps={gaps}
           tuned={me.texts?.tuned}
           place={me.texts?.place}
+          scale={scaleOf(me.tunes_mhz)}
           truth={[setup.texts?.strong, setup.texts?.height]}
         />
         <div className="rc-strip">
@@ -361,6 +363,7 @@ function ReceiverCard({
             big
             rx={rx}
             colours={colours}
+            scale={scaleOf(me.tunes_mhz)}
             label={a ? me.texts?.tuned || undefined : undefined}
           />
           {a && me.texts?.tuned && <p className="m-hint">{me.texts.tuned}</p>}

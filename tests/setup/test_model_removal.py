@@ -176,6 +176,10 @@ def test_models_remove_asks_the_serve_that_holds_the_home(
     held = home.hold("serve")
     try:
         held.note(url=node.url + "/")
+        assert main(["models", "remove", "typo", "--yes"]) == 1
+        err = capsys.readouterr().err  # the command's words, never a route
+        assert err.startswith("wavescribe: There is no model 'typo': `") and "/api/" not in err
+        assert err.endswith("models list` lists them; nothing was removed\n")
         assert main(["models", "remove", "speech", "--yes"]) == 1
         assert capsys.readouterr().err == (
             "wavescribe: speech can't be removed while it is in use: Rádio A uses it right now, "

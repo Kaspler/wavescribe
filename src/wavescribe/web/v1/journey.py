@@ -12,6 +12,7 @@ The answers have the page's own fields, which can change with the page."""
 
 from __future__ import annotations
 
+from collections.abc import Callable
 from typing import Any
 
 from wavescribe import refusal
@@ -38,7 +39,7 @@ def _journey():  # the first run's own module, by a name that can't be mistaken 
     return setup
 
 
-def _never(run: Any, *codes: str) -> Any:
+def _never[T](run: Callable[[], T], *codes: str) -> T:
     """``run()``, a refusal of a value that is never taken (``codes``) answered 400 under its
     own code, as a request that doesn't fit; any other refusal as it comes."""
     try:

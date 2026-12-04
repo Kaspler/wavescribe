@@ -198,6 +198,22 @@ export function skippedWords(n: number | null | undefined, rx: string | null): s
   return `${n === 1 ? "One channel is" : `${n} channels are`} outside what ${rx ? RX(rx) : "its receiver"} hears now.`;
 }
 
+/** The channels nothing decodes (the server's `skipped_digital`) hearing whoever talks left out,
+ * the kind not named by the page: "2 channels are left out: …"; null for none. */
+export function skippedDigitalWords(n: number | null | undefined): string | null {
+  if (!n) return null;
+  return n === 1
+    ? "One channel is left out: it would only sound like noise."
+    : `${n} channels are left out: they would only sound like noise.`;
+}
+
+/** The channels hearing whoever talks left out, in words (outside its window, digital radio);
+ * null for none. */
+export function leftOutWords(e: Pick<Ear, "skipped" | "skipped_digital" | "receiver">) {
+  const w = [skippedWords(e.skipped, e.receiver), skippedDigitalWords(e.skipped_digital)];
+  return w.filter(Boolean).join(" ") || null;
+}
+
 /** A channel's line under it: talking now, how often it talked, skipped. */
 export interface ScanRow {
   mhz: number;

@@ -5,7 +5,7 @@ import { useState } from "react";
 import { andWords } from "../../lib/words";
 import { Button } from "../../components/ui";
 import { AntennaPicture } from "../antennas/Picture";
-import { lengthUnsaid, type Setup } from "./model";
+import { lengthUnsaid, scaleOf, type Setup } from "./model";
 import { AntennaPicker, type Preview, savedWords } from "./Picker";
 import { rxName } from "./receivers";
 import { Strip } from "./Strip";
@@ -56,6 +56,7 @@ export function YourAntennas({
                   <Strip
                     rows={a.reach}
                     bands={setup.bands}
+                    scale={scaleOf(setup.receivers.flatMap((r) => r.tunes_mhz))}
                     label={`What is likely with ${lowerFirst(savedWords(a, setup.kinds))}`}
                   />
                   {/* its length not said: the server's line, said here only, opens its length */}

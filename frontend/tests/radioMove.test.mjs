@@ -269,6 +269,31 @@ test("a move refused for pinned stations names them, with Move anyway and Leave 
   );
 });
 
+test("a move refused across a V4's switch (path_switch) or beyond its receiver's reach (not_reached) says the server's sentence and offers nothing", () => {
+  // the server's words: admin.refuse_across_switch for receiver A (a V4, 2.4 MHz wide) asked to
+  // centre at 28.8 MHz, and check_tunable for receiver B (an R820T) asked to look at 6.07 MHz
+  const cases = [
+    [
+      "a",
+      28.8,
+      "path_switch",
+      "Receiver A at 28.8 MHz would take in both sides of 28.8 MHz, where it switches between shortwave and its direct path, and hears only one: centre it below 27.6 MHz, or at 30 MHz or above.",
+    ],
+    [
+      "b",
+      6.07,
+      "not_reached",
+      "Receiver B tunes 24 to 1766 MHz, no lower: below 24 MHz needs a receiver that reaches shortwave, such as an RTL-SDR Blog V4.",
+    ],
+  ];
+  for (const [rx, mhz, code, message] of cases) {
+    const b = refusedBar(rx, mhz, { status: 400, code, message, data: { code } });
+    assert.equal(barText(b), message, code);
+    assert.equal(b.tone, "trouble", code);
+    assert.deepEqual(b.acts, [], code);
+  }
+});
+
 test("a pinned refusal that names no station shows the server's sentence and offers nothing", () => {
   const b = refusedBar("a", 95, pinned([]));
   assert.equal(b.lead, pinned([]).message);

@@ -13,9 +13,14 @@ import errno
 import json
 import logging
 import os
+import signal
 import sqlite3
+import subprocess
+import sys
 import time
+import urllib.request
 from pathlib import Path
+from typing import IO
 
 import huggingface_hub
 import pytest
@@ -24,6 +29,7 @@ from tests.helpers import free_port, requires_ffmpeg
 from tests.support.cache import put
 from tests.support.database import Space, by_hand, writers, writing
 from tests.support.pipeline import result
+from tests.support.serve import ready_file, serve_env
 from wavescribe import home, modelfetch, modelfiles
 from wavescribe.cli import main
 from wavescribe.invocation import typed
@@ -197,6 +203,76 @@ def older(path: Path) -> None:
 
 def copies(folder: Path) -> list[str]:
     return sorted(p.name for p in folder.iterdir() if ".schema-" in p.name)
+
+
+def serve(home_: Path, out: IO[str]) -> subprocess.Popen:
+    """``wavescribe serve`` in ``home_``, with its store (its alerts off), on a free port."""
+    return subprocess.Popen(
+        [
+            *(sys.executable, "-m", "wavescribe", "serve"),
+            *("--home", str(home_), "--port", str(free_port()), "--no-alerts"),
+        ],
+        stdout=out,
+        stderr=subprocess.STDOUT,
+        env=serve_env(),
+    )
+
+
+def stopped(p: subprocess.Popen) -> int:
+    """Stops serve as Quit does, killed if it hasn't ended within 30 s: its exit code."""
+    p.send_signal(signal.SIGTERM)
+    try:
+        return p.wait(30)
+    except subprocess.TimeoutExpired:
+        p.kill()
+        p.wait()
+        raise
+
+
+def served(home_: Path, log: Path) -> None:
+    """Starts serve in ``home_``, waits until it answers, and stops it; ``log`` keeps what it
+    said."""
+    with log.open("w") as out:
+        p = serve(home_, out)
+        try:
+            url = ready_file(home_ / "data" / "serve.json", p, log)["url"]
+            with urllib.request.urlopen(url + "api/v1/hello", timeout=10) as answer:
+                assert answer.status == 200  # it runs on the store brought up to date
+        finally:
+            code = stopped(p)
+    assert code == 143, log.read_text()
+
+
+def test_serve_keeps_a_copy_of_an_older_store_once_and_the_log_says_where(
+    tmp_path: Path,
+) -> None:
+    data = tmp_path / "h" / "data"
+    older(data / "wavescribe.db")
+    db = sqlite3.connect(data / "wavescribe.db")
+    db.execute("INSERT INTO meta (key, value) VALUES ('before', 'the upgrade')")
+    db.commit()
+    db.close()
+    previous = SCHEMA_VERSION - 1
+    copy = data / f"wavescribe.schema-{previous}.db"
+    served(tmp_path / "h", tmp_path / "serve-1.log")
+    assert copies(data) == [copy.name]
+    kept = sqlite3.connect(copy)
+    assert kept.execute("PRAGMA user_version").fetchone() == (previous,)
+    assert "sound" not in columns(kept, "marks")  # as it was
+    assert kept.execute("SELECT value FROM meta WHERE key = 'before'").fetchone() == (
+        "the upgrade",
+    )
+    kept.close()
+    now = sqlite3.connect(data / "wavescribe.db")
+    assert now.execute("PRAGMA user_version").fetchone() == (SCHEMA_VERSION,)
+    now.close()
+    lines = (data / "logs" / "wavescribe.jsonl").read_text().splitlines()
+    said = [r for r in map(json.loads, lines) if r["msg"] == "store_copied"]
+    # Named as the docs name it, inside the home: no full path in the log.
+    assert [(r["from_version"], r["copy"]) for r in said] == [(previous, f"data/{copy.name}")]
+    # Up to date now: the next start copies nothing.
+    served(tmp_path / "h", tmp_path / "serve-2.log")
+    assert copies(data) == [copy.name]
 
 
 def test_an_older_store_is_copied_as_it_was_before_it_is_brought_up_to_date(

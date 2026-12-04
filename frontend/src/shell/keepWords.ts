@@ -2,6 +2,7 @@
 // from, in plain words, and what Keep sends for it. Plain functions, so they can be tested without
 // a page.
 import type { Need } from "../lib/needs";
+import type { Refused } from "../manage/refusals";
 import { andWords } from "../lib/words";
 import type { KeptStation as ListedStation } from "../radio/data";
 
@@ -19,6 +20,12 @@ export interface KeepMark {
   privacy: string;
   /** The band's name, for the tick's sentence: "I may receive ships where I am." */
   band?: string | null;
+  /** Where voice is single sideband, the band's note in the server's words: said above Add as a
+   * station, and listening only is the first choice there (text can still be chosen). */
+  voice?: string | null;
+  /** Its band's note on leaving the language to be detected (below 30 MHz), in the server's
+   * words: said in place of the field's own while Detect it is ticked. */
+  auto?: string | null;
   device: string;
   cover?: string | null;
   asks: string | null;
@@ -146,6 +153,23 @@ export const moveWords = (stops: readonly string[]) =>
   stops.length
     ? `Stop ${stops.length > 1 ? `${stops.slice(0, -1).join(", ")} and ${stops[stops.length - 1]}` : stops[0]} and add it`
     : "Move it and add it";
+
+/** The question Keep asks before adding again with `retune`, from the server's retune refusal:
+ * its sentence as it is, and the yes. A move asks to stop what it stops; the gain heard by hand,
+ * which the receiver's other stations take too (`gainStations` given, even empty), only to add
+ * it. Null for any
+ * other refusal, or once the yes was given. */
+export function retuneAsk(
+  no: Pick<Refused, "code" | "text" | "stops" | "gainStations">,
+  retune: boolean,
+): { question: string; stops: string[]; yes: string } | null {
+  if (no.code !== "retune" || retune) return null;
+  return {
+    question: no.text,
+    stops: no.stops,
+    yes: no.gainStations ? "Add as a station" : moveWords(no.stops),
+  };
+}
 
 /** What adding still needs before the station can be added, in the order the dialog asks: the
  * station's name (an address has none of its own), the language spoken, the home's languages

@@ -166,6 +166,8 @@ CHANGES = (
     "POST /radio/hand/{id}/scan",
     "DELETE /radio/hand/{id}/scan",
     "DELETE /radio/hand/{id}",
+    "POST /notify/{id}/{answer}",
+    "POST /notify/test",
 )
 # The routes the barred token is refused alike, whatever is there (``refused_alike``).
 ALIKE = (
@@ -296,11 +298,15 @@ LEFT_OUT: dict[str, str] = {
 
 
 # The answers that are refusals, by label, and why; every other answer is 200.
+NOTIFICATION = "0b5f6a5e-0000-4000-8000-000000000000"
 REFUSED = {
     "GET /catalog/models /catalog/models": 400,  # the model hub is online: not reached here
     "GET /digests/{id} /digests/1": 404,  # no digest is made here
     "GET /hear/{id} /hear/trial.00000000": 404,  # no address is heard here
     "POST /receivers/{id}/move /receivers/b/move [pinned]": 409,  # code pinned
+    # A notification's answer is a program's on this machine, with the page's header: refused.
+    f"POST /notify/{{id}}/{{answer}} /notify/{NOTIFICATION}/shown": 403,
+    "POST /notify/test /notify/test": 403,
 }
 # And to the barred token only: the tuned station, of private radio, is none to it (each of
 # its routes answers as for an id no station has), and a tune aimed at private radio is refused
@@ -673,6 +679,8 @@ def walk(w: Withheld, who: str, admin: str) -> tuple[Walk, int]:
     quiet = w.log.stat().st_size
     # Hear it's loan kept: c stays where the loan has it, beside what it plays, which goes on.
     k.ask("POST /radio/ear/keep", "/radio/ear/keep")
+    k.ask("POST /notify/{id}/{answer}", f"/notify/{NOTIFICATION}/shown")
+    k.ask("POST /notify/test", "/notify/test")
     k.gets("Hear it's loan kept")
     # C, which Hear it plays on with no loan now: a station tuned in its window, which it
     # writes; C moved a little, Hear it still in its window, then back.

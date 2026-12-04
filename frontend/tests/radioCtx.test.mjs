@@ -211,7 +211,11 @@ test("the buttons the menus repeat say so, with their own words", () => {
     panel,
     /data-act="forget"\s+onClick=\{\(\) => p\.onForget\(m!\.id\)\}\s*>\s*Forget it/,
   );
-  assert.match(panel, /data-copy=\{`\$\{f\} MHz`\}>\s*\{f\} MHz\s*<\/span>/);
+  // the heading says kHz beside MHz below 30 MHz; what it copies stays MHz alone
+  assert.match(
+    panel,
+    /data-copy=\{`\$\{f\} MHz`\} title=\{`\$\{f\} MHz`\}>\s*\{mhzWords\(p\.mhz, mode, b\?\.id\)\}\s*<\/span>/,
+  );
   assert.match(
     panel,
     /data-act="stop"\s+onClick=\{p\.ear\.stop\}\s+aria-label=\{`Stop \$\{said\}`\}\s*>\s*Stop/,

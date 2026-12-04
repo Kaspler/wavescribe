@@ -6,11 +6,10 @@ import { type ReactNode, useEffect, useRef, useState } from "react";
 import { type Band, bandLabel } from "../../manage/bands";
 import { onDial } from "../../manage/dial";
 import { KEY, type Row, likelyNames, litStyle, rowOf, sayLine, segments } from "./light";
-import { type Range, SCALE } from "./model";
-import { along } from "./Strip";
-import { bottomNote } from "../words";
+import { type Range, SCALE, along } from "./model";
+import { bottomNote, topNote } from "../words";
 
-const TICKS = [30, 50, 100, 200, 500, 1000, 1500];
+const TICKS = [1, 3, 10, 30, 50, 100, 200, 500, 1000, 1500];
 const NAME_ALPHA = { likely: 1, possible: 0.78, unlikely: 0.56 } as const; // never below 4.5:1 on the band
 
 export function Column({
@@ -21,6 +20,7 @@ export function Column({
   gaps,
   picked,
   onPick,
+  scale,
 }: {
   rows: readonly Row[] | null;
   now: readonly Row[] | null;
@@ -29,6 +29,7 @@ export function Column({
   gaps: Range[];
   picked?: string | null;
   onPick?: (band: string | null) => void;
+  scale: Range;
 }) {
   const box = useRef<HTMLDivElement>(null);
   const [h, setH] = useState(640);
@@ -42,7 +43,8 @@ export function Column({
   const W = 320,
     top = 44,
     bottom = 64;
-  const y = (mhz: number) => top + (1 - along(mhz)) * (h - top - bottom);
+  const y = (mhz: number) => top + (1 - along(mhz, scale)) * (h - top - bottom);
+  const ends = `${+scale[0].toFixed(3)} to ${topNote(scale[1])}`;
   // Names beside the scale, each as near its band as the ones above and below let it be.
   const shownBands = onDial(bands)
     .slice()
@@ -78,14 +80,14 @@ export function Column({
         role="group"
         aria-label={
           rows
-            ? `The scale from 24 to 1766 MHz.${likely.length ? ` Likely: ${likely.join(", ")}.` : ""}`
-            : "The scale from 24 to 1766 MHz, not lit: no antenna set"
+            ? `The scale from ${ends}.${likely.length ? ` Likely: ${likely.join(", ")}.` : ""}`
+            : `The scale from ${ends}, not lit: no antenna set`
         }
       >
         <text className="su-end" x={12} y={18}>
-          1766 MHz
+          {topNote(scale[1])}
         </text>
-        {TICKS.map((t) => (
+        {TICKS.filter((t) => t > scale[0] && t < scale[1]).map((t) => (
           <g key={t}>
             <line className="su-tick" x1={38} x2={44} y1={y(t)} y2={y(t)} />
             <text className="su-num" x={34} y={y(t) + 3.5} textAnchor="end">
@@ -96,9 +98,9 @@ export function Column({
         <rect
           className="su-scale"
           x={46}
-          y={y(SCALE[1])}
+          y={y(scale[1])}
           width={14}
-          height={y(SCALE[0]) - y(SCALE[1])}
+          height={y(scale[0]) - y(scale[1])}
           rx={2}
         />
         {seg(rows, 46, 14, "su-lit")}
@@ -165,7 +167,7 @@ export function Column({
         })}
         {/* the same foot as Radio's scale (words.ts bottomNote) */}
         <text className="su-end" x={12} y={h - 18}>
-          {bottomNote(24)}
+          {bottomNote(scale[0])}
         </text>
       </svg>
     </div>
@@ -188,8 +190,11 @@ export function LightSide({
   className,
   rx,
   colours,
+  scale = SCALE,
 }: {
   title: string;
+  /** What the receiver reaches (model.ts scaleOf). */
+  scale?: Range;
   rx?: string | null;
   colours?: Readonly<Record<string, string>>;
   rows: readonly Row[] | null;
@@ -236,6 +241,7 @@ export function LightSide({
         gaps={gaps}
         picked={picked}
         onPick={setPicked}
+        scale={scale}
       />
       <div className="su-say" aria-live="polite">
         {!rows ? null : r && b ? (

@@ -28,7 +28,7 @@ from tests.support.radio import (  # noqa: F401 (sky: a fixture)
     sky,
     stations,
 )
-from tests.support.receivers import plug  # noqa: F401
+from tests.support.receivers import plug  # noqa: F401 (a fixture)
 from tests.support.wait import passing, ticking, wait_for
 from wavescribe.config import ConfigError, parse_stations
 from wavescribe.radio import ear as ears
@@ -137,6 +137,30 @@ def test_a_class_that_needs_confirming_is_asked_for_once(
         r.close()
 
 
+def test_hear_acknowledge_confirms_the_kind_as_the_command_then_plays(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    from tests.support.commands import held, run
+    from wavescribe.control import load_key
+    from wavescribe.radio import confirmations
+
+    coast = {**B, "center_mhz": 156.0}  # a marine window: utility radio
+    r = radio_app(tmp_path, stations(devices=(A, coast)), [])
+    h = tmp_path / "h"
+    try:
+        with held(h, monkeypatch, url=f"{r.url}/"):
+            r.server.control_key = load_key(h / "data", create=True)  # run in its home
+            code, _, err = run(capsys, h, "radio", "hear", "156.8")
+            assert code == 1 and "Pass --acknowledge to confirm it." in err
+            assert "utility" not in confirmations.CONFIRMED
+            code, out, _ = run(capsys, h, "radio", "hear", "156.8", "--acknowledge")
+            assert code == 0 and out.startswith("Hear it plays 156.8 MHz on receiver B"), out
+            assert confirmations.CONFIRMED["utility"]["listen"].by == "cli"
+            r.call("DELETE", URL)
+    finally:
+        r.close()
+
+
 def test_the_log_says_where_the_ear_listens_only_where_that_radio_is_kept(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch, caplog: pytest.LogCaptureFixture
 ) -> None:
@@ -147,13 +171,19 @@ def test_the_log_says_where_the_ear_listens_only_where_that_radio_is_kept(
     try:
         assert r.app.views.look(r.app.config.devices[1])["viewing"]
         assert play(r, mhz=446.00625, acknowledge=True)["privacy"] == "private"
+        # A frequency no band plan lists counts as private radio: it says only that.
+        assert play(r, mhz=445.3)["privacy"] == "private"
         apply_policies({"private": {"text_days": 1}})  # kept a day: its log may say where
         assert play(r, mhz=446.09375)["privacy"] == "private"
     finally:
         apply_policies()
         r.close()
     on = [rec.fields for rec in caplog.records if rec.getMessage() == "ear_on"]
-    assert [(f["privacy"], f.get("mhz")) for f in on] == [("private", None), ("private", 446.09375)]
+    assert [(f["privacy"], f["listed"], f.get("band", "-"), f.get("mhz")) for f in on] == [
+        ("private", True, "-", None),
+        ("private", False, None, None),
+        ("private", True, "pmr446", 446.09375),
+    ]
 
 
 def test_no_receiver_holding_it_borrows_the_one_that_loses_least(tmp_path: Path) -> None:
@@ -172,7 +202,7 @@ def test_no_receiver_holding_it_borrows_the_one_that_loses_least(tmp_path: Path)
         wait_for(lambda: sdr.find_device("SIM00002") is None)
         for bad, code in (
             ({"mhz": "soon"}, "bad_frequency"),
-            ({"mhz": 3000}, "out_of_band"),
+            ({"mhz": 0.3}, "not_reached"),  # long wave: no receiver reaches it
             ({"mhz": 92.9, "mode": "usb"}, "bad_mode"),
         ):
             assert refused(r, **bad)["code"] == code, bad

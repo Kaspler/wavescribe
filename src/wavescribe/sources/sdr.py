@@ -39,7 +39,18 @@ from wavescribe.dsp.channel import NarrowbandDemodulator, make_demod
 from wavescribe.dsp.rds import RdsDecoder
 from wavescribe.dsp.wfm import WfmDemodulator, iq_from_u8
 from wavescribe.log import event
-from wavescribe.radio.bandplan import TUNERS, Tuner, mhz_text
+from wavescribe.radio.bandplan import device_gain as gain_in_use
+from wavescribe.radio.bandplan import mhz_text
+from wavescribe.radio.tuners import (  # noqa: F401 - where every caller reads them
+    HF_LINE,
+    TUNER_LINE,
+    forget_tuners,
+    note_tuner,
+    reach,
+    tuner_for,
+    tuner_found,
+    tuner_said,
+)
 from wavescribe.radio.words import receiver_name
 from wavescribe.ready import mac_app, tool_missing
 from wavescribe.retry import Backoff
@@ -311,7 +322,7 @@ class RtlSdrDevice:
             "-s",
             str(c.sample_rate),
             "-g",
-            f"{c.gain_db:g}",
+            f"{gain_in_use(c)[0]:g}",
             *ppm_args(c.ppm),
             "-",
         ]
@@ -555,7 +566,7 @@ class RtlSdrDevice:
                             "source_connect",
                             device=self.config.id,
                             serial=serial,
-                            gain_db=self.config.gain_db,
+                            gain_db=gain_in_use(self.config)[0],
                             ppm=self.config.ppm,
                             pid=proc.pid,
                             after_ms=round((time.monotonic() - started) * 1000),
@@ -676,7 +687,7 @@ class RtlSdrDevice:
             "sdr_level",
             device=self.config.id,
             serial=self.config.serial,
-            gain_db=self.config.gain_db,
+            gain_db=gain_in_use(self.config)[0],
             clipped_max=round(clipped_max, 5),
             stations={
                 ch.station_id: round(ch.health.signal_db, 1)
@@ -709,7 +720,7 @@ def spectrum(iq: np.ndarray, config: SdrDevice, now: float, clipped: float) -> d
         "t": round(now, 2),
         "center_hz": config.center_hz,
         "sample_rate": config.sample_rate,
-        "gain_db": config.gain_db,
+        "gain_db": gain_in_use(config)[0],
         "clipped": round(clipped, 5),
         "db": [round(float(x), 1) for x in db],
     }
@@ -868,7 +879,7 @@ _failure: ListingFailure | None = None  # the last listing's, None when it worke
 def _noted(failure: ListingFailure | None) -> None:
     """Keeps the last listing's failure, and logs a new reason once and the recovery once: the
     page asks every few seconds, around the clock."""
-    global _failure
+    global _failure  # allowed: the dongles are the machine's, and so is the last listing's failure
     before, _failure = _failure, failure
     if failure is not None and (before is None or before.error != failure.error):
         event(
@@ -892,7 +903,7 @@ def last_listing_error() -> dict[str, str] | None:
 def forget_failure() -> None:
     """Forgets why the last listing failed, without a log line: the next failure is said as
     new, and nothing is said of a recovery."""
-    global _failure
+    global _failure  # allowed: the dongles are the machine's, and so is the last listing's failure
     _failure = None
 
 
@@ -907,7 +918,7 @@ def recent_dongles() -> list[dict[str, Any]]:
     ``DONGLES_FOR_S`` at the latest. Each says whether another on USB has its serial
     (``shared``): dongles ship alike, and Wavescribe, which opens one by its serial, can't tell
     those apart."""
-    global _listed
+    global _listed  # allowed: one listing serves every screen for DONGLES_FOR_S
     listing = list_dongles  # as it is now: a test's stand-in is asked afresh
     with _listing:  # those asking while it lists get that listing, not one more rtl_test
         now = clock.monotonic()
@@ -919,7 +930,7 @@ def recent_dongles() -> list[dict[str, Any]]:
 
 def forget_listing() -> None:
     """Forgets the listing of the last few seconds: the next ``recent_dongles`` lists afresh."""
-    global _listed
+    global _listed  # allowed: one listing serves every screen for DONGLES_FOR_S
     with _listing:
         _listed = None
 
@@ -1061,7 +1072,7 @@ def _setup(c: SdrDevice) -> dict[str, str]:
     """A dongle's settings in words, for a message (its serial is in none)."""
     return {
         "centre": f"{mhz_text(c.center_hz / 1e6)} MHz",
-        "gain": f"{c.gain_db:g} dB gain",
+        "gain": f"{gain_in_use(c)[0]:g} dB gain",
         "rate": f"{c.sample_rate / 1e6:g} MS/s",
         "ppm": f"{c.ppm} ppm",
     }
@@ -1281,57 +1292,6 @@ def claimed(text: str) -> bool:
     return "usb_claim_interface" in t or "claimed by second instance" in t
 
 
-# The tuner each dongle has, by serial. librtlsdr names it on stderr whenever a program opens
-# the dongle ("Found Rafael Micro R828D tuner"), so it is read from the first rtl tool that
-# opened it here (rtl_sdr for a station, a view or a scan's RDS, rtl_power for a sweep:
-# ``note_tuner``), and never asked any other way: rtl_test would take the dongle from a station.
-# A tuner Wavescribe doesn't list (the FC2580) is kept as None, which reads as not checked.
-_tuners: dict[str, str | None] = {}
-TUNER_LINE = re.compile(r"^Found (.+) tuner$")
-
-
-def tuner_said(text: str) -> tuple[bool, str | None]:
-    """Whether a line of an rtl tool's stderr names the dongle's tuner, and which of
-    ``bandplan.TUNERS`` it is (None: one not listed)."""
-    m = TUNER_LINE.match(text.strip())
-    if m is None:
-        return False, None
-    model = m.group(1).split()[-1]
-    return True, model if model in TUNERS else None
-
-
-def tuner_found(serial: str) -> tuple[bool, str | None]:
-    """Whether the dongle's tuner is known (its dongle has been opened by an rtl tool since
-    Wavescribe started, and the tuner is one it lists), and its name."""
-    name = _tuners.get(serial)
-    return name is not None, name
-
-
-def tuner_for(serial: str) -> Tuner | None:
-    """The dongle's tuner where it is known (``tuner_found``), for ``dsp.check_tunable``."""
-    name = _tuners.get(serial)
-    return None if name is None else TUNERS[name]
-
-
-def note_tuner(serial: str, text: str, device: str | None = None) -> None:
-    """A line an rtl tool that opened dongle ``serial`` wrote on stderr: the first that names
-    its tuner says which it has (``tuner_for``), for every tool, rtl_sdr and rtl_power alike."""
-    if serial in _tuners:
-        return
-    names, name = tuner_said(text)
-    if names:
-        _tuners[serial] = name
-        event(
-            log,
-            "sdr_tuner",
-            device=device,
-            serial=serial,
-            tuner=name,
-            listed=name is not None,
-            said=text.strip(),
-        )
-
-
 def missing(text: str) -> bool:
     """Whether an rtl tool's stderr says the dongle isn't there: none on USB, none with its
     serial, or a run that ended as one does when the dongle is pulled out."""
@@ -1358,7 +1318,7 @@ def _stderr_line(
     # ``trouble``) and into ``said``, the account of a run that gave nothing. A line the last
     # run said too (``before``: given through a spell of trouble) goes only to a debug log: a
     # try that says what the last one said is counted, not copied.
-    # The first run that opens the dongle also says which tuner it has (``_tuners``).
+    # The first run that opens the dongle also says which tuner it has (radio/tuners.py).
     # "Tuned to 92000000 Hz." is left out of both: where a receiver is tuned may be private
     # radio, which the log never places, and only what tuned it there knows (``source_connect``).
     if text.startswith("Tuned to"):

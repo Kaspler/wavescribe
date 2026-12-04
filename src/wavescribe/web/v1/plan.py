@@ -12,6 +12,7 @@ from __future__ import annotations
 
 from typing import Any
 
+from wavescribe.web.v1.core import HEAR_NOTE
 from wavescribe.web.v1.table import STARTS, Call, Param, arr, b, i, n, nullable, obj, route, s
 
 WORDS = s("a sentence the page shows as it is")
@@ -33,6 +34,11 @@ FIND = obj(
     strength=nullable(s(enum=["strong", "fair", "weak"])),
     same_as=nullable(s("the find with the same programme, heard more strongly")),
     asks_first=b("its kind of radio needs your confirmation before it is added"),
+    listen_first=b(
+        "a signal on medium wave or shortwave: never proposed as a station; hear it to tell"
+    ),
+    note=nullable(s("with listen_first: what was seen, and to listen to it")),
+    hear_note=HEAR_NOTE,
     kept=nullable(obj(description="your station that has it already", station=s(), name=s())),
     short=nullable(
         s(
@@ -188,6 +194,9 @@ EXAMPLE_FIND = {
     "strength": "strong",
     "same_as": None,
     "asks_first": False,
+    "listen_first": False,
+    "note": None,
+    "hear_note": None,
     "kept": None,
     "short": "Valley Talk",
 }

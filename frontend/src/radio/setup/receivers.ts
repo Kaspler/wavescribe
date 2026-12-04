@@ -138,3 +138,15 @@ export function goneWords(
       : null,
   };
 }
+
+/** The gain a receiver runs at where it is tuned now, said beside its own: the number from the
+ * server's `gain_in_use_db` (never read out of a sentence), and, where it is capped below 30 MHz
+ * at the band's measured gain, why, in the server's words (`gain_capped`). Null where it runs at
+ * its own gain and nothing is said. */
+export function gainInUse(d: Record<string, unknown>): { db: number; why: string | null } | null {
+  const db = typeof d.gain_in_use_db === "number" ? d.gain_in_use_db : null;
+  const why =
+    typeof d.gain_capped === "string" && d.gain_capped.trim() ? d.gain_capped.trim() : null;
+  if (db == null || (db === d.gain_db && !why)) return null;
+  return { db, why };
+}

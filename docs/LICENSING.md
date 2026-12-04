@@ -37,8 +37,8 @@ models from the rights holders' repositories, uv installs Python and the Python 
 PyPI, and Homebrew installs ffmpeg and librtlsdr.
 
 The Mac app (the `.dmg` on each release) does ship third-party parts: CPython and the Python
-packages in `uv.lock` that Wavescribe runs with (less what `build-python.sh` and
-`slim-python.py` leave out), FFmpeg built LGPL-only with libopus, and librtlsdr's programs
+packages in `uv.lock` that Wavescribe runs with (less what `slim-python.py` leaves out),
+FFmpeg built LGPL-only with libopus, and librtlsdr's programs
 (GPL-2.0-or-later) with libusb (LGPL-2.1-or-later), run as separate programs from
 `Contents/Helpers`. Their licence texts are in the app, in
 `Contents/Resources/Licenses/THIRD-PARTY-NOTICES.txt` (Help → Licences), and the exact source
@@ -252,7 +252,7 @@ Meshtastic® is a registered trademark of Meshtastic LLC.
 |---|---|---|---|
 | uv | Python installer and project manager | Apache-2.0 OR MIT | Installed by the user; installs Python and the Python packages |
 | Homebrew | macOS package manager | BSD-2-Clause | Installed by the user; installs ffmpeg, librtlsdr, uv and Node.js |
-| Xcode command-line tools (clang, swift, make, strip, otool, codesign) | Apple's compilers and developer tools | Xcode and Apple SDKs Agreement; clang: Apache-2.0 WITH LLVM-exception; Swift: Apache-2.0 WITH Swift-exception | Compile FFmpeg, libopus and the Mac app's shell, and check and sign the Mac app build; CI builds and tests the shell; not shipped |
+| Xcode command-line tools (clang, swift, swift-format, make, strip, otool, codesign) | Apple's compilers and developer tools | Xcode and Apple SDKs Agreement; clang: Apache-2.0 WITH LLVM-exception; Swift: Apache-2.0 WITH Swift-exception | Compile FFmpeg, libopus and the Mac app's shell, and check and sign the Mac app build; CI checks the shell's format, builds and tests it; not shipped |
 | zstd | Compression tool | BSD-3-Clause OR GPL-2.0-only | Unpacks the full Python archive for its licence texts in the Mac app build; not shipped |
 | pkgconf (or pkg-config) | Finds installed libraries for a build | pkgconf: ISC; pkg-config: GPL-2.0-or-later | Run by FFmpeg's `configure` in the Mac app build to find libopus; not shipped |
 | Node.js, npm | JavaScript runtime and package manager | Node.js: MIT; npm: Artistic-2.0 | Build the page only; running Wavescribe doesn't need them |

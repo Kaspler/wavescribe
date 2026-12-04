@@ -139,10 +139,10 @@ def test_taking_back_keep_more_removes_its_sound_from_disk_turning_it_down_does_
     node: Running, kind: str
 ) -> None:
     store = node.app.store
-    path = f"/api/manage/radio/confirmations/{kind}/keep_more"
+    path = f"/api/v1/radio/confirmations/{kind}/keep_more"
     assert node.call("POST", path, {})[0] == 200
     assert (
-        node.call("POST", f"/api/manage/radio/policy/{kind}", {"text_days": 10, "audio": True})[0]
+        node.call("POST", f"/api/v1/radio/policy/{kind}", {"text_days": 10, "audio": True})[0]
         == 200
     )
     old = heard(store, kind, "cq cq de teste", 5 * DAY)
@@ -151,7 +151,7 @@ def test_taking_back_keep_more_removes_its_sound_from_disk_turning_it_down_does_
 
     # Turning it down under What's kept: what is already here stays until its time.
     assert (
-        node.call("POST", f"/api/manage/radio/policy/{kind}", {"text_days": 7, "audio": False})[0]
+        node.call("POST", f"/api/v1/radio/policy/{kind}", {"text_days": 7, "audio": False})[0]
         == 200
     )
     store.prune_soon()
@@ -160,7 +160,7 @@ def test_taking_back_keep_more_removes_its_sound_from_disk_turning_it_down_does_
     assert store.audio_file(old) is not None and store.audio_file(new) is not None
 
     # Taking keep_more back: said first, then done within a minute.
-    view = node.call("GET", "/api/manage/radio/confirmations")[1]
+    view = node.call("GET", "/api/v1/radio/confirmations")[1]
     said = view["kinds"][kind]["taking_back"]["keep_more"]
     assert view["kinds"][kind]["taking_back"]["listen" if kind != "amateur" else "send_out"] is None
     counted = view["kinds"][kind]["taking_back_count"]["keep_more"]
@@ -199,12 +199,12 @@ def test_taking_back_keep_more_removes_its_sound_from_disk_turning_it_down_does_
 def test_sound_encoded_after_its_kind_stopped_keeping_it_is_not_kept(node: Running) -> None:
     """A line said just before the take-back, its file finished after: not kept either."""
     store = node.app.store
-    assert node.call("POST", "/api/manage/radio/confirmations/utility/keep_more", {})[0] == 200
-    assert node.call("POST", "/api/manage/radio/policy/utility", {"audio": True})[0] == 200
+    assert node.call("POST", "/api/v1/radio/confirmations/utility/keep_more", {})[0] == 200
+    assert node.call("POST", "/api/v1/radio/policy/utility", {"audio": True})[0] == 200
     seg = heard(store, "utility", "torre, bom dia", 30)
     late = store.add_transcript(result("news", "a seguir", time.time()), prune=False)
     assert late is not None  # a broadcast line: its sound is kept as ever
-    assert node.call("DELETE", "/api/manage/radio/confirmations/utility/keep_more")[0] == 200
+    assert node.call("DELETE", "/api/v1/radio/confirmations/utility/keep_more")[0] == 200
     wait_for(lambda: store.audio_file(seg) is None, 20)
     (store.archive.root / "late.ogg").write_bytes(b"OggS")
     store._saved(seg, "late.ogg", 4)  # its encoder finished after the take-back
@@ -221,14 +221,14 @@ def test_the_count_beside_keep_more_is_the_take_backs_and_zero_only_when_nothing
     counting, so the page can say whether anything kept goes without reading the sentence: 0
     exactly when the sentence says nothing is removed, and not 0 for finds alone."""
     store = node.app.store
-    path = "/api/manage/radio/confirmations/utility/keep_more"
+    path = "/api/v1/radio/confirmations/utility/keep_more"
     assert node.call("POST", path, {})[0] == 200
-    assert node.call("POST", "/api/manage/radio/policy/utility", {"text_days": 10})[0] == 200
+    assert node.call("POST", "/api/v1/radio/policy/utility", {"text_days": 10})[0] == 200
 
     monkeypatch.setattr("wavescribe.radio.service.BACK_S", 0)  # each view counts again
 
     def beside() -> tuple[str, int]:
-        kinds = node.call("GET", "/api/manage/radio/confirmations")[1]["kinds"]
+        kinds = node.call("GET", "/api/v1/radio/confirmations")[1]["kinds"]
         return kinds["utility"]["taking_back"]["keep_more"], kinds["utility"]["taking_back_count"][
             "keep_more"
         ]
@@ -274,10 +274,9 @@ def test_the_command_line_asks_once_before_taking_back_keep_more(
     store = node.app.store
     host, port = node.server.server_address[:2]
     h = tmp_path / "h"
-    assert node.call("POST", "/api/manage/radio/confirmations/private/keep_more", {})[0] == 200
+    assert node.call("POST", "/api/v1/radio/confirmations/private/keep_more", {})[0] == 200
     assert (
-        node.call("POST", "/api/manage/radio/policy/private", {"text_days": 3, "audio": True})[0]
-        == 200
+        node.call("POST", "/api/v1/radio/policy/private", {"text_days": 3, "audio": True})[0] == 200
     )
     seg = heard(store, "private", "estou a chegar", 60)
     monkeypatch.setattr("wavescribe.radio.service.BACK_S", 0)  # counted again now
@@ -299,6 +298,6 @@ def test_the_command_line_asks_once_before_taking_back_keep_more(
         assert not confirmations.confirmed("private", "keep_more")
         wait_for(lambda: store.recent("ham") == [] and files(store) == set(), 20)
         # Listening asks nothing first: nothing is removed.
-        assert node.call("POST", "/api/manage/radio/confirmations/private/listen", {})[0] == 200
+        assert node.call("POST", "/api/v1/radio/confirmations/private/listen", {})[0] == 200
         code, out, _ = run(capsys, h, "radio", "confirm", "private", "listen", "--withdraw")
         assert code == 0 and out.rstrip().endswith("Nothing is removed."), out

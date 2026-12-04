@@ -2,6 +2,16 @@
 // table the page sends, and which field a refusal is about. Plain functions over the server's
 // JSON, so they can be tested without a page; SummarySchedule.tsx draws them.
 
+/** Why no summary can be made now, after "Summaries can't be made now:": the model that writes
+ * them not running, said as Read says it (reading/strings.ts); any other reason in the server's
+ * words. Nothing while summaries can be made. */
+export const cantWhy = (v: Pick<View, "digest" | "digest_code">): string | null =>
+  !v.digest
+    ? null
+    : v.digest_code === "no_llm"
+      ? "the model that writes them isn't running"
+      : v.digest;
+
 /** The schedule as the server keeps it ([digest] in alerts.toml, or the page's in its place). */
 export interface Table {
   every_minutes: number;

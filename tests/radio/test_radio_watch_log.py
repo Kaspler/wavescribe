@@ -18,11 +18,12 @@ import pytest
 
 from tests.support.agent import CATCH_KEYS
 from tests.support.catches import catch, heard, words
+from tests.support.commands import run
 from tests.support.database import by_hand
 from tests.support.watch import PMR, watch_station
 from wavescribe.invocation import typed
 from wavescribe.radio import cli as radio_cli
-from wavescribe.radio.bandplan import apply_policies, exports
+from wavescribe.radio.bandplan import apply_policies, device_gain, exports, region_band
 from wavescribe.radio.catalog import Catalog
 from wavescribe.radio.watch import Catch
 from wavescribe.storage.schema import SCHEMA_VERSION
@@ -460,7 +461,7 @@ def test_catch_routes_give_other_machines_only_what_may_leave(tmp_path: Path) ->
         status, body = request(server, "GET", "/api/catches?mhz=9999")
         assert (status, json.loads(body)) == (
             400,
-            {"error": "mhz: the receiver tunes 24 to 1766 MHz, no higher"},
+            {"error": "mhz: 9999 looks like kHz; frequencies are in MHz: 9.999"},
         )
         # The feed is what leaves this machine, also for a program on it, and has no notes.
         status, body = request(server, "GET", "/feed/v1/catches")
@@ -502,10 +503,10 @@ def test_notes_are_set_through_the_control_centre(tmp_path: Path) -> None:
     )
     assert status == 200 and noted["freq_hz"] == PMR[2]
     # A frequency no receiver tunes, in the words `radio note` uses.
-    for hz in (99_999_999_999, 5_000_000):
+    for hz in (99_999_999_999, 300_000):
         status, said = api.dispatch(app, "POST", f"/api/manage/radio/notes/{hz}", {}, {"name": "x"})
-        assert status == 400 and said["error"].startswith("the receiver tunes 24 to 1766 MHz")
-    with pytest.raises(ValueError, match="the receiver tunes 24 to 1766 MHz, no higher"):
+        assert status == 400 and said["error"].startswith("no receiver tunes")
+    with pytest.raises(ValueError, match="no receiver tunes above 2200 MHz"):
         Catalog(tmp_path).note(99_999_999_999, name="x")  # whoever asks
     assert len(Catalog(tmp_path).notes()) == 2
 
@@ -517,11 +518,8 @@ def test_notes_are_set_through_the_control_centre(tmp_path: Path) -> None:
             ["note", "99999", "--name", "x"],
             "argument mhz: 99999 looks like kHz; frequencies are in MHz: 99.999",
         ),
-        (["note", "5000"], "argument mhz: the receiver tunes 24 to 1766 MHz, no higher"),
-        (
-            ["catches", "--mhz", "9999"],
-            "argument --mhz: the receiver tunes 24 to 1766 MHz, no higher",
-        ),
+        (["note", "0.3"], "argument mhz: no receiver tunes below 0.5 MHz: long wave isn't"),
+        (["catches", "--mhz", "1e303"], "argument --mhz: no receiver tunes above 2200 MHz"),
     ],
 )
 def test_the_command_line_refuses_a_frequency_no_receiver_tunes(
@@ -538,3 +536,53 @@ def test_the_command_line_refuses_a_frequency_no_receiver_tunes(
         cli.main(["radio", *argv])
     assert e.value.code == 2 and said in capsys.readouterr().err
     assert not (tmp_path / "data").exists()  # nothing noted
+
+
+def test_radio_watch_below_30_mhz_runs_at_a_gain_given_there(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str], no_dongle
+) -> None:
+    from wavescribe import cli
+    from wavescribe.cli import build_parser
+
+    monkeypatch.chdir(tmp_path)
+    ran: list[argparse.Namespace] = []
+    monkeypatch.setattr(cli, "cmd_listen", lambda a: ran.append(a) or heard(a))
+    monkeypatch.setattr(radio_cli, "resolve_receiver", lambda _n, _c: RX)  # at 30 dB
+    from wavescribe.sources import sdr
+
+    for said in ("Found Rafael Micro R828D tuner", "RTL-SDR Blog V4 Detected"):
+        sdr.note_tuner(RX.serial, said)  # a V4: shortwave through its upconverter
+    band = region_band("sw-49m", "cept")
+    assert band is not None and band.gain_db is not None and band.gain_db < 30
+    argv = ["radio", "watch", "a", "5.95:6.15", "--region", "cept", "--language", "es"]
+    for more in ([], ["--gain", "20"]):
+        args = build_parser().parse_args([*argv, *more])
+        assert args.func(args) == 0
+    capsys.readouterr()
+    devices = [a.tuned_stations[0].sdr.device for a in ran]
+    assert [device_gain(d)[0] for d in devices] == [band.gain_db, 20]
+    assert [d.hf_gain_db for d in devices] == [None, 20]
+
+
+def test_the_command_line_names_notes_and_tags_a_frequency(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    h = tmp_path / "h"
+
+    def note(*argv: str) -> str:
+        code, out, err = run(capsys, h, "radio", "note", *argv)
+        assert (code, err) == (0, ""), err
+        return out
+
+    where = "446.03125 MHz (PMR446 walkie-talkies, channel 3)\n"
+    noted = where + "  name: family\n  note: walkies\n  tags: home, hiking\n"
+    # On the band's raster, as its catches are; shown again as it was kept.
+    assert note("446.031", "--name", "family", "--note", "walkies", "--tag", "home", "hiking") == (
+        noted
+    )
+    assert note("446.03125") == noted
+    kept = Catalog(h / "data" / "radio").note_for(PMR[2])
+    assert (kept["name"], kept["note"], kept["tags"]) == ("family", "walkies", ["home", "hiking"])
+    assert note("446.03125", "--note", "") == where + "  name: family\n  tags: home, hiking\n"
+    assert note("446.03125", "--clear") == where + "  nothing noted\n"
+    assert Catalog(h / "data" / "radio").notes() == {}

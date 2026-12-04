@@ -70,6 +70,10 @@ export interface ModelsView {
   downloads?: Record<string, DownloadJob>;
 }
 
+/** The section that looks online for more models: its label, and the name the notes that send a
+ * person there give it. */
+export const MORE_MODELS = "Find more models";
+
 /** What a model is for, in the words the page uses. */
 export const NEED_LABEL: Record<string, string> = {
   vad: "Speech detection",

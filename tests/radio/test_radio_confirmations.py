@@ -15,9 +15,10 @@ from pathlib import Path
 import pytest
 
 from tests.support.pipeline import result
-from tests.support.radio import A, radio_app, sky, stations  # noqa: F401
+from tests.support.radio import A, radio_app, sky, stations  # noqa: F401 (fixtures)
 from tests.support.wait import wait_for
 from wavescribe.config import ConfigError, parse_stations, radio_policy
+from wavescribe.control import load_key
 from wavescribe.radio import bandplan, confirmations, scope
 from wavescribe.radio.bandplan import Exports
 from wavescribe.radio.policies import Policies
@@ -103,7 +104,7 @@ def test_digital_and_a_sweep_ask_nothing_and_listening_asks_once_per_kind() -> N
         radio_policy(156_800_000, "nfm", "cept", False, "Harbour")
     assert e.value.code == "acknowledge"
     assert e.value.extra["act"] == "listen" and "I confirm I may listen" in e.value.extra["says"]
-    assert e.value.extra["confirm"] == "POST /api/manage/radio/confirmations/utility/listen"
+    assert e.value.extra["confirm"] == "POST /api/v1/radio/confirmations/utility/listen"
     confirmations.CONFIRMED["utility"] = {"listen": confirmations.Given(1.0, "page")}
     radio_policy(156_800_000, "nfm", "cept", False, "Harbour")  # confirmed for the kind
     with pytest.raises(ConfigError):
@@ -251,13 +252,13 @@ def test_an_earlier_version_s_confirmations_carry_over(
             "3 days.",
         ]
         # Confirming puts it into effect at once; the migration isn't made twice.
-        status, got = r.call("POST", "/api/manage/radio/confirmations/utility/send_out")
+        status, got = r.call("POST", "/api/v1/radio/confirmations/utility/send_out")
         assert status == 200 and got["given"], got
         assert bandplan.POLICIES["utility"].export
         assert [w["act"] for w in r.app.status_view()["radio_waiting"]] == ["keep_more"]
         assert not confirmations.migrate(tomllib.loads((root / "ui.toml").read_text()), [])
         # Back to 3 days answers what was held.
-        status, got = r.call("POST", "/api/manage/radio/policy/utility", {"text_days": 3})
+        status, got = r.call("POST", "/api/v1/radio/policy/utility", {"text_days": 3})
         assert status == 200, got
         assert r.app.status_view()["radio_waiting"] == []
     finally:
@@ -340,7 +341,7 @@ def test_taking_listening_back_says_what_it_stopped(tmp_path: Path) -> None:
     try:
         wait_for(lambda: "harbour" in r.app.running())
         assert confirmations.CONFIRMED["utility"]["listen"].by == "page"
-        status, got = r.call("DELETE", "/api/manage/radio/confirmations/utility/listen")
+        status, got = r.call("DELETE", "/api/v1/radio/confirmations/utility/listen")
         assert status == 200 and got["withdrawn"], got
         assert got["stopped"]["stations"] == ["harbour"]
         wait_for(lambda: "harbour" not in r.app.running())
@@ -349,15 +350,17 @@ def test_taking_listening_back_says_what_it_stopped(tmp_path: Path) -> None:
         status, got = r.call("POST", "/api/manage/stations/harbour/start")
         assert status == 400 and (got["code"], got["act"]) == ("unconfirmed", "listen"), got
         # Keeping more of it, or letting it leave, asks for its own confirmation.
-        status, got = r.call("POST", "/api/manage/radio/policy/utility", {"export": True})
+        status, got = r.call("POST", "/api/v1/radio/policy/utility", {"export": True})
         assert status == 409 and (got["code"], got["act"]) == ("unconfirmed", "send_out"), got
         assert got["says"] == confirmations.says("utility", "send_out")
-        assert got["confirm"] == "POST /api/manage/radio/confirmations/utility/send_out"
-        status, got = r.call("POST", "/api/manage/radio/confirmations/utility/listen")
+        assert (
+            got["confirm"] == "POST /api/v1/radio/confirmations/utility/send_out (an admin token)"
+        )
+        status, got = r.call("POST", "/api/v1/radio/confirmations/utility/listen")
         assert status == 200 and got["kinds"]["utility"]["acts"]["listen"]["by"] == "page"
         listed = next(s for s in r.app.stations_view() if s["id"] == "harbour")
         assert not listed["disabled"]
-        status, got = r.call("POST", "/api/manage/radio/confirmations/broadcast/listen")
+        status, got = r.call("POST", "/api/v1/radio/confirmations/broadcast/listen")
         assert status == 404, got
     finally:
         r.close()
@@ -395,6 +398,7 @@ def test_the_command_confirms_and_takes_back_through_the_running_serve(
     h = tmp_path / "h"
     try:
         with held(h, monkeypatch, url=f"{r.url}/"):
+            r.server.control_key = load_key(h / "data", create=True)  # run in its home
             code, out, _ = run(capsys, h, "radio", "confirm", "utility", "listen")
             assert (code, out) == (0, f'Confirmed: "{confirmations.says("utility", "listen")}"\n')
             assert confirmations.CONFIRMED["utility"]["listen"].by == "cli"
@@ -460,7 +464,7 @@ def test_each_kind_of_radio_has_one_name_everywhere(tmp_path: Path) -> None:
     assert found == []
     r = radio_app(tmp_path, stations(), [])
     try:
-        for path in ("/api/manage/radio/confirmations", "/api/state"):
+        for path in ("/api/v1/radio/confirmations", "/api/state"):
             status, got = r.call("GET", path)
             assert status == 200 and got["kind_names"] == names, path
             assert list(got["kind_names"]) == list(names), path  # in the order to list them

@@ -94,7 +94,8 @@ Wavescribe, and to report it if it happens again.
 ## My setup
 
 **Radio → My setup** (`#/radio/setup`, or **‹ Radio** to go back) is what you have and what it
-can hear. Beside it, a scale from 24 to 1766 MHz (what most tuners tune) is lit where its antenna
+can hear. Beside it, a scale from the bottom of what the receiver tunes (24 MHz for most; 0.5 MHz
+for one with an upconverter, marked at 1 and 10 MHz) up to 1766 MHz is lit where its antenna
 should hear: in the receiver's colour, full where a band is likely, fainter where it
 is possible, dark where it is unlikely; a band on it says why ([Tuners and
 antennas](#tuners-and-antennas)). With more than one receiver, **Show the light for** chooses
@@ -156,7 +157,8 @@ that for the dongle's serial while it runs, and never opens a dongle only to ask
 
 | Tuner | Tunes | Gain steps |
 |---|---|---|
-| R820T, R820T2, R828D (most dongles, the RTL-SDR Blog V3 and V4) | 24–1766 MHz | 0.9 to 49.6 dB |
+| R820T, R820T2, R828D (most dongles, the RTL-SDR Blog V3) | 24–1766 MHz | 0.9 to 49.6 dB |
+| The same in an RTL-SDR Blog V4 or V4L | 0.5–1766 MHz ([Medium wave and shortwave](#medium-wave-and-shortwave)) | 0.9 to 49.6 dB |
 | E4000 | 52–1100 and 1250–2200 MHz | 1.5 to 42 dB |
 | FC0012 | 22–948 MHz | 7.1 to 19.2 dB |
 | FC0013 | 22–1100 MHz | 5.8 to 19.7 dB |
@@ -165,8 +167,91 @@ Once a receiver's tuner is known, tuning it outside those ranges (by hand, a fre
 a station, a scan, a move) is refused, naming the tuner: "the receiver's E4000 tuner doesn't
 tune 1100 to 1250 MHz: it tunes 52 to 1100 and 1250 to 2200 MHz". Until its dongle has been
 opened once, and with a tuner not in the table (the FC2580), a receiver counts as *not
-checked* and is taken to have an R820T. The stations file is always checked against the R820T's
-range, since it is read before any dongle is opened.
+checked* and is taken to have an R820T. The stations file is read before any dongle is opened,
+so its frequencies are checked against what some receiver Wavescribe knows reaches: 0.5 to
+2200 MHz.
+
+### Medium wave and shortwave
+
+*(Experimental.)* The RTL-SDR Blog V4 and V4L have an upconverter built in, which takes them below
+24 MHz: they tune 0.5 to 1766 MHz. Wavescribe tells one by the line librtlsdr prints as it opens it
+(`RTL-SDR Blog V4 Lite Detected` for the V4L, `RTL-SDR Blog V4 Detected` for the V4), whatever
+tuner it names (a V4L names an R820T). Any other receiver tunes 24 MHz and up: tuning one lower is
+refused (code `not_reached`), naming its tuner, and a station below 24 MHz waits for a receiver
+that reaches it. What a receiver said is kept in the home (`data/tuners.json`), so every command
+knows it from then on, and each open says it again: a dongle swapped in with the same serial is
+the one there from its first open. Until a receiver has been opened once, it counts as one that
+doesn't, and the refusal says a check of its setup reads its tuner; `radio scan`,
+`radio spurs`, `radio bands`, `radio tune` and `listen sdr:…` open it for a moment to read it
+first, unless another program has it or it is set aside.
+
+- **Two paths, switched at 28.8 MHz.** Below it the signal goes through the upconverter; from
+  28.8 MHz up it doesn't. A receiver's window stays on one side: sweeps run on each side, walks
+  and a station's place stay on the frequency's side, and a move, or a centre set through the
+  API, whose window would cross 28.8 MHz is refused (code `path_switch`).
+- **AM only.** Medium wave (9 kHz apart, 10 kHz in the Americas) and the shortwave broadcast
+  bands, 120 m to 11 m, are AM. Amateur, marine and aircraft radio there mostly talk in single
+  sideband (SSB), which Wavescribe doesn't demodulate yet: their bands say "Voices here are sent
+  in a way that can't be turned into speech here yet (single sideband): you'll hear a garbled
+  hiss, not words." A station kept there, the hand tuner and the ear carry the same note
+  (`note`).
+- **The squelch open.** Hear it starts with the squelch open on medium wave, shortwave
+  broadcasting, the single-sideband bands and digital bands, as an ordinary radio plays: hiss
+  between stations, a weak station under it, a garbled hiss where voice is single sideband. Its
+  Details choice wins. The hand tuner (`/api/v1/radio/hand/{id}`) starts the same way. A station
+  kept there, or made from the hand tuner, keeps its own squelch, so hiss never goes to the
+  transcriber.
+- **Scans.** A scan of a medium-wave or shortwave band goes as low as its receiver reaches; a
+  scan of everything covers 24 to 1766 MHz, and a look around doesn't go below 24 MHz yet. On
+  medium wave a scan offers nothing found yet: go to a station by its kHz and add it. In a
+  shortwave broadcast band, taken in through an upconverter, a find is a signal to hear first,
+  never proposed as a station; CB and the amateur bands are offered as anywhere else
+  ([Stations you can add from here](#stations-you-can-add-from-here)).
+- **Typing a frequency.** Frequencies are in MHz: 1.44 is 1440 kHz. On Radio, Go to and the bar's
+  frequency also take a unit: `1440 kHz` or `1440k`. A bare number is MHz wherever some receiver
+  could tune it, 0.5 to 2200 MHz (an E4000 reaches 2200); where its digits name a medium-wave or
+  shortwave broadcast channel in kHz, Go to and the bar also offer that, with **Go there**. The
+  commands and the API take MHz. On Radio, a place in a medium-wave or shortwave broadcast band
+  is headed by its kHz alone (*6070 kHz*); elsewhere below 30 MHz by its MHz with its kHz beside.
+- **On Radio.** Medium wave and shortwave are drawn wherever a receiver here reaches them, and
+  Hear it's arrows and the bar's step go through shortwave by its raster. A medium-wave or
+  shortwave band no receiver here reaches says what it takes: one with an upconverter, such as
+  an RTL-SDR Blog V4. The antenna picker, for a receiver that reaches that low, names a long wire strung outside
+  as the one to have there.
+- **Gain.** A receiver has its own gain (`gain_db`), set under its Details in **Radio → My setup**.
+  Whatever a receiver takes in through its upconverter (a V4 tuned below 28.8 MHz: by hand, a
+  station, a move, a scan or a look around) runs at the lower of that gain and the band's
+  `gain_db`, unless a gain is given for that tune or station (`--gain` on the command line
+  counts); resuming after a pause keeps a gain given there, else goes back to that lower figure.
+  Anywhere else the receiver's own gain applies: on a V4 from 28.8 MHz up, and on a receiver
+  without an upconverter whatever it tunes (CB on an R820T, say). A scan across 28.8 MHz runs at
+  one gain, that of the side most of its range lies on. The band figures are 19.7 dB on
+  medium wave and 8.7 dB on shortwave and the rest of HF, measured through one V4 Lite's
+  upconverter with a short outdoor wire, where they don't clip: a starting point. A gain given
+  there to the hand tuner (`POST /api/v1/radio/hand/{id}`) is used for that tune; kept as the
+  receiver's `hf_gain_db` when a station is kept from it (`hf_gain_db` can also be set under its
+  `[[device]]` in the stations file), and keeping a station asks first when the receiver runs
+  others at another gain. A receiver's `gain_in_use_db` is the gain it runs at now, and
+  `gain_capped` says why it is lower than its own ("Lower than this receiver's gain, which
+  overloads it on this band."), else null; under its **Details** in **My setup**, the gain field
+  says the gain in use where it differs, and why when it is capped. What suits depends on the
+  antenna and the hour, as these bands change from day to night. When the receiver overloads
+  (strong stations bleed into each other, or its Details mark it *overload*), lower the gain, use
+  a shorter antenna, or put an attenuator in its cable; raise the gain when only noise comes.
+- **The antenna.** One made for higher bands can bring in a strong shortwave station, and
+  My setup shows those bands as possible at most. A long wire outside or a loop is made for them
+  ([the kinds](#tuners-and-antennas)), connected straight to one receiver.
+- **Without words.** An AM station that is only noise gives no text, because the voice detector
+  passes nothing. A station below 30 MHz needs a real antenna before there is any text at all. On a
+  weak station with the language left to be detected, noise between words can still come out as
+  words that weren't said: give the station its language.
+- **What was tested.** Tested on one RTL-SDR Blog V4L in the evening, with a few metres of wire
+  added to a telescopic whip: two strong shortwave broadcasters came out as text; weaker ones gave
+  fragments or nothing. What is on the air changes within the hour: a signal found earlier can be
+  silent later. Never tested: a plain V4, daytime, a long wire outside connected straight to the
+  receiver, and medium wave as text (its stations were seen, none was transcribed). The V4 is known
+  from its maker's description and librtlsdr. Long wave (below 0.5 MHz) isn't reached; the V3's
+  direct sampling and outside upconverters aren't supported yet.
 
 **The antenna.** What a receiver hears depends on its antenna, and on where it stands, as much
 as on the dongle. Tell Wavescribe which antenna feeds each receiver and where it is, and for
@@ -248,6 +333,8 @@ judgement, with no published or measured source behind them:
   7 dB for satellite signals; 6 dB to spare as *likely*;
 - the receiver's own noise, 6 dB (between the R820T's datasheet figure and informal
   measurements of an RTL-SDR Blog V4);
+- below 30 MHz, an antenna not made for it at most *possible*: an indoor antenna for FM has
+  brought in a strong shortwave station, but nobody has measured one doing it as a rule;
 - an element counted as tuned within 3 dB of an antenna made for the frequency and near within
   10 dB, a 2 mm radius for its tube, and no number past three and a half times its frequency
   or within about 10 % of twice it;
@@ -268,7 +355,7 @@ nobody can give without measuring):
 | Rabbit ears (`dipole`), telescopic rod (`rod`), magnetic whip (`whip`) | around 7500 / cm, and near three times that | between and beyond, by its length |
 | Rubber stick (`rubber`) | 136–174, 400–470, about 6 dB below a full-length antenna | 65–136 |
 | Wire T for FM (`fm`) | 87.5–108 | 60–250 |
-| Long wire (`wire`), loop (`loop`): made for shortwave | 24–30 | |
+| Long wire (`wire`), loop (`loop`): made for medium wave and shortwave | 0.5–30 | |
 | Rooftop TV aerial (`yagi`) | 470–694 | 694–790 |
 | Log-periodic aerial (`lpda`) | the range printed on it (`range_mhz`) | up to 1.3 times its top |
 | Flat indoor panel (`panel`) | 470–694 | 170–470 |
@@ -407,10 +494,10 @@ reads them at `GET /api/v1/radio/achievements` with a `read` token, or with
 
 ## Finding stations
 
-On the page: **Radio** ([The Radio page](#the-radio-page)). The scale lists your region's bands,
-24 to 1766 MHz, with how many signals were heard on each, and each receiver's lane is a waterfall
-of what it hears, with a mark wherever it sees something: a broadcast station, a voice on a
-channel, a carrier. Then:
+On the page: **Radio** ([The Radio page](#the-radio-page)). The scale lists your region's bands
+that a receiver here reaches, with how many signals were heard on each, and each receiver's
+lane is a waterfall of what it hears, with a mark wherever it sees something: a broadcast
+station, a voice on a channel, a carrier. Then:
 
 - **Look around for me**, at the top of the map, sweeps the bands you choose with every
   receiver that is free, and names FM stations from their RDS ([Looking around](#looking-around)).
@@ -431,8 +518,8 @@ channel, a carrier. Then:
   greyed with why. Then **Hear it** and **Add as a station**
   ([Adding a frequency as a station](#adding-a-frequency-as-a-station)). For a find only a
   sweep saw, with no receiver on it, **Add as a station** is the main button, since adding it
-  is what lets Wavescribe hear its sound and read its name, with **Hear it** beside it where it is
-  offered. Under them, a quiet **Stay here to learn more** · "B goes there and stays." moves a free receiver there to measure its shape, note when it is on the air
+  is what lets Wavescribe listen to it by itself and read its name, with **Hear it** beside it to
+  listen yourself. Under them, a quiet **Stay here to learn more** · "B goes there and stays." moves a free receiver there to measure its shape, note when it is on the air
   and [listen for a moment](#listening-for-a-moment) for its name, its sound or a voice (the
   ladder's `stay_teaches`); where it can't or may not listen, it reads **Stay here to see its
   shape**. Where neither Add as a station nor Hear it is offered (digital radio), it is the one button. **Ignore** (it stays on the scale, just not
@@ -457,7 +544,8 @@ uv run wavescribe radio bands                 # the band plan for your region
 uv run wavescribe radio scan a fm             # receiver `a`, the FM broadcast band, names from RDS
 uv run wavescribe radio scan a airband --watch 5   # sweep again and again for 5 minutes
 uv run wavescribe radio scan a 150:175        # any range, in MHz
-uv run wavescribe radio scan a all            # everything the tuner reaches (24-1766 MHz)
+uv run wavescribe radio scan a all            # 24-1766 MHz
+uv run wavescribe radio scan a sw-49m         # a shortwave band, on a receiver that reaches it
 uv run wavescribe radio heard                 # everything found here so far
 uv run wavescribe radio rds a 98.6            # live RDS from one FM station
 ```
@@ -524,7 +612,8 @@ an error too: it never reports a band it didn't hear.
 ## The Radio page
 
 **Radio**, in the page's header, shows your receivers on a map of the radio where you are, from
-24 to 1766 MHz (what an RTL-SDR dongle tunes):
+24 to 1766 MHz (what an RTL-SDR dongle tunes), and from 0.5 MHz with medium wave and shortwave
+where a receiver here reaches that low:
 
 - **The scale** lists your region's bands, with how many signals your scans heard on each, and a
   handle per receiver marking the slice it hears at once (about 2.4 MHz).
@@ -552,7 +641,7 @@ an error too: it never reports a band it didn't hear.
 - **Point and hear.** Over a lane the pointer is the ordinary arrow, with a thin line across and
   the frequency there; over a find or a station it is the hand, and the label says what it is and
   what a click does ("Valley FM, 98.3 MHz · on the air now · click to hear", "seen here before",
-  "digital radio: not played"), and where the light rates the antenna weak for that band, "weak
+  "digital radio: only noise"), and where the light rates the antenna weak for that band, "weak
   with …". Inside a window where its receiver doesn't hear a channel (too near its edge, or for a
   narrow channel on the spike at its centre) the label says "at the window's edge" or "at the
   window's centre"; a click there still hears it, on a receiver lent for it. Over the scale, a
@@ -590,7 +679,8 @@ an error too: it never reports a band it didn't hear.
   block, a voice on a channel, or a carrier in an AM band, with **New** for a minute on a place
   never found before, whether a look around or a receiver found it: its name slides in and its
   dot pops onto the scale. A station that leaves
-  the air stays as a faint *ghost*, "not seen since …" (it dims once as it becomes one); a
+  the air stays as a faint *ghost*, "not seen since …" (it dims once as it becomes one), and its
+  frequency can still be heard with **Hear it**; a
   channel that only talks now and then is *quiet now*. What each sweep or look just found is said
   under the receiver's lane for about seven seconds, and told to a screen reader: "New: a wide
   signal at 97.4", "Back on the air: Valley FM", "Not seen just now: Hill Country, looking again
@@ -684,13 +774,14 @@ an error too: it never reports a band it didn't hear.
   many countries), and where to take it back (Settings, Storage and privacy) ([What Wavescribe asks
   you](#what-wavescribe-asks-you-once-per-kind)). What may be done with each kind is the server's
   one table (`kind_rules`): the page holds no list of kinds of its own. Digital radio can't be
-  added or heard: in their place Selected says "Wavescribe doesn't decode digital radio: it shows
-  that a signal is there.", with no button that does nothing. A digital find is listed, counted on
-  its band, named and kept like any other find.
+  added: in its place Selected says "Wavescribe doesn't decode digital radio: it shows that a
+  signal is there.", with no button that does nothing. It can be heard, as noise: beside Hear it
+  is "Digital radio: it will sound like noise; Wavescribe has no decoder for it." A digital find
+  is listed, counted on its band, named and kept like any other find.
 - **Hear it**, beside Add as a station, plays what you chose on the receiver that covers it, opening a free
   one if its window does; where none does, it borrows one that can tune there by the rules of
-  [Point and hear](#the-radio-page), and asks first if that would stop anything. Digital radio is
-  never played (its fact is said there instead). Once you have confirmed listening to walkie-talkies, Add
+  [Point and hear](#the-radio-page), and asks first if that would stop anything. Digital radio
+  plays as the noise it is, with its note beside the button. Once you have confirmed listening to walkie-talkies, Add
   as a station and Hear it are offered for them as for any kind, their words show live ("Shown
   live · nothing kept"), and once you confirm keeping their words and give them some days
   (Settings, Storage and privacy, *What's kept*), what was caught on them is listed in Caught. Nothing
@@ -698,7 +789,10 @@ an error too: it never reports a band it didn't hear.
   plays 12 dB lower, never muted, and back at full level as soon as a station is heard.
   While it plays, **Details** under Hear it shows how strongly it comes in and sets the **Kind of
   signal** and the **Squelch** (**Automatic** opens it for a signal and keeps it quiet between
-  them); ← and → step the frequency selected by the **Step** chosen in the listening bar (Shift
+  them). Until you set the squelch there it is the band's own, and a squelch you set goes with
+  each step of that listen in the same kind of signal. While the squelch keeps it quiet, the place
+  under Hear it and the listening bar say so, with **Open the squelch**, which sets its lowest
+  level; ← and → step the frequency selected by the **Step** chosen in the listening bar (Shift
   for ten steps), and what plays goes with it. ⌥← and ⌥→ jump to the next signal below or above that
   a receiver's window holds, of any kind, passing over steady carriers. For narrow FM and AM,
   **Advanced** sets the **Channel width** by hand (the band's usual width comes first); another
@@ -720,7 +814,8 @@ an error too: it never reports a band it didn't hear.
   and **Stay on channel 3** stops going round and keeps that one playing. It uses one receiver
   where it is now and never moves it: only the channels inside that receiver's window are heard,
   and those outside it, or right at its centre (where every receiver has a spike), are left out,
-  and it says how many. When none is inside, it says what the receiver covers, and **Move C
+  and it says how many; so are its channels of digital radio, which would only sound like noise
+  (Hear it plays one by itself). When none is inside, it says what the receiver covers, and **Move C
   there** moves one if you choose. Where listening to the band's kind isn't confirmed yet, the
   same tick as Hear it asks first, once for the kind. Each channel that talked is listed, *talking now* or how many times it talked;
   **Skip** leaves out a channel that is always busy (a data link, say) until **Don't skip**, and
@@ -1069,6 +1164,16 @@ stations never moves: a find inside its window is written there too, and the pla
 plan never proposes a find heard less than 10 dB over its noise, or the same programme heard
 more strongly on another frequency.
 
+In a shortwave broadcast band, taken in through an upconverter, a find is a signal, not a
+station, until it is listened to (CB, the amateur bands, and 11 m's broadcast band on a receiver
+without an upconverter are offered as anywhere else): a carrier there
+looks the same whether it carries speech or nothing. It is listed with "A signal
+at 6035 kHz. Listen to find out whether it carries speech." (`listen_first` and `note` on its
+row) and never proposed; hear it, and add it if it talks. Signals with something seen beside
+their carrier come first in the list, as likelier to carry sound; that says nothing more.
+Scans list nothing found on medium wave yet
+([Medium wave and shortwave](#medium-wave-and-shortwave)).
+
 Each part of the answer says itself in a sentence: "Receiver B moves to 98.4 MHz to write
 Valley FM and Harbour Talk." What isn't proposed says why:
 
@@ -1115,6 +1220,9 @@ them, and stay where they are while you tick:
   for; digital radio is never offered, since nothing decodes it.
 - **You can, but choose**: the rest of what fits, or fits instead of something, saying which.
 - **Not with this setup**: no tick; each says why and what would change it.
+- **Signals to hear first**: medium-wave and shortwave broadcast finds nobody has listened to
+  yet; no tick, each with its "A signal at … kHz" sentence. Hear one on Radio, and add it there
+  if it talks.
 
 Each row says what it is (its programme type, else talk or music) and how strongly it comes in.
 A tick asks Wavescribe for the plan of that choice: the map, the receiver beside each ticked
@@ -1233,13 +1341,21 @@ borrowed receiver doesn't start again.
 Aircraft and ship radio, walkie-talkies, business radio and unlisted frequencies ask you first,
 once for each kind, the first time: a tick with Wavescribe's own sentence
 ([What Wavescribe asks you, once per kind](#what-wavescribe-asks-you-once-per-kind)). Broadcast
-and amateur radio don't, and digital radio is never offered to play (tuned by hand, it is only
-noise): its fact is said in place of the button. Then:
+and amateur radio don't. Any frequency a receiver reaches can be heard, as on an ordinary radio:
+digital radio too, with "Digital radio: it will sound like noise; Wavescribe has no decoder for
+it." beside the button. A wide signal that isn't FM radio is heard in narrow FM or AM, with "A
+wide signal that isn't FM radio: you'll hear what an FM or AM radio makes of it." beside it (a
+find's `hear_note`, on a scan's, the plan's and a mark's). Then:
 
 - **Details**, under Hear it while it plays, says how strongly it comes in (a word, the dB over
   the noise and a meter) and sets the **Kind of signal** (the band's usual one first), the
   **Squelch** for narrowband FM and AM (**Automatic** opens it for a signal and keeps it quiet
-  between them; move it to set a level). The **Step** is chosen in Now playing, beside its ▼ ▲,
+  between them; move it to set a level). It starts at the band's: open on medium wave,
+  shortwave broadcasting, the single-sideband bands and digital bands (hiss and all, as on an
+  ordinary radio; noise alone is turned down, never muted), automatic on channels where people
+  talk in bursts (aircraft, ships, CB, walkie-talkies, amateur FM). Your choice wins. While
+  the squelch is closed, Hear it says "Quiet: nothing here is strong enough to open the
+  squelch.", with **Open the squelch**, which sets the lowest level. The **Step** is chosen in Now playing, beside its ▼ ▲,
   and holds for that band and kind of signal while the page is open. It starts at the band's raster:
   100 kHz on FM (200 kHz in the Americas), 12.5 kHz on most narrow channels, 8.33 kHz in the airband. Where the band plan
   lists the band's channels (PMR446, FRS) it starts at **Channels**: each step goes to the next
@@ -1257,14 +1373,17 @@ noise): its fact is said in place of the button. Then:
   that is always busy ([The Radio page](#the-radio-page)).
 - **Add as a station**, beside Hear it, makes what you hear a station that runs all the time:
   sound only, transcribed, or transcribed and translated
-  ([Adding a frequency as a station](#adding-a-frequency-as-a-station)).
+  ([Adding a frequency as a station](#adding-a-frequency-as-a-station)). The receiver takes the
+  gain you heard it at, for all its stations: while it runs others at another gain, you are
+  asked first.
 - **The gain** is the receiver's own, under its Details in **Radio → My setup**: try it lower if
   strong stations bleed into others.
 
 From a program, `/api/v1/radio/ear` hears a frequency as **Hear it** does, and
 `/api/v1/radio/hand/{id}` tunes a receiver by hand, moving it where needed: it scans channels on
-it, skips some and adds what it is tuned to as a station ([API.md](API.md)). Neither confirms a
-kind of radio: that is its own call.
+it, skips some and adds what it is tuned to as a station ([API.md](API.md)). Both say a closed
+squelch as Hear it does (`squelch_words`), with the level that opens it (`squelch_lowest_db`).
+Neither confirms a kind of radio: that is its own call.
 
 ## Listen only, transcribe, or translate
 
@@ -1575,7 +1694,9 @@ DAB blocks are used in any area, and a DVB-T multiplex is wider than the window.
 
 **Hearing a frequency (the ear).** `POST /api/v1/radio/ear` with `mhz` (and `mode`, `squelch_db`,
 `receiver` if you want only that one) plays a frequency at `/audio/ear.pcm`, the same raw audio
-as a station's. One plays at a time: a new one replaces it on the same audio. It plays on a
+as a station's. `squelch_db` left out takes the band's (`hear_squelch` in the band plan: open,
+-99, on medium wave, shortwave broadcasting, single-sideband and digital bands; else automatic);
+null chooses automatic, a number a fixed level in dBFS. One plays at a time: a new one replaces it on the same audio. It plays on a
 receiver that runs already and whose window holds the frequency, beside its stations; else a
 free receiver whose window holds it where it was left is opened for it, as a waterfall you look
 at opens one (not while listening is paused, nor one another program, a scan or the hand tuner
@@ -1597,13 +1718,16 @@ ignored ([What Wavescribe asks you](#what-wavescribe-asks-you-once-per-kind)). W
 keeps its receiver on. Nothing of it is written. `GET /api/v1/radio/ear` says what plays: `mhz`,
 `mode`, `receiver`, `kept` (the station whose audio it is, or null), `privacy`, `band`, `retention`
 ("not kept until you add it": nothing the ear hears is kept, on any kind of radio), `signal_db`,
-`squelch_open`, `rds`, `over_floor_db` (how far the frequency stands over its receiver's floor, in
+`squelch_open`, `squelch_words` (while its own squelch is closed: "Quiet: nothing here is strong
+enough to open the squelch."; else null), `squelch_lowest_db` (-99, the level that opens it:
+`POST` the same frequency with it to open the squelch; null for broadcast FM and a station's own
+audio, whose squelch is the station's), `rds`, `over_floor_db` (how far the frequency stands over its receiver's floor, in
 dB), `hears` (`noise` under 6 dB, `clear` from 18 dB, `weak` between; in wide FM `weak` only when
 the audio also sounds hissy, and `clear` when that isn't known yet; a new word is said once it has
 held for a second, and a level must pass a threshold by 3 dB to change it), `nearest_mark` (while it
 hears only noise: `freq_hz` and `name` of the nearest station on the air in the same receiver's
 window that may be heard, or null: a kind that asks first once you have confirmed listening to it,
-and never digital radio, which gives no sound), and `stopped`: it stops by itself and says why,
+and never digital radio, which nothing decodes), and `stopped`: it stops by itself and says why,
 `moved` when its receiver no longer holds the frequency, `unplugged` when the dongle went away,
 `replaced` when a scan, the hand tuner or another program took the receiver, `unheard` when nothing
 has listened to `/audio/ear.pcm` for 30 s (a page closed while it played leaves no receiver running
@@ -1622,7 +1746,9 @@ the strongest one over the threshold. It runs on one receiver where it is now, n
 the one the ear plays on if its window holds any of the channels, else the one whose window
 holds the most, ridden beside its stations if it runs or opened where it was left if it is free,
 as for a single frequency. Channels outside that window, or on its centre, are left out and
-counted (`skipped`). Refused with code `band` when no receiver's window holds any ("None of
+counted (`skipped`), and so are channels of digital radio, wherever they are, since nobody can
+be heard talking there (`skipped_digital`); a list of nothing else is refused with code `fact`
+and `kind`. Refused with code `band` when no receiver's window holds any ("None of
 those channels is in what receiver C hears now (444.800 to 447.200 MHz).", with `nearest` as for
 `no_receiver`), `looking` when only a receiver a look around has holds them, `held` (409, with
 `holder`) when only one a scan, the hand tuner or another program has does, `no_receiver` when
@@ -1630,8 +1756,8 @@ only one that can't run does, and `acknowledge` once per kind not confirmed, as 
 frequency.
 While it runs, `GET /api/v1/radio/ear` adds `scan`, as the hand tuner gives it (`freqs_mhz`,
 `mode`, `threshold_db`, `hold_s`, `holding_mhz`: the channel someone talks on now, or null;
-`locked_out_mhz`, `hits` and `levels` per channel, `seconds`), and `skipped`; both are null
-otherwise. `mhz` (and `privacy`, `band`) is the channel the ear is on: the one talking, or the
+`locked_out_mhz`, `hits` and `levels` per channel, `seconds`), `skipped` and `skipped_digital`;
+all three are null otherwise. `mhz` (and `privacy`, `band`) is the channel the ear is on: the one talking, or the
 last that did. `POST /api/v1/radio/ear/scan/lockout` with `mhz` and `on` (true by default) skips
 the nearest channel, or stops skipping it; skipping the one the ear is on sends it to the first
 channel not skipped. A channel on one of the receiver's spurs starts skipped.
@@ -1721,8 +1847,8 @@ Each mark, and each find of the heard list (`heard` in `GET /api/v1/radio`), car
    it heard while it [listened for a moment](#listening-for-a-moment): speech, music or both,
    and, where a speech model that tells languages apart is loaded already, the language it
    sounds like ("sounds like", never "is"); never words. An FM station's programme type (RDS) says
-   talk or music. Digital radio says "Digital: Wavescribe gives no sound from it"; bursts too short
-   for speech say so.
+   talk or music. Digital radio says "Digital radio: it will sound like noise; Wavescribe has no
+   decoder for it.", as beside Hear it; bursts too short for speech say so.
 4. **What it is:** **Confirmed** only when the station sends its own name (RDS: read by one of
    your stations, a scan, or a receiver listening for a moment). A name you gave
    it says so and never confirms. Otherwise **Looks like**, from the place, the shape and the
@@ -1735,7 +1861,7 @@ A rung not reached says why: "Listening…" (a receiver covers it now, or a stat
 while a receiver listened for a moment; it listens again now and then", "Needs a receiver to
 stay here", why the receiver here can't listen to it and the ways out (it is busy with other
 work, or may not or can't listen to this one: below; "Receiver A is held by a look around, so
-it can't listen to this now. Add it as a station to hear it, or free a receiver."), or "Waits for your tick: listening to aircraft and ship radio asks first"; rung 4,
+it can't listen to it by itself now. Press Hear it to listen yourself, or free a receiver."), or "Waits for your tick: listening to aircraft and ship radio asks first"; rung 4,
 until something says what it is, "Not identified yet". Nothing opens
 or moves a receiver to learn more by itself: add the find, listen to it, or move a free
 receiver there (on Radio, **Stay here**).
@@ -1781,10 +1907,12 @@ type.
   each window's finds be listened to while it dwells there. It never
   opens, moves or holds a receiver, and it stops as soon as the receiver is needed, moves, or
   falls behind (its stations always come first).
-- **What:** broadcast radio and radio amateurs; aircraft and ship radio, and walkie-talkies,
-  business radio and unlisted frequencies, only once you have confirmed you may listen to them.
-  On every kind it learns whether someone speaks or music plays and, where someone speaks, the
-  language it sounds like. Never digital radio, data bursts or a digital block.
+- **What:** it listens to broadcast radio and radio amateurs; to aircraft and ship radio, and to
+  walkie-talkies, business radio and unlisted frequencies, only once you have confirmed you may
+  listen to that kind; never to digital radio, data bursts or a digital block. On those it
+  learns whether someone speaks or music plays and, where someone speaks and a speech model
+  that tells languages apart is running already, the language it sounds like: a guess, never
+  the station's language.
 - **The language:** only where a Whisper model is already loaded for your stations (as their
   speech model or to re-check their lines): it never loads one, downloads one or adds to the
   memory a model takes. It waits behind everything your stations send to that model, one at a
@@ -1792,15 +1920,17 @@ type.
   then the find says "speech, sounds like French". Below that it is unsure and the find says
   "speech", with no language, as it does where no Whisper is loaded. Eight seconds of radio are
   often unsure, most of all between close languages. The log says each answer and how sure it
-  was (`probe_language`: the language, or `unsure`).
+  was (`probe_language`): on broadcast radio the language, or `unsure`; on any other kind only
+  whether a guess was made (`guess`: `made` or `unsure`), never which language.
 - **What it never does:** it plays nothing, writes no sound, stores no text and makes no line:
   nothing goes to the station list, the feed, an alert or a webhook, and nothing leaves this
-  Mac. It recognises no words, and loads no model but the speech/music detector's (only where
-  that is on this Mac already). What it learnt is held in memory for this run, and whether it
-  heard speech or music, with the language it sounds like, is kept with the find, as long as
-  that kind of radio keeps its finds (private radio's for the run only, by default), so the find
-  still says it after a restart. Where it can't listen (the detector isn't downloaded, the receiver is busy), adding
-  the find as a station is what lets Wavescribe hear it.
+  Mac. It keeps no words and no sound. It loads no model but the speech/music detector's (only
+  where that is on this Mac already), never one to tell a language. What it learnt is held in
+  memory for this run, and whether it heard speech or music, with the language it sounds like,
+  is kept with the find, as long as that kind of radio keeps its finds (private radio's for
+  the run only, by default), so the find still says it after a restart. Where it can't listen
+  (the detector isn't downloaded, the receiver is busy), adding the find as a station is what
+  lets Wavescribe hear it.
 
 What it costs on an M1 Max: about 0.55 s of one core for an FM probe (7 % of a core while it
 runs, the RDS decoder included), 0.3 s for a narrow one, 7 ms for the detector, and 17 MB once
@@ -1893,7 +2023,7 @@ The demodulators are Wavescribe's own (numpy and scipy, `dsp/`):
   CTCSS tones removed, a noise squelch that opens when someone transmits whatever their level
   and shuts with the carrier.
 - **AM** for aircraft: an envelope detector with automatic gain, and a carrier squelch. Medium
-  wave, which is AM too, is below what the receiver tunes ([Known limits](#known-limits)).
+  wave and shortwave stations use it too ([Medium wave and shortwave](#medium-wave-and-shortwave)).
 
 When a channel's squelch is closed the page shows "channel quiet" instead of silence.
 
@@ -2082,7 +2212,12 @@ the same one. `languages` narrows the choice to the
 ones you expect, which helps with short and noisy utterances. Speech clearly in none of them is
 still taken as the language heard, because told the wrong language Whisper translates instead of
 transcribing. Language `auto` needs a Whisper model (`uv run wavescribe models fetch
-whisper-large-v3-turbo`). A watch with one language works with any model.
+whisper-large-v3-turbo`). A watch with one language works with any model. Below 30 MHz (medium
+wave and shortwave) noise is loud between voices, and `radio tune` and each band's
+`auto_note` there say so where the language is chosen: "With the language left to be detected, noise
+can come out as words that weren't said." With no language given and no default one (the one
+said to be on the air at the first run), adding or tuning a station asks which one (code
+`language`).
 
 **What is kept.** A watch takes the strictest class of any channel in its window, with the same
 confirmation. Its catches are kept as long as text of that class, with the words heard in each
@@ -2172,8 +2307,7 @@ emissions: the same radio a few rooms away shows as one channel. To test a watch
   that keeps nothing).
 
 If the receiver is overloaded anyway, the watch still catches the transmission on its channel
-and marks it as overloaded (`overload`). From another room its words come out close to what was
-said; in the same room it is caught, but its words may be missing: an overloaded receiver
+and marks it as overloaded (`overload`), but its words may be missing: an overloaded receiver
 distorts what it hears. The watch's status says "A very strong signal nearby
 overloaded Receiver A. Move the radio further away, or lower the gain in Radio → My setup, under
 the receiver's Details.",
@@ -2238,11 +2372,12 @@ defaults:
   ([You decide what is kept](#you-decide-what-is-kept)) and never hold what was said: an FM find keeps only what the station sends about itself
   (its RDS name, programme type and radiotext).
 - **Digital signals aren't decoded.** Wavescribe has no digital decoder, for public services
-  (DAB, DVB-T, ADS-B) or any other, so a digital signal gives no sound and no words. It is a find
-  like any other: the frequency and time at which it was seen are kept, by default as long as
-  broadcast stations' transcripts, and you can name it. Radio never offers to play or add one;
-  `wavescribe radio tune` and `radio hear` (or the API) still tune one, asking nothing, because
-  a band plan can be wrong where you are: the analogue demodulators only make noise from it.
+  (DAB, DVB-T, ADS-B) or any other, so a digital signal gives no words, and what you hear of it
+  is noise. It is a find like any other: the frequency and time at which it was seen are kept,
+  by default as long as broadcast stations' transcripts, and you can name it. Hear it plays one
+  as an ordinary radio would, asking nothing, with "Digital radio: it will sound like noise;
+  Wavescribe has no decoder for it." beside the button: a band plan can be wrong where you are.
+  Radio never offers to add, watch or keep one, and Hear whoever talks skips one and counts it.
 - Wavescribe's receivers only receive: it has no code that transmits with them. A mesh output
   is separate from them. It hands an alert to a Meshtastic® node, and the node sends it
   ([FEED.md](FEED.md#push-outputs)).
@@ -2573,7 +2708,8 @@ Corrections and pull requests on any of these are welcome.
   them differently, so their type can be named wrongly; `pty`, the number, is always given.
 - **RDS: EON and the programme item number aren't read** (what a station says about other
   networks, and when the programme on now was planned to start).
-- **No SSB or CW**, so amateur radio means FM repeaters and simplex. No DAB, HD Radio, DMR,
+- **No SSB or CW**, so amateur radio means FM repeaters and simplex, and below 30 MHz only AM
+  broadcast and CB (NFM in Europe, AM elsewhere) are heard as words. No DAB, HD Radio, DMR,
   TETRA or other digital voice.
 - **Speech recognition on aircraft and handheld radio audio is likely poor:** the models were
   trained on cleaner speech.
@@ -2582,10 +2718,10 @@ Corrections and pull requests on any of these are welcome.
   broadcast FM up to 1.08 MHz either side of the receiver's centre (2.16 MHz), narrow channels
   up to 1.14 MHz (2.28 MHz; a watch, 2.25 MHz from its first channel to its last). Stations
   further apart need another receiver.
-- **24-1766 MHz only** with the R820T and R828D tuners of most dongles (other tuners:
-  [Tuners and antennas](#tuners-and-antennas)). Medium wave and shortwave (below 24 MHz) need
-  the V4's built-in HF upconverter and a long wire antenna; Wavescribe doesn't support them (nor
-  the V3's direct sampling).
+- **0.5-1766 MHz with an RTL-SDR Blog V4 or V4L, 24-1766 MHz with other dongles** (other
+  tuners: [Tuners and antennas](#tuners-and-antennas)). Long wave isn't reached, and the V3's
+  direct sampling and outside upconverters aren't supported yet
+  ([Medium wave and shortwave](#medium-wave-and-shortwave)).
 - RDS needs a stronger signal than audio does. A whip antenna indoors names the strongest
   stations only; an outdoor antenna names most of them.
 - Scans are a snapshot. Watch for a few minutes, and scan at different times of day.

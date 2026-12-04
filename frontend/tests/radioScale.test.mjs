@@ -1,7 +1,9 @@
 // The Radio screen's geometry: the log ruler, the receivers' windows on it, the lanes beside
 // them, a lane's own scale, and the time axis of a waterfall.
 import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
 import { test } from "node:test";
+import { elements, page, render } from "./render.mjs";
 import {
   CAP_PX,
   DESK,
@@ -22,6 +24,9 @@ import {
   rulerEnds,
   timeLabels,
   timeMap,
+  underShortwave,
+  unnamed,
+  viewOver,
   windowBox,
 } from "../src/radio/scale.ts";
 
@@ -334,6 +339,21 @@ test("a view never runs past the scale's ends, however far it is scrolled", () =
   assert.equal(clampView(ENDS, { z: 1, c: 5 }), null);
 });
 
+test("scrolled to either end, the ruler still draws the view zoomed in", () => {
+  // the ends a shortwave receiver gives, where rounding once put the view a hair past them and the
+  // ruler drew the whole scale while the view stayed zoomed: the wheel looked dead there
+  for (const ends of [[0.5, 1766], [0.5, 2200], [24, 1766], ENDS])
+    for (const z of ZOOMS.slice(1))
+      for (const dl of [-100, 100]) {
+        const v = panView(ends, { z, c: Math.log(100) }, dl),
+          [a, b] = viewSpan(ends, v);
+        assert.ok(a >= ends[0] && b <= ends[1], `${ends} ×${z} ${dl}: ${a}–${b}`);
+        assert.deepEqual(makeRuler(800, DESK, ends, [a, b]).view, [a, b]);
+        // and the wheel moves it back from there
+        assert.notDeepEqual(viewSpan(ends, panView(ends, v, -dl / 10)), [a, b]);
+      }
+});
+
 test("zoomed in, the ruler places the part in view over the whole run, and what lies outside past its ends", () => {
   const v = { z: 4, c: Math.log(100) };
   const [a, b] = viewSpan(ENDS, v);
@@ -379,6 +399,24 @@ test("zoomed in, the ticks come finer and stay apart, numbered round and never c
   // the whole scale keeps its usual ticks
   const whole = rulerTicks(makeRuler(800), ENDS);
   assert.ok(whole.some((t) => t.label === "100") && whole.some((t) => t.label === "1000"));
+  assert.ok(!whole.some((t) => t.mhz < LO), "nothing below 24 where no receiver reaches it");
+  // reaching medium wave and shortwave, 1, 3 and 10 are numbered too, as My setup's column has
+  // them: the two agree on every number they share
+  const hf = [0.5, HI];
+  const low = rulerTicks(makeRuler(800, undefined, hf), hf);
+  for (const n of [1, 3, 10])
+    assert.ok(
+      low.some((t) => t.mhz === n && t.label === String(n)),
+      `${n} MHz is numbered`,
+    );
+  const column = /const TICKS = \[([^\]]+)\]/
+    .exec(readFileSync(new URL("../src/radio/setup/Column.tsx", import.meta.url), "utf8"))[1]
+    .split(",")
+    .map(Number);
+  assert.deepEqual(
+    low.filter((t) => t.label).map((t) => t.mhz),
+    column.filter((n) => n >= hf[0] && n <= hf[1]),
+  );
 });
 
 test("a receiver's window outside the view comes to a point at the edge it lies past", () => {
@@ -408,6 +446,43 @@ test("the view says what it shows, for a screen reader", () => {
   assert.match(viewWords(ENDS, v), /^4 times closer: \d+ to \d+ MHz$/);
 });
 
+test("below 30 MHz the whole scale names medium wave, and shortwave as one, which comes closer to its metre bands; the rest of HF is named closer in, dim and unnamed here", () => {
+  // shortwave's bands, 2.3 to 26.1 MHz, on a scale from 0.5 to 1766 MHz: the closest view that
+  // shows them all, with room to spare
+  const ends = [0.5, 1766];
+  const v = viewOver(ends, 2.3, 26.1);
+  assert.equal(v.z, 2);
+  const [lo, hi] = viewSpan(ends, v);
+  assert.ok(lo < 2.3 && hi > 26.1, `${lo} to ${hi}`);
+  // a stretch wider than any closer view: the whole scale
+  assert.equal(viewOver(ends, 1, 1000), null);
+  // the whole scale: neither a metre band nor an amateurs' band named; 2 times closer: the metre
+  // band; 4 times and closer: both; one chosen (from Go to, a find) named on the whole scale;
+  // medium wave named at every zoom
+  for (const [z, sw, ham] of [
+    [1, true, true],
+    [2, false, true],
+    [4, false, false],
+    [8, false, false],
+  ]) {
+    assert.equal(unnamed("sw-49m", z, null), sw, `49 m at ${z}`);
+    assert.equal(unnamed("20m", z, null), ham, `20 m at ${z}`);
+    assert.equal(unnamed("mw", z, null), false, `medium wave at ${z}`);
+  }
+  assert.equal(unnamed("20m", 1, "20m"), false);
+  assert.equal(unnamed("sw-49m", 1, "sw-49m"), false);
+  // gathered under Shortwave on the whole scale only
+  assert.equal(underShortwave("sw-49m", 1), true);
+  assert.equal(underShortwave("sw-49m", 2), false);
+  assert.equal(underShortwave("20m", 1), false);
+  const map = readFileSync(new URL("../src/radio/Map.tsx", import.meta.url), "utf8");
+  assert.match(
+    map,
+    /onClick=\{\(\) => setTold\(viewOver\(ENDS, L\.b\.start_mhz, L\.b\.stop_mhz\)\)\}/,
+  );
+  assert.match(map, /<span className="nt">Shortwave<\/span>/);
+});
+
 test("a look's stretch, tens of MHz in a lane while it sweeps, gets numbers far enough apart", () => {
   const t = laneTicks(87.4, 108.1, 180);
   assert.ok(t.length >= 3);
@@ -416,5 +491,57 @@ test("a look's stretch, tens of MHz in a lane while it sweeps, gets numbers far 
   assert.ok(
     t.every((x) => /^\d+(\.5)?$/.test(x.label)),
     t.map((x) => x.label).join(" "),
+  );
+});
+
+test("every band is drawn as one that can be heard, digital radio too: none outlined as unheard", async () => {
+  const { rulesWith } = await import("./kindTable.mjs");
+  const { Dial } = await page("radio/Map.tsx");
+  const { S } = await page("lib/live.ts");
+  const was = S.kindRules;
+  S.kindRules = rulesWith();
+  const band = (id, privacy, start_mhz, stop_mhz) => ({
+    id,
+    label: id,
+    name: id,
+    start_mhz,
+    stop_mhz,
+    mode: "wfm",
+    privacy,
+    tunable: true,
+    group: "broadcast",
+  });
+  const noop = () => {};
+  const drawn = render(Dial, {
+    bands: [band("Digital", "digital", 174, 240), band("FM", "broadcast", 87.5, 108)],
+    receivers: [],
+    colours: {},
+    centres: {},
+    phases: {},
+    jobs: {},
+    counts: {},
+    kept: {},
+    names: () => [],
+    marks: [],
+    looks: {},
+    looking: {},
+    onForget: noop,
+    sel: null,
+    onSel: noop,
+    tip: () => "",
+    onHear: noop,
+    onTravel: noop,
+    onCancel: noop,
+    onRows: noop,
+    quiet: () => null,
+    hearsNothing: new Set(),
+  });
+  S.kindRules = was;
+  const labels = elements(drawn, "div").filter((d) => /\brd-blab\b/.test(d.class ?? ""));
+  assert.equal(labels.length, 2);
+  const classes = [...drawn.matchAll(/class="([^"]*)"/g)].map(([, c]) => c.split(" "));
+  assert.deepEqual(
+    classes.filter((c) => c.includes("unheard")),
+    [],
   );
 });

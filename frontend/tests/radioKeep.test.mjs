@@ -45,6 +45,37 @@ test("a frequency a receiver covers: written by whichever covers it, B as the fa
   });
 });
 
+test("on a band where voice is single sideband, Keep says the band's note above Add as a station, listening only first; text can still be chosen", () => {
+  // the server's note for 20 m (bandplan.SSB_NOTE), as the band carries it
+  const note =
+    "Voices here are sent in a way that can't be turned into speech here yet (single sideband): you'll hear a garbled hiss, not words.";
+  assert.equal(keepMark(at({ voice: note })).voice, note);
+  assert.equal("voice" in keepMark(at()), false);
+  assert.equal("voice" in keepMark(at({ voice: null })), false);
+  // the band's note on a detected language (auto_note, below 30 MHz) rides on the mark the same way
+  const auto =
+    "With the language left to be detected, noise can come out as words that weren't said.";
+  assert.equal(keepMark(at({ auto })).auto, auto);
+  assert.equal("auto" in keepMark(at({ auto: null })), false);
+  const src = (f) => readFileSync(new URL(`../src/${f}`, import.meta.url), "utf8");
+  // both screens give Keep the band's own note
+  for (const f of ["radio/Panel.tsx", "radio/List.tsx"])
+    assert.match(
+      src(f),
+      /band: band \? bandLabel\(band\) : null,\s+voice: band\?\.note \?\? null,/,
+      f,
+    );
+  const keep = src("shell/KeepDialog.tsx");
+  // listening only is where it starts; the same choice of what it does stays open
+  assert.match(keep, /useState<string>\(mark\?\.voice \? "listen" : startMode\(home\)\)/);
+  // the note sits above what Keep will do and its button
+  assert.ok(
+    keep.indexOf('<p className="m-hint keep-voice">{mark.voice}</p>') <
+      keep.indexOf('<p className="keep-says"'),
+  );
+  assert.ok(keep.indexOf('<p className="keep-says"') < keep.lastIndexOf("Add as a station\n"));
+});
+
 test("none covering it: a free receiver goes there, else one that may move; none at all, nothing to keep", () => {
   assert.equal(keepMark(at({ cover: null, free: "c" })).device, "c");
   assert.equal(keepMark(at({ cover: null, free: "c" })).note, "C goes there to write it.");

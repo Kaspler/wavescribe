@@ -73,6 +73,11 @@ HEARD_KEYS = {
     "seen",
     "passes",
     "missing",
+    "listen_first",
+    "sidebands",
+    "note",
+    "wide",
+    "hear_note",
     "device",
 }
 CATCH_KEYS = {

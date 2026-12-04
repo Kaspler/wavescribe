@@ -36,21 +36,33 @@ import {
   type HearAsk,
   hearsWords,
   nearestOffer,
+  openSquelch,
+  squelchStep,
 } from "../radio/ear";
+import { OpenSquelch, SubLine } from "./BarLine";
 import { goTo } from "../radio/goto";
 import { hearByRules } from "../radio/hearAsk";
 import { HearAskDialog } from "../radio/HearAskDialog";
 import { chooseStep, STEP_TOPIC, stepNow, stepped, stepsThere } from "../radio/steps";
-import { stepOf as stepValue } from "../radio/tune";
+import { stepOf as stepValue, stepReach } from "../radio/tune";
+import { reachOf } from "../lib/reach";
 import { ear, type Policies } from "../radio/data";
 import { focusAfterKeep, keepMark } from "../radio/keepMark";
 import { openNow } from "../lib/kinds";
-import { UNLISTED } from "../radio/offers";
+import { hearNote, UNLISTED } from "../radio/offers";
 import { openKeep } from "../shell/keep";
 // a frequency in the same words as the Radio screen names it (446.00625, 92.35)
-import { fmtMhz, policiesOf } from "../radio/words";
+import { fmtMhz, mhzWords, policiesOf } from "../radio/words";
 import { Icon } from "./Icon";
-import { type BarRefusal, barView, earName, edgeWords, isTrial, trialNow } from "./playingBar";
+import {
+  type BarRefusal,
+  barView,
+  earName,
+  edgeWords,
+  isTrial,
+  opensAt,
+  trialNow,
+} from "./playingBar";
 import { BAR_SAID_TOPIC, barSaid, barSay } from "./barSaid";
 import { keepHere, loanLine } from "../radio/loan";
 import { SaveHere } from "../radio/SaveHere";
@@ -62,7 +74,11 @@ import "./nowPlaying.css";
 type Info = {
   bands: Band[];
   policies: Policies;
-  receivers?: { stations?: { id: string; mhz: number }[] }[];
+  receivers?: {
+    id: string;
+    tunes_mhz?: number[][];
+    stations?: { id: string; mhz: number }[];
+  }[];
 };
 let info: Info | null = null;
 let asking: Promise<Info | null> | null = null;
@@ -129,7 +145,7 @@ const tuneOf = (e: Ear, band: Band | null) => {
 /** Where `n` steps from the ear go by the step chosen (radio/steps.ts), or null at an end. */
 function stepOf(e: Ear, band: Band | null, n: number): number | null {
   const { mode, b } = tuneOf(e, band);
-  return stepped(e.mhz, n, b, mode);
+  return stepped(e.mhz, n, b, mode, stepReach(info?.receivers ?? [], e.receiver));
 }
 
 export function NowPlaying() {
@@ -198,6 +214,7 @@ export function NowPlaying() {
     steps: e ? { down: stepOf(e, band, -1), up: stepOf(e, band, 1) } : { down: null, up: null },
     // the class at the station nearest as the band plan says it: none offered until it is known
     hears: e ? hearsWords(e) : null,
+    hearNote: e ? hearNote(rules, e.privacy) : null,
     nearest:
       e && info
         ? nearestOffer(
@@ -231,7 +248,7 @@ export function NowPlaying() {
     const b = x.scan && x.band && info ? info.bands.find((y) => y.id === x.band) : null;
     if (b) return bandLabel(b);
     const n = earName(x, (id) => S.byId[id]?.name ?? null),
-      f = `${fmtMhz(x.mhz, x.mode)} MHz`;
+      f = mhzWords(x.mhz, x.mode, x.band);
     return n ? `${n} · ${f}` : f;
   };
   // asks the server for the last ear again, for Hear again and Back to live: whoever talks on the
@@ -270,7 +287,7 @@ export function NowPlaying() {
       return setEdge({ mhz: e.mhz, text: edgeWords(n, band ? bandLabel(band) : null) });
     act(() =>
       ear
-        .hear({ mhz: to, mode: e.mode, acknowledge: false })
+        .hear({ mhz: to, mode: e.mode, acknowledge: false, ...squelchStep(e.mhz, to, e.mode) })
         .catch((err) => setRefusal(refusalOf(to, err))),
     );
   };
@@ -351,6 +368,7 @@ export function NowPlaying() {
       mode: e.mode,
       cls: e.privacy ?? UNLISTED,
       band: band ? bandLabel(band) : null,
+      auto: band?.auto_note ?? null,
       name: earName(e, () => null),
       cover: e.receiver,
       lent,
@@ -375,10 +393,28 @@ export function NowPlaying() {
   // a frequency typed over the bar's: heard by the rules of a click (radio/hearAsk.ts), the one
   // panel asked where it needs one, what can't play said here
   const hearTyped = (text: string) => {
-    const g = goTo(text, []);
+    // read as Go to reads it, but whether a receiver reaches it is the server's to say, in its own
+    // words: the page only offers the kHz the same digits name (a broadcast channel below 30 MHz,
+    // or where only the kHz is in reach), never taken unasked
+    const bands = info?.bands ?? [];
+    const g = goTo(text, [], bands);
     setDraft(null);
     if (!g || !e) return;
     if ("error" in g) return barSay(g.error);
+    // the kHz offered only where a receiver here reaches it; with none known, as the digits read
+    const rxs = info?.receivers ?? [];
+    const reached = rxs.length
+      ? goTo(
+          text,
+          rxs.map((r) => reachOf(r.tunes_mhz)),
+          bands,
+        )
+      : g;
+    const offer = reached?.offer;
+    const khz = offer ? +(offer.mhz * 1000).toFixed(3) : 0;
+    const goThere = offer ? { label: "Go there", run: () => hearTyped(`${khz}k`) } : undefined;
+    const offered = offer ? (offer.words ?? `If you meant ${khz} kHz, type ${khz}k.`) : "";
+    let spoke = false;
     const b = info ? (bandAt(info.bands, g.mhz) ?? null) : null,
       mode = b?.mode ?? e.mode,
       f = fmtMhz(g.mhz, mode);
@@ -393,13 +429,20 @@ export function NowPlaying() {
             return earRefusalOf(req.mhz, err as Parameters<typeof earRefusalOf>[1]);
           }
         },
-        say: barSay,
+        // the server's sentence, then the offer beside it
+        say: (t) => {
+          spoke = true;
+          barSay(offered ? `${t} ${offered}` : t, undefined, goThere);
+        },
         remember: (take) => {
           v1("POST", "/api/v1/radio/ear/take", { body: { take } }).catch(() => {});
         },
       },
       { mhz: g.mhz, mode, acknowledge: false, label: f, f, name: null, kind: b?.privacy ?? null },
-    );
+    ).then(() => {
+      // it plays: the offer alone
+      if (offered && !spoke) barSay(offered, undefined, goThere);
+    });
   };
   // ↑ ↓ step what is heard (Shift: ten), from anywhere a control doesn't use them first (a
   // receiver's handle keeps them for its window); Escape, where nothing else takes it, or ⌘.
@@ -532,28 +575,19 @@ export function NowPlaying() {
               v.freq && <span className="np-f">{v.freq}</span>
             )}
           </b>
-          {(v.sub || v.warn || v.note || v.hears || atEdge) && (
-            <span className="np-sub">
-              {v.sub}
-              {v.sub && v.hears && " · "}
-              {v.hears && <span className="np-hears">{v.hears}</span>}
-              {(v.sub || v.hears) && (v.warn || v.note) && " · "}
-              {v.warn && <span className="np-warn">{v.warn}</span>}
-              {v.note && <span className="np-note">{v.note}</span>}
-              {atEdge && (
-                <>
-                  {(v.sub || v.hears || v.warn || v.note) && " · "}
-                  <span className="np-note" role="status">
-                    {atEdge}
-                  </span>
-                </>
-              )}
-            </span>
-          )}
+          <SubLine v={v} atEdge={atEdge} />
           {loan && <span className="np-sub np-loan">{loanLine(loan)}</span>}
           {told && (
             <span className="np-sub np-told" role="status" key={told.n}>
               {told.text}
+              {told.act && (
+                <>
+                  {" "}
+                  <button type="button" className="rd-link" onClick={told.act.run}>
+                    {told.act.label}
+                  </button>
+                </>
+              )}
             </span>
           )}
         </div>
@@ -563,6 +597,18 @@ export function NowPlaying() {
               Hear it
             </Button>
           </div>
+        )}
+        {opensAt(v, e) != null && !v.held && e && (
+          <OpenSquelch
+            busy={busy}
+            press={() =>
+              act(() =>
+                openSquelch((r) => ear.hear(r), e, v.freq ?? "").catch((err) =>
+                  setRefusal(refusalOf(e.mhz, err)),
+                ),
+              )
+            }
+          />
         )}
         {v.nearest && !v.held && (
           <div className="np-near">

@@ -31,6 +31,7 @@ import {
   type View,
   type Where,
   bodyOf,
+  cantWhy,
   everyWords,
   formOf,
   hasVoice,
@@ -207,9 +208,7 @@ export function SummarySchedule({ stations }: { stations: Any[] }) {
           {v.digest && (
             <div className="m-trouble">
               <p>
-                Summaries can't be made now:{" "}
-                {v.digest_code === "no_llm" ? "the model that writes them isn't running" : v.digest}
-                .{" "}
+                Summaries can't be made now: {cantWhy(v)}.{" "}
                 {v.digest_code === "no_store"
                   ? "Start Wavescribe without --no-store."
                   : v.enabled

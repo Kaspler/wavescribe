@@ -683,9 +683,8 @@ def test_a_covered_find_nobody_listens_to_says_why_with_the_receiver_and_the_way
     assert waits(fm)["reason"] == "next"
     busy["a"] = ("held", "is held by a look around")
     assert waits(fm)["words"] == (
-        "Receiver A is held by a look around, so it can't listen to "
-        "this now. Add it as a station to hear it, or free a "
-        "receiver."
+        "Receiver A is held by a look around, so it can't listen to it by itself now. "
+        "Press Hear it to listen yourself, or free a receiver."
     )
     busy["a"] = ("paused", "waits while listening is paused")
     assert waits(fm)["words"] == (
@@ -696,15 +695,14 @@ def test_a_covered_find_nobody_listens_to_says_why_with_the_receiver_and_the_way
     assert waits(wide) == {
         "reason": "needs_keeping",
         "words": (
-            "Among wide signals only FM radio stations are listened to for a moment: add it as a "
-            "station to hear it."
+            "Not listened to by itself: among wide signals only FM radio gets that. Press Hear "
+            "it to listen yourself."
         ),
     }
     k.probes = Prober(lambda: None)  # no music filter on this Mac
     ham = mark(145_500_000, "amateur")
     assert waits(ham)["words"] == (
-        "Telling speech from music needs the music filter, which "
-        "isn't on this Mac: download it under Settings → Languages, "
-        "or add it as a station to hear it."
+        "Not listened to by itself: that needs the music filter (Settings → Languages). "
+        "Press Hear it to listen yourself."
     )
     assert waits(fm)["reason"] == "next"  # an FM station's name needs no model

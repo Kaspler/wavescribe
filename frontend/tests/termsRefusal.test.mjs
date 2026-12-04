@@ -162,9 +162,6 @@ test("the first run: the panel asks there too, the terms open over the journey k
     j,
     /\{!started && termsWait\(\) && \(\s*<p className="jy-terms" role="note">\s*\{TW\.downloadWaits\}/,
   );
-  assert.match(
-    j,
-    /catch\(\(e: Error\) => \{\s+if \(waitsForTerms\(e\)\) throw e;\s+toast\(e\.message\);\s+\}\)/,
-    "refused for the terms, it stays on the step",
-  );
+  // Refused for the terms, the first start's Download stays on the step: downloadAll, in
+  // guideVideos.test.mjs.
 });

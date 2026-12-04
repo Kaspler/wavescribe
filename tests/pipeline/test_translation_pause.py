@@ -407,7 +407,7 @@ def test_alert_rules_read_a_paused_stations_own_words(quick, tmp_path) -> None:
     pipeline.ingest(line(a, "a 1"))
     clock.advance(0.5)  # past the bound
     assert wait_for(lambda: paused(pipeline, "a"))
-    said = line(a, "Corte de água em Vila Nova amanhã.")
+    said = line(a, "Corte de água em Vila Exemplo amanhã.")
     pipeline.ingest(said)
     [alert] = settle(seen)  # the rule read the words as said, untranslated
     assert [h.rule_id for h in said.hits] == ["water"]

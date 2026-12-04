@@ -19,7 +19,7 @@ from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
 from wavescribe import platform
-from wavescribe.config import _BCP47, ConfigError
+from wavescribe.config import _BCP47, ConfigError, SdrDevice
 from wavescribe.dsp import check_tunable, frequency_hz
 from wavescribe.home import DATA_DIR
 from wavescribe.languages import language_name
@@ -54,6 +54,49 @@ class AdminError(ValueError):
 
 class ReceiverRefusal(AdminError, Refusal):
     """A refusal about a receiver, with its ``code`` (wavescribe/refusal.py)."""
+
+
+def refuse_unreached(
+    d: SdrDevice,
+    center_mhz: Any,  # allowed: as a request gave it; a non-number is the stations file's
+    sample_rate: Any = None,  # allowed: as center_mhz
+) -> None:
+    """ReceiverRefusal ``not_reached`` when receiver ``d``'s own tuner doesn't go to
+    ``center_mhz``, and ``path_switch`` when its window there, ``sample_rate`` wide (None: its
+    own), would cross its upconverter's switch. A number that isn't a frequency or a rate is
+    left to the stations file's own check."""
+    from wavescribe.sources import sdr
+
+    try:
+        center_hz = frequency_hz(center_mhz)
+    except ValueError:
+        return
+    try:  # this receiver's own tuner, once known
+        check_tunable(center_hz, sdr.reach(d.serial), f"Receiver {receiver_name(d.id)}")
+    except ValueError as e:
+        raise ReceiverRefusal(sentence(str(e)), "not_reached") from e
+    rate = sample_rate if sample_rate is not None else d.sample_rate
+    if isinstance(rate, int | float) and not isinstance(rate, bool) and rate > 0:
+        refuse_across_switch(d, center_hz, int(rate))
+
+
+def refuse_across_switch(d: SdrDevice, center_hz: int, sample_rate: int | None = None) -> None:
+    """ReceiverRefusal ``path_switch`` when receiver ``d`` centred at ``center_hz`` would take
+    in both sides of its upconverter's switch, of which it hears only one; its window is
+    ``sample_rate`` wide (None: its own)."""
+    from wavescribe.radio.bandplan import mhz_text, one_path
+    from wavescribe.sources import sdr
+
+    s, half = sdr.reach(d.serial).switch_hz, (sample_rate or d.sample_rate) // 2
+    if s is None or one_path(s, center_hz - half, center_hz + half):
+        return
+    raise ReceiverRefusal(
+        f"Receiver {receiver_name(d.id)} at {mhz_text(center_hz / 1e6)} MHz would take in both "
+        f"sides of {mhz_text(s / 1e6)} MHz, where it switches between shortwave and the bands "
+        f"above, and hears only one: centre it below {mhz_text((s - half) / 1e6)} MHz, or at "
+        f"{mhz_text((s + half) / 1e6)} MHz or above.",
+        "path_switch",
+    )
 
 
 class UnknownReceiver(ReceiverRefusal):
@@ -1174,6 +1217,7 @@ _monitors_lock = threading.Lock()
 
 def receivers_view(app: App, scan: bool = False) -> dict[str, Any]:
     from wavescribe.radio import roles as receiver_roles
+    from wavescribe.radio.bandplan import reach_view
     from wavescribe.radio.service import reach_center_mhz, spans
     from wavescribe.settings import DEVICE_OVERRIDE_KEYS
     from wavescribe.sources import sdr
@@ -1192,6 +1236,9 @@ def receivers_view(app: App, scan: bool = False) -> dict[str, Any]:
         devices.append(
             {
                 **device_dict(d),
+                # The gain it runs at where it is tuned now, and why lower than its own: below
+                # 30 MHz the band's measured gain caps it (``bandplan.gain_at``); else None.
+                **_gain_now(dev.config if dev is not None else d),
                 "origin": "page" if d.id in page_devices else "file",
                 "overridden": sorted(
                     k for k in overrides.get(d.id, {}) if k in DEVICE_OVERRIDE_KEYS
@@ -1205,6 +1252,9 @@ def receivers_view(app: App, scan: bool = False) -> dict[str, Any]:
                 "covering": app.keeper.covering_of(d.id),
                 "reconnects": dev.reconnects if dev else 0,
                 "clipped": dev.clipped if dev else None,
+                # Where it can be tuned: its tuner once it has said, medium wave and shortwave
+                # with an upconverter, and the paths a window lies on (bandplan.reach_view).
+                "tuner_reach": reach_view(sdr.reach(d.serial)),
                 "monitoring": d.id in _monitors,
                 "antenna": links.get(d.id),  # the antenna that feeds it, or None
                 # What it is for (radio/roles.py): look, stations or both; and whether by default.
@@ -1440,6 +1490,11 @@ def update_device(
     bad = set(changes) - DEVICE_OVERRIDE_KEYS
     if bad:
         raise AdminError(f"can't change {', '.join(sorted(bad))} here")
+    if changes.get("center_mhz") is not None or changes.get("sample_rate") is not None:
+        # at the centre and width asked for: a wider window alone may cross the switch
+        refuse_unreached(
+            d, changes.get("center_mhz") or d.center_hz / 1e6, changes.get("sample_rate")
+        )
 
     def mutate(data: dict[str, Any]) -> None:
         over = data.setdefault("device_overrides", {}).setdefault(device_id, {})
@@ -1483,8 +1538,15 @@ def update_device(
     return next(x for x in receivers_view(app)["devices"] if x["id"] == device_id)
 
 
+def _gain_now(c: SdrDevice) -> dict[str, object]:
+    from wavescribe.radio.bandplan import device_gain
+
+    gain, capped = device_gain(c)
+    return {"gain_in_use_db": gain, "gain_capped": capped}
+
+
 def _tuning(d: Any) -> tuple[Any, ...]:
-    return d.center_hz, d.gain_db, d.sample_rate, d.ppm
+    return d.center_hz, d.gain_db, d.sample_rate, d.ppm, d.hf_gain_db
 
 
 def refuse_held(app: App, device_id: str) -> None:
@@ -1532,7 +1594,6 @@ def move_receiver(
     sentence saying the others "a station" (``words.told_names``)."""
     from wavescribe.radio import writer
     from wavescribe.radio.service import RadioError
-    from wavescribe.sources import sdr
 
     d = next((x for x in app.config.devices if x.id == device_id), None)
     if d is None:
@@ -1541,10 +1602,7 @@ def move_receiver(
         center_hz = frequency_hz(center_mhz)
     except ValueError as e:
         raise AdminError(sentence(str(e))) from e  # the words every frequency gets
-    try:  # this receiver's own tuner, once known
-        check_tunable(center_hz, sdr.tuner_for(d.serial), f"Receiver {receiver_name(device_id)}")
-    except ValueError as e:
-        raise AdminError(sentence(str(e))) from e
+    refuse_unreached(d, center_mhz)
     refuse_held(app, device_id)
     with app._lock:
         config = app.config
@@ -1701,7 +1759,7 @@ def antennas_view(app: App, setup: Any = None, region: str | None = None) -> dic
     on it (``radio.antennas.receiver_view``). ``region``: the radio view's, else the one in
     effect."""
     from wavescribe.radio import antennas
-    from wavescribe.radio.bandplan import R82XX, TUNERS, region_bands
+    from wavescribe.radio.bandplan import region_bands
     from wavescribe.sources import sdr
 
     setup = setup or antenna_setup(app)
@@ -1710,8 +1768,8 @@ def antennas_view(app: App, setup: Any = None, region: str | None = None) -> dic
     ids = [d.id for d in app.config.devices]
     receivers = {}
     for d in app.config.devices:
-        checked, name = sdr.tuner_found(d.serial)
-        tuner = TUNERS[name] if name is not None else R82XX
+        checked, _ = sdr.tuner_found(d.serial)
+        tuner = sdr.reach(d.serial)  # medium wave and shortwave too, with an upconverter
         receivers[d.id] = antennas.receiver_view(tuner, checked, setup.of(d.id), bands)
     return {
         "antenna_kinds": [k.legacy_view() for k in antennas.kinds().values()],
@@ -1744,7 +1802,7 @@ def antenna_reach(app: App, query: dict[str, str]) -> dict[str, Any]:
     ``range``), and ``not_found`` for a receiver that isn't there."""
     from wavescribe.app import ChangeError, NotFound
     from wavescribe.radio import antennas
-    from wavescribe.radio.bandplan import R82XX, TUNERS, region_bands
+    from wavescribe.radio.bandplan import R82XX, region_bands
     from wavescribe.sources import sdr
 
     def flag(key: str) -> bool | None:
@@ -1782,8 +1840,7 @@ def antenna_reach(app: App, query: dict[str, str]) -> dict[str, Any]:
         device = next((d for d in app.config.devices if d.id == rid), None)
         if device is None:
             raise NotFound(f"There is no receiver {rid!r}.", "not_found")
-        _, name = sdr.tuner_found(device.serial)
-        tuner = TUNERS[name] if name is not None else R82XX
+        tuner = sdr.reach(device.serial)  # medium wave and shortwave too, with an upconverter
     tunes = [(lo / 1e6, hi / 1e6) for lo, hi in tuner.ranges]
     try:
         return antennas.preview(raw, region_bands(app.radio.region()[0]), tunes)

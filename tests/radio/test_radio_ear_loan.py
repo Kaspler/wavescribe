@@ -15,7 +15,8 @@ from pathlib import Path
 import pytest
 
 from tests.support.app import Running
-from tests.support.radio import (  # noqa: F401
+from tests.support.ear import keeping_sound, kept_by_the_ear, listen, sound, station_keeps
+from tests.support.radio import (  # noqa: F401 (fixtures)
     A,
     B,
     power,
@@ -23,7 +24,7 @@ from tests.support.radio import (  # noqa: F401
     sky,
     stations,
 )
-from tests.support.receivers import plug  # noqa: F401
+from tests.support.receivers import plug  # noqa: F401 (a fixture)
 from tests.support.v1 import call, token
 from tests.support.wait import wait_for
 from wavescribe.radio import ear as ears
@@ -89,6 +90,24 @@ def test_a_receiver_that_writes_nothing_is_borrowed_at_once_and_goes_back(tmp_pa
         r.call("DELETE", URL)  # sent back
         wait_for(lambda: sdr.find_device("SIM00002") is None)  # dropped: it opens where saved
         assert r.app.keeper.held_by("b") is None and r.app.running() == {"valley"}
+    finally:
+        r.close()
+
+
+def test_hear_it_keeps_nothing_of_a_broadcast_it_plays(tmp_path: Path) -> None:
+    """Broadcast radio's words and sound are kept by default; what Hear it plays is not."""
+    r = radio_app(tmp_path, stations(devices=(A, B)), ["valley"])
+    try:
+        wait_for(lambda: r.app.running() == {"valley"})
+        keeping_sound(r)
+        before = kept_by_the_ear(r)
+        q = listen(r)
+        assert play(r, mhz=RIVER)["receiver"] == "b"
+        assert all(sound(q, 1.0))  # it plays
+        r.call("DELETE", URL)
+        wait_for(lambda: sdr.find_device("SIM00002") is None)
+        wait_for(lambda: station_keeps(r, "valley"), 30)  # where it would show
+        assert kept_by_the_ear(r) == before
     finally:
         r.close()
 
@@ -337,6 +356,7 @@ def test_the_command_line_hears_by_the_same_rules(
         acknowledge=False,
         receiver=None,
         mode=None,
+        squelch=None,
         keep=False,
         stop=False,
         json=False,

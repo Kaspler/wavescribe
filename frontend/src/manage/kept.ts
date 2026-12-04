@@ -52,12 +52,12 @@ export function keptRow(
   line: string | null;
   found: string | null;
 } {
-  const d = daysOf(textDays as Parameters<typeof daysOf>[0]);
+  const d = daysOf(typeof textDays === "number" || textDays === "never" ? textDays : null);
   const value = String(daysValue(d));
   const hearable = heardEver(rules, cls);
   const keep = hearable
     ? KEEP
-    : KEEP.map(([k, l]) => [k, k === "never" ? "Not kept" : l] as [string, string]);
+    : KEEP.map(([k, l]): [string, string] => [k, k === "never" ? "Not kept" : l]);
   const options =
     keep.some(([k]) => k === value) || d === null
       ? keep

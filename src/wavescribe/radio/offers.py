@@ -6,19 +6,23 @@ Wavescribe forbids nothing a person can confirm. Every act on every kind is open
 the person has confirmed that kind's act (radio/confirmations.py: ``listen``, ``keep_more``,
 ``send_out``), with the kind's warning beside the tick (radio/kinds.py ``warning``); defaults
 stay cautious and nothing is confirmed for them. What a fact rules out stays ruled out and is
-said as one: digital radio has no decoder here, so it gives no sound and no words, though a
-digital signal is a find like any other.
+said as one: digital radio has no decoder here, so it gives no words, and nothing of it is
+added, watched or kept, though a digital signal is a find like any other. Any frequency a
+receiver reaches can be heard by hand, digital radio too: it sounds like noise, and the note
+beside Hear it says so.
 
 Per kind:
 - ``offers``: ``add`` (add a frequency as a station), ``hear`` (Hear it, the hand tuner),
   ``scan`` (a sweep or a look around: where signals are, never what they carry), ``watch`` (a
   band watch), ``ear`` (offered as the nearest station, and listened to for a moment to say
-  how it sounds), ``caught`` (Read's *Caught on the air*). Each ``{now, after, fact, setting}``:
+  how it sounds), ``caught`` (Read's *Caught on the air*). Each ``{now, after, fact, setting,
+  note}``:
   ``now``, whether it may be done now; ``after``, the act that gives it (None: open to everyone,
   or confirmed already); ``fact``, why it can't be, whatever is confirmed (None: it can);
   ``setting``, when one of the person's settings closes it now (private radio's Caught on the
   air once keeping more is confirmed but its words are kept no days), the sentence that says so
-  and where to change it (None otherwise).
+  and where to change it (None otherwise); ``note``, a sentence that goes beside the act where
+  it is offered (digital radio's ``hear``: ``DIGITAL_NOTE``), or None.
 - ``marks_quiet``: whether its marks show only as seen on the dial now, never as active, until
   listening to it is confirmed (``QUIET_UNTIL_CONFIRMED``; radio/marking.py reads the same).
 - ``kept``: ``line``, what is kept now in a few words (Events, a kept station, the ear);
@@ -36,6 +40,8 @@ from typing import Any
 from wavescribe.radio import bandplan, confirmations
 
 DIGITAL_FACT = "Wavescribe doesn't decode digital radio: it shows that a signal is there."
+DIGITAL_NOTE = "Digital radio: it will sound like noise; Wavescribe has no decoder for it."
+WIDE_NOTE = "A wide signal that isn't FM radio: you'll hear what an FM or AM radio makes of it."
 NOTHING_TO_KEEP = (
     f"{DIGITAL_FACT} It gives no words or sound to keep: only the frequency and "
     "time of each find, for as many days as you set."
@@ -48,14 +54,22 @@ WORDS_NOT_KEPT = "Its words aren't kept now: set how long under What's kept."
 
 
 def _offer(
-    now: bool, after: str | None = None, fact: str | None = None, setting: str | None = None
+    now: bool,
+    after: str | None = None,
+    fact: str | None = None,
+    setting: str | None = None,
+    note: str | None = None,
 ) -> dict[str, Any]:
-    return {"now": now, "after": after, "fact": fact, "setting": setting}
+    return {"now": now, "after": after, "fact": fact, "setting": setting, "note": note}
 
 
-def _listening(kind: str) -> dict[str, Any]:
-    """Hearing a kind: open, after its ``listen``, or (digital) not possible."""
+def _listening(kind: str, act: str) -> dict[str, Any]:
+    """Listening to a kind by ``act``: open, or after its ``listen``. Digital radio is heard
+    only by hand (``hear``), with its note: adding, watching and the ear's moment listen for
+    words, which it never gives."""
     if kind == "digital":
+        if act == "hear":
+            return _offer(True, note=DIGITAL_NOTE)
         return _offer(False, fact=DIGITAL_FACT)
     if confirmations.asks(kind, "listen"):
         return _offer(confirmations.confirmed(kind, "listen"), "listen")
@@ -77,10 +91,18 @@ def _caught(kind: str) -> dict[str, Any]:
     return _offer(now, "keep_more")
 
 
+def hear_note(kind: str | None, *, wide: bool, fm: bool) -> str | None:
+    """The note beside a find's Hear it (its ``hear_note``): a wide signal that isn't FM radio
+    (``fm``: heard as wide FM, in a broadcast FM band) is heard in narrow FM or AM, which make
+    what they can of it. None for a narrow one, FM radio, and digital radio, whose kind's own
+    note says it (``DIGITAL_NOTE``, on its ``hear``): one sentence, one home."""
+    return WIDE_NOTE if wide and not fm and kind != "digital" else None
+
+
 def marks_quiet(kind: str) -> bool:
     """Whether ``kind``'s marks show only as seen on the dial now: quiet until listening to it
     is confirmed."""
-    return kind in QUIET_UNTIL_CONFIRMED and not _listening(kind)["now"]
+    return kind in QUIET_UNTIL_CONFIRMED and not _listening(kind, "hear")["now"]
 
 
 def kept_line(kind: str) -> str:
@@ -112,7 +134,7 @@ def offer(kind: str, act: str) -> dict[str, Any]:
         return _caught(kind)
     if act not in OFFERS:
         raise ValueError(f"{act!r} isn't one of {OFFERS}")
-    return _listening(kind)
+    return _listening(kind, act)
 
 
 def found_line(kind: str) -> str | None:

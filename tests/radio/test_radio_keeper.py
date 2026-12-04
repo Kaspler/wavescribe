@@ -121,6 +121,7 @@ def test_a_move_hands_over_what_it_leaves_to_a_receiver_that_hears_it(
         (98_000_000, "looks like Hz"),
         (float("inf"), "give a frequency in MHz"),
         (2000.0, "tunes"),
+        (0.3, "long wave"),
         ("98", None),  # a number in a string is one, as everywhere a frequency is given
         (True, "give a frequency in MHz"),
     ],
@@ -145,7 +146,7 @@ def test_the_keeper_places_each_receiver_only_where_its_own_tuner_can_be_set(
 ) -> None:
     """What the keeper places by (a take-over, the assignment) knows each tuner once the
     dongle has said it: an E4000's gap included, not an R820T's range for all."""
-    from wavescribe.radio.bandplan import TUNER_RANGE_HZ, TUNERS
+    from wavescribe.radio.bandplan import R82XX, TUNERS
 
     monkeypatch.setenv("FAKE_RTL_TUNERS", "SIM00002=Elonics E4000")
     r = radio_app(tmp_path, stations(devices=(A, B)), [])
@@ -154,7 +155,7 @@ def test_the_keeper_places_each_receiver_only_where_its_own_tuner_can_be_set(
         rs = {x.id: x for x in r.app.keeper.receivers(r.app.config)}
         gap = ((52_000_000, 1_100_000_000), (1_250_000_000, 2_200_000_000))
         assert rs["b"].tunes == TUNERS["E4000"].ranges == gap
-        assert rs["a"].tunes == (TUNER_RANGE_HZ,)  # not said yet: as an R820T
+        assert rs["a"].tunes == R82XX.ranges  # not said yet: as an R820T
         status, answer = r.call("POST", "/api/manage/receivers/b/move", {"center_mhz": 1175.0})
         assert status == 400 and "tunes" in answer["error"], answer  # a gap: refused, said
     finally:

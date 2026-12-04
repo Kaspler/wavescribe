@@ -292,6 +292,19 @@ def level(fit: str, cost_db: float | None, cls: str, place_db: float) -> tuple[s
     return lvl, score
 
 
+# Below it, an antenna not made for the band has brought a strong station in, but none has been
+# measured to do it every time: possible at best.
+HF_MHZ = 30.0
+
+
+def _level_at(p: Point, f_mhz: float, cls: str, place_db: float) -> tuple[str, float | None]:
+    """``level`` for point ``p`` at ``f_mhz``, held at possible below ``HF_MHZ`` unless tuned."""
+    lvl, score = level(p.fit, p.cost_db, cls, place_db)
+    if f_mhz < HF_MHZ and p.fit != TUNED and lvl == LIKELY:
+        lvl = POSSIBLE
+    return lvl, score
+
+
 def samples(lo: float, hi: float, n: int = 7) -> list[float]:
     """Where a band is tried: its middle, or for one more than 5 % wide the middles of ``n``
     equal stretches across it (never its very edges, which it shares with its neighbours)."""
@@ -409,7 +422,7 @@ def band_reach(
     best: tuple[tuple[int, int, float], str, float | None, Point, float] | None = None
     for f in tried:
         p = point(shape, f)
-        lvl, score = level(p.fit, p.cost_db, cls, building_loss_db(place, f, coated))
+        lvl, score = _level_at(p, f, cls, building_loss_db(place, f, coated))
         key = (_RANK[lvl], _FIT_RANK[p.fit], -math.inf if score is None else score)
         if best is None or key > best[0]:
             best = (key, lvl, score, p, f)
@@ -419,7 +432,7 @@ def band_reach(
     # the place; a strong band that comes in anyway, and one held back by neither, say the
     # band's own line.
     as_made = level(TUNED, 0.0, cls, building_loss_db(place, f, coated))[0]
-    outside = level(p.fit, p.cost_db, cls, 0.0)[0]
+    outside = _level_at(p, f, cls, 0.0)[0]
     not_made = p.fit in (DEAF, UNKNOWN) or (
         p.fit == OFF and not (cls == "strong" and lvl == LIKELY)
     )
@@ -453,7 +466,7 @@ def _any_length(
             best: tuple[tuple[int, float], str, float | None] | None = None
             for f in tried:
                 p = point(s, f)
-                lvl, score = level(p.fit, p.cost_db, cls, place_db(f))
+                lvl, score = _level_at(p, f, cls, place_db(f))
                 key = (_RANK[lvl], -math.inf if score is None else score)
                 if best is None or key > best[0]:
                     best = (key, lvl, score)

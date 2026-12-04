@@ -150,3 +150,24 @@ export function useCoverReturns(
   }, [receivers]);
   return news;
 }
+
+/** Stay here: the free receiver (`free`) moved to `mhz`, busy while it moves; with none free,
+ * `noFree` says so. */
+export function useStayHere(
+  free: string | null | undefined,
+  mhz: number,
+  move: (rx: string, mhz: number) => Promise<unknown>,
+  noFree: () => void,
+): [boolean, () => Promise<void>] {
+  const [staying, setStaying] = useState(false);
+  const stayHere = async () => {
+    if (!free) return noFree();
+    setStaying(true);
+    try {
+      await move(free, mhz);
+    } finally {
+      setStaying(false);
+    }
+  };
+  return [staying, stayHere];
+}

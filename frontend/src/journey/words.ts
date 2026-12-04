@@ -338,6 +338,29 @@ export function modelCards(jobs: Job[], picks: Record<string, string[]>): ModelC
 export const cardWays = (c: ModelCard): string | null =>
   anotherWay({ declined: false, sources: [...new Set(c.uses.flatMap((j) => j.sources || []))] });
 
+/** The jobs a card's tick switches at the server, which keeps the switch (the picks are the
+ * page's): ticked, those of `only` switched off come back on; unticked, those that can be switched
+ * off are, unless another model than the card's (`id`) is picked for them. */
+export const cardFlips = (
+  only: Job[],
+  on: boolean,
+  id: string,
+  picks: Record<string, string[]>,
+): Job[] =>
+  only.filter(
+    (j) =>
+      j.declinable && (on ? j.declined : !j.declined && !(picks[j.id] || []).some((x) => x !== id)),
+  );
+
+/** The button under a card that opens each job's own choice (`apart` once open, to close it):
+ * `common`, how many models all its jobs can use, the "or" when they are offered above it. */
+export const apartWords = (apart: boolean, common: number): string =>
+  apart
+    ? "Choose together"
+    : common > 1
+      ? "Or choose for each separately"
+      : "Choose for each separately";
+
 /** The models chosen to start with: each job's recommended ones not on this Mac yet, for every
  * job not declined. */
 export function startPicks(jobs: Job[]): Record<string, string[]> {

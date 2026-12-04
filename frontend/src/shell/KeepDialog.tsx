@@ -25,12 +25,12 @@ import {
 } from "../components/ui";
 import { Icon } from "../components/Icon";
 import { needAt } from "../lib/needs";
-import type { ConfirmRadioKind } from "../lib/api-types";
+import { confirmKind } from "../lib/confirmations";
 import { type Any, ApiError, v1 } from "../lib/http";
 import { knownLangs, readerLang, refreshPage } from "../manage/api";
 import { Refusal } from "../manage/Refusal";
 import { refused } from "../manage/refusals";
-import { addedToast } from "../manage/added";
+import { addedToast, keptToast } from "../manage/added";
 import { FollowWord, HOME_LINE, HomeChoiceEdit, saveHome, useHome } from "../manage/home";
 import { SpokenField } from "../manage/SpokenField";
 import { spokenFields } from "../manage/spokenLang";
@@ -64,7 +64,7 @@ import {
   keepMissing,
   keepSays,
   keptOnAir,
-  moveWords,
+  retuneAsk,
   siteOf,
   streamFields,
   whereWords,
@@ -282,7 +282,8 @@ function KeepForm({ pre, view, req }: { pre: Pre; view: Any; req: KeepRequest })
   const [none, setNone] = useState(false);
   // Another Wavescribe's station sends text, no sound: there is nothing to hear, so no "Sound only".
   const follow = !!pre.follow;
-  const [does, setDoesNow] = useState<string>(startMode(home));
+  // where voice is single sideband, listening only first: text there would be made of noise
+  const [does, setDoesNow] = useState<string>(mark?.voice ? "listen" : startMode(home));
   const setDoes = (d: string) => {
     setDoesNow(d);
     setNone(choiceAfter({ langs: targets, none }, d as Does).none);
@@ -312,16 +313,13 @@ function KeepForm({ pre, view, req }: { pre: Pre; view: Any; req: KeepRequest })
    * is made (making one never confirms a kind). */
   const confirmTicked = async () => {
     if (!mark || !tick || !ok) return;
-    const kind = (asksKind ?? mark.privacy) as ConfirmRadioKind["params"]["kind"];
-    await v1("POST", "/api/v1/radio/confirmations/{kind}/{act}", {
-      params: { kind, act: "listen" },
-    });
+    await confirmKind(asksKind ?? mark.privacy, "listen");
   };
   // What it would download first to be written down, from the server's own list and sizes.
   const [models, setModels] = useState<ModelsView | null>(null);
   // The server's question (a receiver's move would leave stations out: their names) or its
   // refusal, in the dialog.
-  const [ask, setAsk] = useState<{ question: string; stops: string[] } | null>(null);
+  const [ask, setAsk] = useState<{ question: string; stops: string[]; yes: string } | null>(null);
   // On the air: the receiver it is kept on and its kind of signal, as given unless changed under
   // Details ("" is the band's usual).
   const [device, setDevice] = useState(mark?.device || "");
@@ -457,14 +455,16 @@ function KeepForm({ pre, view, req }: { pre: Pre; view: Any; req: KeepRequest })
       // a receiver lent there kept as its place: Radio's line says what that stopped, with Undo
       tellKeptMove(made);
       const theirs = req.opts.onKept?.(made);
-      toast(typeof theirs === "string" && !said.bad ? theirs : said.text, said.bad);
+      const shown = keptToast(made, said, theirs);
+      toast(shown.text, shown.bad);
       if (writes && models) await startNeeded(made.language || lang);
       await refreshPage();
     } catch (e) {
       const no = e instanceof ApiError ? refused(e.message, e.data) : refused((e as Error).message);
-      setAsk(null);
-      if (no.code === "retune" && !retune) setAsk({ question: no.text, stops: no.stops });
-      else if (no.code === "acknowledge") {
+      const again = retuneAsk(no, retune);
+      setAsk(again);
+      if (again) return;
+      if (no.code === "acknowledge") {
         const d = e instanceof ApiError ? (e.data as Any) : null;
         const kind = d?.kind ?? d?.privacy;
         setAsksKind(typeof kind === "string" ? kind : null);
@@ -530,6 +530,7 @@ function KeepForm({ pre, view, req }: { pre: Pre; view: Any; req: KeepRequest })
             known={knownLangs(stations)}
             need={needAt(missing, "keep-lang")}
             told={told}
+            autoNote={mark?.auto}
             named={
               pre.detected && lang === pre.language ? `Detected: ${langNameEn(lang)}` : undefined
             }
@@ -685,6 +686,7 @@ function KeepForm({ pre, view, req }: { pre: Pre; view: Any; req: KeepRequest })
           </Refusal>
         )}
       </div>
+      {mark?.voice && !mark.already && <p className="m-hint keep-voice">{mark.voice}</p>}
       <p className="keep-says" aria-live="polite">
         {keepSays({
           does,
@@ -700,7 +702,7 @@ function KeepForm({ pre, view, req }: { pre: Pre; view: Any; req: KeepRequest })
           <p className="m-line">{ask.question}</p>
           <div className="m-actions">
             <ActButton variant="primary" run={() => keep(true)}>
-              {moveWords(ask.stops)}
+              {ask.yes}
             </ActButton>
             {mark && !mark.live && (
               <ActButton variant="secondary" run={() => keep(false, true)}>

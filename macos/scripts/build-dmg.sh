@@ -32,11 +32,14 @@ hdiutil create -quiet -volname "Wavescribe ${VERSION}" -srcfolder "${STAGE}" -fs
 # The volume's icon is the app's: .VolumeIcon.icns, and the custom-icon flag (0x0400 in the
 # Finder flags) on the volume's root.
 mkdir -p "${MOUNT}"
+# A step that fails while the image is attached still detaches it, so the next run can attach.
+trap 'hdiutil detach -quiet "${MOUNT}" 2>/dev/null || true' EXIT
 hdiutil attach -quiet -nobrowse -noautoopen -mountpoint "${MOUNT}" "${RW}"
 cp "${APP}/Contents/Resources/AppIcon.icns" "${MOUNT}/.VolumeIcon.icns"
 xattr -wx com.apple.FinderInfo \
     "0000000000000000040000000000000000000000000000000000000000000000" "${MOUNT}"
 hdiutil detach -quiet "${MOUNT}"
+trap - EXIT
 hdiutil convert -quiet "${RW}" -format ULMO -o "${DMG}"
 hdiutil verify -quiet "${DMG}" || die "the disk image does not verify"
 rm -rf "${STAGE}" "${RW}" "${MOUNT}"

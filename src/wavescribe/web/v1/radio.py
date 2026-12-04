@@ -24,7 +24,6 @@ from typing import Any
 
 from wavescribe import admin, refusal, terms
 from wavescribe.dsp import DEFAULT_CHANNEL_HZ
-from wavescribe.radio import offers
 from wavescribe.radio.bandplan import (
     band_group,
     bands,
@@ -40,10 +39,11 @@ from wavescribe.radio.roles import ROLES
 from wavescribe.radio.watch import on_raster
 from wavescribe.web import api, feed
 from wavescribe.web.v1 import given
-from wavescribe.web.v1.core import LOAN_KEPT, WRITER
+from wavescribe.web.v1.core import HEAR_NOTE, LOAN_KEPT, VOICE_NOTE, WRITER
 from wavescribe.web.v1.table import (
     MAX_BODY,
     PAGE,
+    PREFIX,
     STARTS,
     Call,
     Param,
@@ -115,11 +115,12 @@ CONFIRMATIONS = obj(
     kind_rules=obj(
         description="what may be done with each kind of radio now. offers: add, "
         "hear, scan, watch, ear (the nearest station, a moment's listening) and "
-        "caught (Read's Caught on the air), each {now, after, fact, setting}: now, "
-        "whether it may be done now; after, the confirmation that gives it (listen, "
+        "caught (Read's Caught on the air), each {now, after, fact, setting, note}: "
+        "now, whether it may be done now; after, the confirmation that gives it (listen, "
         "keep_more) or null; fact, why it can't be whatever is confirmed, or null; "
         "setting, the sentence when one of the person's settings closes it now "
-        "(what is kept), or null. kept: line "
+        "(what is kept), or null; note, the sentence that goes beside it where it is "
+        "offered (digital radio's hear: it sounds like noise), or null. kept: line "
         "(what is kept, in a few words), found_line (how long the frequency and "
         "time of its finds are kept, a sentence; null for digital radio), days (a "
         'number of days, "never": nothing kept, or "keep": as long as the '
@@ -159,7 +160,20 @@ RECEIVER = obj(
     name=nullable(s()),
     serial=s("the dongle's serial"),
     center_mhz=n("its saved place: where it is tuned while nothing has it elsewhere"),
-    gain_db=nullable(n()),
+    gain_db=nullable(n("its own gain, saved")),
+    hf_gain_db=nullable(
+        n(
+            "its gain through its upconverter, below 28.8 MHz, as you gave it there; "
+            "null: capped as said"
+        )
+    ),
+    gain_in_use_db=n("the gain it runs at where it is tuned now"),
+    gain_capped=nullable(
+        s(
+            "why the gain in use is lower than its own: through its upconverter, below 28.8 "
+            "MHz, the band's measured gain; null when it isn't"
+        )
+    ),
     span_mhz=arr(
         n(),
         description="what it takes in now, [lo, hi] in MHz: where Hear it or a "
@@ -174,6 +188,19 @@ RECEIVER = obj(
     trouble=nullable(s("why it sends nothing now: unplugged, busy, stalled, failed")),
     covering=nullable(obj()),
     monitoring=b("kept running with no station, for its spectrum"),
+    tuner_reach=obj(
+        ["tuner", "known", "hf", "paths_mhz"],
+        description="where it can be tuned: medium wave and shortwave only on a receiver "
+        "that reaches them, as librtlsdr says when it opens the dongle (an RTL-SDR Blog V4)",
+        tuner=nullable(s("its tuner as librtlsdr names it; null until the dongle has said")),
+        known=b("whether the dongle has said which tuner it has (taken as an R820T until then)"),
+        hf=b("whether it reaches medium wave and shortwave, below 28.8 MHz"),
+        paths_mhz=arr(
+            arr(n()),
+            description="[lo, hi] in MHz, lowest first: a window lies on one, never "
+            "across two (a V4's switch at 28.8 MHz, a tuner's gap)",
+        ),
+    ),
     antenna=nullable(s()),
     origin=s(enum=["page", "file"]),
     stations=arr(obj(["id", "name"], id=s(), name=s(), mhz=n(), running=b())),
@@ -214,12 +241,21 @@ RECEIVER_EXAMPLE = {
     "serial": "00000001",
     "center_mhz": 92.0,
     "gain_db": 20,
+    "hf_gain_db": None,
+    "gain_in_use_db": 20,
+    "gain_capped": None,
     "span_mhz": [91.0, 93.0],
     "saved_span_mhz": [91.0, 93.0],
     "running": True,
     "trouble": None,
     "covering": None,
     "monitoring": False,
+    "tuner_reach": {
+        "tuner": "R820T",
+        "known": True,
+        "hf": True,
+        "paths_mhz": [[0.5, 28.8], [28.8, 1766.0]],
+    },
     "antenna": None,
     "origin": "page",
     "stations": [{"id": "valley", "name": "Valley", "mhz": 92.4, "running": True}],
@@ -228,6 +264,33 @@ RECEIVER_EXAMPLE = {
     "role_when_default": "stations",
     "colour_order": 0,
 }
+# A band of the region's plan (bandplan.Band.to_dict).
+BAND = obj(
+    ["id", "name", "start_mhz", "stop_mhz", "tunable"],
+    id=s(),
+    name=s(),
+    start_mhz=n(),
+    stop_mhz=n(),
+    mode=nullable(s()),
+    privacy=s(),
+    tunable=b(
+        "some receiver here reaches all of it (with no receiver here: one taken to be an "
+        "R820T would)"
+    ),
+    tunable_by=arr(s(), description="the receivers here that reach all of it, by id"),
+    reach_note=nullable(
+        s("why no receiver here reaches it, and what kind would; null when one does")
+    ),
+    finds_note=nullable(
+        s("why a scan offers nothing found there yet (medium wave); null elsewhere")
+    ),
+    auto_note=nullable(
+        s("below 30 MHz: what leaving a station's language to be detected does; null elsewhere")
+    ),
+    voice=nullable(s("ssb where voice there is mostly single sideband")),
+    gain_db=nullable(n("a measured starting point for a receiver's gain there, in dB")),
+    note=VOICE_NOTE,
+)
 HEARD = obj(
     ["freq_hz", "mhz", "privacy"],
     freq_hz=i(),
@@ -241,6 +304,13 @@ HEARD = obj(
     first_heard=nullable(n()),
     last_heard=nullable(n()),
     times=nullable(i()),
+    listen_first=b(
+        "a signal on medium wave or shortwave: never proposed as a station; hear it to tell"
+    ),
+    sidebands=b("something seen beside its carrier: only puts it higher in a list"),
+    note=nullable(s("with listen_first: what was seen, and to listen to it")),
+    wide=b("as wide as a wide signal (an FM station's, say)"),
+    hear_note=HEAR_NOTE,
     name=nullable(s("the name it sends about itself (RDS)")),
     user_name=nullable(s()),
     station=nullable(s("the station made from it, if any")),
@@ -331,7 +401,15 @@ LOOK = nullable(
 EAR = nullable(
     obj(
         description="what the ear plays, or played until it stopped by itself "
-        "(stopped says why); null when nothing plays"
+        "(stopped says why); null when nothing plays",
+        note=VOICE_NOTE,
+    )
+)
+# Listening by hand (Hear it, the hand tuner): the squelch chosen, or the band's.
+HEAR_SQUELCH = nullable(
+    n(
+        "a fixed squelch level in dBFS (-99: open); null, automatic; left out, the band's: open "
+        "on medium wave, shortwave broadcasting, single-sideband and digital bands, else automatic"
     )
 )
 EAR_BODY = obj(
@@ -339,7 +417,7 @@ EAR_BODY = obj(
     mhz=MHZ,
     mode=s("wfm, nfm, am"),
     receiver=s("only this receiver"),
-    squelch_db=n(),
+    squelch_db=HEAR_SQUELCH,
     channel_khz=n(),
     take=b("yes to borrowing a receiver that would stop what it runs (code would_stop)"),
     stop_look=b("yes to ending a look around or scan that has the only receiver (code looking)"),
@@ -359,8 +437,10 @@ EAR_GIVEN = (
     "receiver",
     "scan",
     "skipped",
+    "skipped_digital",
     "retention",
     "loan",
+    "squelch_lowest_db",  # the same everywhere: says nothing of where (squelch_words would)
 )
 # Of a scan by the ear or by hand (radio/live.py), what is given as it is, and what is given
 # channel by channel (``_channels_open``); a field not named here is left out.
@@ -575,7 +655,7 @@ def _add_receiver(call: Call) -> Any:
     ),
     response=obj(description="the receiver's row, as GET /receivers lists it"),
     example={"id": "a", "center_mhz": 92.0, "gain_db": 20},
-    refusals=("not_found", "retune", "stopping", *STARTS),
+    refusals=("not_found", "retune", "not_reached", "path_switch", "stopping", *STARTS),
 )
 def _update_receiver(call: Call) -> Any:
     out = api._update_receiver(call.app, call.path, {}, call.body, kinds=_classes(call))
@@ -623,7 +703,8 @@ def _delete_receiver(call: Call) -> Any:
         "not_found",
         "pinned",
         "would_stop",
-        "out_of_reach",
+        "not_reached",
+        "path_switch",
         "looking",
         "held",
         "set_aside",
@@ -809,7 +890,7 @@ def _waterfall(call: Call) -> Any:
     response=obj(
         ["region", "receivers", "heard"],
         region=s(),
-        bands=arr(obj()),
+        bands=arr(BAND),
         receivers=arr(obj()),
         heard=arr(HEARD),
         spurs=obj(),
@@ -1031,7 +1112,7 @@ def _scan(call: Call) -> Any:
     ),
     response=obj(["scan"], scan=SCAN),
     example={"scan": SCAN_EXAMPLE},
-    refusals=("paused", "busy", "scanning", *STARTS),
+    refusals=("paused", "busy", "scanning", "not_reached", *STARTS),
 )
 def _start_scan(call: Call) -> Any:
     """A scan finds; it confirms nothing and makes no station."""
@@ -1221,7 +1302,6 @@ def _look_around(call: Call) -> Any:
     name="list_radio_confirmations",
     scope="control",
     tag="radio",
-    covers=("GET /radio/confirmations",),
     summary="What is confirmed for each kind of radio, the sentence of each, and what waits",
     response=CONFIRMATIONS,
     example=CONFIRMATIONS_EXAMPLE,
@@ -1236,7 +1316,6 @@ def _confirmations(call: Call) -> Any:
     name="confirm_radio_kind",
     scope="admin",
     tag="radio",
-    covers=("POST /radio/confirmations/{kind}/{act}",),
     summary="Confirm, for the person, one sentence for a kind of radio: that they may listen "
     "to it, keep more of it, or let it leave this Mac",
     response=CONFIRMATIONS,
@@ -1262,7 +1341,6 @@ def _confirm(call: Call) -> Any:
     name="withdraw_radio_confirmation",
     scope="admin",
     tag="radio",
-    covers=("DELETE /radio/confirmations/{kind}/{act}",),
     summary="Take back a confirmation; the answer says what that stopped or removes "
     "(taking_back, count)",
     response=CONFIRMATIONS,
@@ -1347,6 +1425,7 @@ def _look_open(call: Call, look: dict[str, Any] | None) -> dict[str, Any] | None
         "acknowledge",
         "retune",
         "bad_frequency",
+        "not_reached",
         "out_of_band",
         "bad_mode",
         "language",
@@ -1405,9 +1484,8 @@ def _ear(call: Call) -> Any:
         "set_aside",
         "no_receiver",
         "bad_frequency",
-        "out_of_band",
+        "not_reached",
         "paused",
-        "fact",
         "not_given",
         *STARTS,
     ),
@@ -1530,13 +1608,14 @@ def _hear_scan(call: Call) -> Any:
 
 def _channels_aimed(call: Call, body: dict[str, Any], act: str | None = None) -> None:
     """A scan's channels (``freqs_mhz``) as the request aims them, each as wide as the scan
-    hears it (``_channels_open``): one of a kind not given refuses it (``given.aimed``, which
-    leaves to ``act``'s own refusal a kind a fact rules it out on)."""
+    hears it (``_channels_open``): one of a kind not given refuses it (``given.aimed``). Hear
+    whoever talks (``act`` "hear") never listens on digital radio, whatever the token: the
+    ear's own answer says so, for every token alike."""
     classes, region = _classes(call), call.app.radio.region()[0]
     width, freqs = _channel_hz(body), [float(f) * 1e6 for f in body.get("freqs_mhz") or []]
-    if act and any(offers.offer(privacy_of(f, region, width), act)["fact"] for f in freqs):
-        return  # a fact rules the list out for every token: the act's own refusal says it
     for f in freqs:
+        if act == "hear" and privacy_of(f, region, width) == "digital":
+            continue
         given.aimed(classes, f, region, width, act)
 
 
@@ -1897,6 +1976,7 @@ LADDER = obj(
                 ),
                 ignored=b(),
                 ladder=LADDER,
+                hear_note=HEAR_NOTE,
             )
         ),
         looks=arr(obj()),
@@ -2199,8 +2279,8 @@ def _found_rows(call: Call, ids: list[int]) -> list[dict[str, Any]]:
             raise Refused(
                 404,
                 "not_found",
-                f"nothing was found or saved at {mhz_text(row_id / 1e6)} "
-                "MHz: GET /radio/found lists the places",
+                f"Nothing was found or saved at {mhz_text(row_id / 1e6)} MHz.",
+                places=f"GET {PREFIX}/radio/found",
             ) from None
     return out
 
@@ -2554,11 +2634,11 @@ def _delete_antenna(call: Call) -> Any:
     name="set_policy",
     scope="admin",
     tag="radio",
-    covers=("POST /radio/policy/{cls}",),
     summary="What is kept of one kind of radio (amateur, utility, private, digital): how "
     "long its text, its sound, whether it may leave this Mac",
     body=obj(
         (),
+        additional=False,
         text_days={
             "type": ["number", "string"],
             "description": "a number of days "
@@ -2569,10 +2649,13 @@ def _delete_antenna(call: Call) -> Any:
         },
         audio=b("its speech audio may be kept"),
         export=b("its text may leave this Mac (feed, webhooks, followers)"),
+        online=b(
+            "never set here: whether a kind may go to a model online is its own call (own_switch)"
+        ),
     ),
     response=obj(["policies"], policies=obj()),
     example={"policies": {}},
-    refusals=("unconfirmed", "own_switch", "nothing_to_keep"),
+    refusals=("bad_request", "unconfirmed", "own_switch", "nothing_to_keep"),
     path_params={"cls": KIND_PATH},
 )
 def _policy(call: Call) -> Any:
@@ -2580,8 +2663,17 @@ def _policy(call: Call) -> Any:
     shorter time takes effect within a minute. Broadcast radio is kept like any station. More
     than the default, or letting a kind leave, waits for its confirmation (``unconfirmed``, with
     the call that gives it): never confirmed by this call. Whether a kind of radio may go to a
-    model online isn't set here (``own_switch``): it is ``set_online_class``."""
-    call.acts.append("retention")
+    model online isn't set here (``own_switch``): it is ``set_online_class``. Broadcast radio
+    has no rule of its own to set, ever, and a key other than these is none: 400
+    ``bad_request``."""
+    call.acts.append("retention")  # a refused one too: its status says it was refused
+    if call.path["cls"] == "broadcast":
+        raise Refused(
+            400,
+            "bad_request",
+            "Broadcast radio is kept like any station, by how long text is kept: it has no "
+            "rule of its own.",
+        )
     _confirming(call, lambda: call.app.radio.set_policy(call.path["cls"], call.body or {}))
     return {"policies": call.app.radio.view()["policies"]}
 
@@ -2663,7 +2755,6 @@ def _set_aside(call: Call) -> Any:
     name="set_receiver_role",
     scope="control",
     tag="receivers",
-    covers=("POST /receivers/{id}/role",),
     summary="Say what a receiver is for: look around, write stations, or both",
     body=obj(
         ["role"],
@@ -2688,7 +2779,7 @@ def _set_aside(call: Call) -> Any:
         "role_when_default": "both",
         "colour_order": ["a", "b"],
     },
-    refusals=("not_found",),
+    refusals=("not_found", "bad_request"),
 )
 def _set_role(call: Call) -> Any:
     """A preference, not a wall: a look around takes the free receivers set to look (or both)

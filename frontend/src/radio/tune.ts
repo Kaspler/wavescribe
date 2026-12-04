@@ -4,6 +4,7 @@
 // meter. Pure, so it can be tested without a page.
 import type { Band } from "../manage/bands";
 import { defaultStep, type Step, stepChoices, stepFrom, stepLabel } from "../manage/tuning";
+import { scaleOf } from "./setup/model";
 
 /** The kinds of signal the ear can hear, by the server's mode. */
 export const KINDS: readonly { mode: string; name: string }[] = [
@@ -155,17 +156,32 @@ export const firstStep = (band: StepBand | null | undefined, mode: string): Step
   defaultStep(stepBand(band, mode), mode);
 export const stepOf = (value: string): Step => (value === "channels" ? "channels" : Number(value));
 
+/** How far ← → go outside every band: the reach of the receiver it plays on (`rx`) where it is
+ * one of `receivers`, else from the lowest to the highest any of them tunes (their `tunes_mhz`). */
+export function stepReach(
+  receivers: readonly { id: string; tunes_mhz?: readonly (readonly number[])[] | null }[],
+  rx: string | null | undefined,
+): [number, number] {
+  const own = rx ? receivers.find((r) => r.id === rx) : undefined;
+  return scaleOf(own ? own.tunes_mhz : receivers.flatMap((r) => r.tunes_mhz ?? []));
+}
+
 /** Where ← or → (Shift for ten) goes from `mhz`: along the band's channels or raster, within the
- * band where it is heard its way, else the tuner's reach; null where it doesn't move (an end). */
+ * band where it is heard its way, else the receiver's `reach` (stepReach); null where it doesn't
+ * move (an end). */
 export function arrowStep(
   mhz: number,
   n: number,
   step: Step,
   band: StepBand | null | undefined,
   mode: string,
+  reach: readonly [number, number],
 ): number | null {
   const b = stepBand(band, mode);
-  const range: [number, number] = b ? [b.start_mhz, b.stop_mhz] : [24, 1766];
+  // outside a band, the receiver's own reach; where it is, it stays, never pushed to an end
+  const range: [number, number] = b
+    ? [b.start_mhz, b.stop_mhz]
+    : [Math.min(reach[0], mhz), Math.max(reach[1], mhz)];
   const to = stepFrom(mhz, n, step, b, range);
   return Math.abs(to - mhz) < 0.0005 ? null : to;
 }

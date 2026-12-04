@@ -337,6 +337,8 @@ def test_stations_translate_translates_what_was_left_untranslated(
     assert (code, out) == (1, "")
     assert err == "wavescribe: Every line of Radio A in that stretch has its translation already\n"
     assert run(capsys, h, "stations", "translate", "a", "--hours", "0")[0] == 2
+    code, _, err = run(capsys, h, "stations", "translate", "a", "--limit", "0")
+    assert (code, err) == (2, "wavescribe: --limit takes a number of lines from 1 to 500\n")
     said = {u["text"]: u for u in node.app.store.recent("a")}
     assert said["Corte de agua"]["flags"] == ["translated:en:later"]
     assert said["Hace dos días"]["translations"] == {"en": "en:Hace dos días"}

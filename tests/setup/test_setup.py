@@ -5,6 +5,7 @@ is chosen for the person, and nothing confirms a kind of radio."""
 
 from __future__ import annotations
 
+import sys
 import threading
 import time
 from pathlib import Path
@@ -14,9 +15,10 @@ import pytest
 
 from tests.support import v1
 from tests.support.app import Running, make_app
-from tests.support.models import MAC_16, models
+from tests.support.commands import held, run
+from tests.support.models import MAC_16, SPEC, models
 from tests.support.wait import wait_for
-from wavescribe import platform, setup
+from wavescribe import downloads, modelfetch, platform, setup
 from wavescribe.catalog import models as cat
 from wavescribe.radio import bandplan
 from wavescribe.registry import ModelError
@@ -174,7 +176,7 @@ def test_each_kind_of_radio_says_its_rule_and_nothing_confirms_one(node: Running
     status, _ = node.call("POST", "/api/v1/radio/look_around", {"groups": ["aircraft"]})
     assert status == 200
     assert by_id(ok(node, "GET", "/kinds")["kinds"])["utility"]["confirmed"]["listen"] is False
-    status, _ = node.call("POST", "/api/manage/radio/confirmations/utility/listen")
+    status, _ = node.call("POST", "/api/v1/radio/confirmations/utility/listen")
     assert status == 200
     assert by_id(ok(node, "GET", "/kinds")["kinds"])["utility"]["confirmed"]["listen"] is True
 
@@ -668,3 +670,109 @@ def test_with_no_region_chosen_the_band_plans_line_names_every_region(
     r = ok(node, "GET", "/ready")
     [line] = [x["words"] for x in r["on_this_mac"] if x["what"] == "band_plans"]
     assert line == "The band plan for the CEPT countries (Europe) is on this computer."
+
+
+def test_setup_refusals_are_said_in_the_command_words_not_routes(
+    node: Running, tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys
+) -> None:
+    """What the server says of a route or a request's body, the command says of itself and of
+    what was typed; the terms' step points at the command that accepts them."""
+    from wavescribe import home
+    from wavescribe.cli import main
+    from wavescribe.invocation import typed
+
+    there = tmp_path / "home"
+    there.mkdir()
+    monkeypatch.chdir(there)
+    monkeypatch.setenv("WAVESCRIBE_HOME", str(there))
+    held = home.hold("serve")
+
+    def said(*argv: str) -> str:
+        assert main(["setup", *argv]) == 1
+        err = capsys.readouterr().err
+        assert "/api/" not in err and "body." not in err, err
+        return err
+
+    try:
+        held.note(url=node.url + "/")
+        assert "There is no step 'foo': `" in said("step", "foo", "done")
+        assert f"accept them with `{typed('terms accept')}`" in said("step", "terms", "done")
+        assert "There is no country 'NZL': " in said("where", "NZL")
+        assert 'such as "NZ"' in said("where", "XX")  # the domain's own sentence
+    finally:
+        held.release()
+
+
+def test_a_home_command_is_the_same_with_a_read_token_in_the_env(
+    tmp_path: Path, monkeypatch, capsys
+) -> None:
+    """A command that reaches only this home's own serve (``setup`` here) goes as the person on
+    this machine and sends no token: one left in the environment, which ``jobs`` and
+    ``follow`` do send, changes nothing it does."""
+    from wavescribe import home
+    from wavescribe.agent import TOKEN_ENV
+    from wavescribe.cli import main
+
+    node = Running(make_app(tmp_path))
+    there = tmp_path / "home"
+    there.mkdir()
+    monkeypatch.chdir(there)
+    monkeypatch.setenv("WAVESCRIBE_HOME", str(there))
+    monkeypatch.delenv(TOKEN_ENV, raising=False)
+    held = home.hold("serve")
+    try:
+        held.note(url=node.url + "/")
+        assert main(["setup", "goals", "alerts"]) == 0  # a change: control, as the person
+        without = capsys.readouterr()
+        monkeypatch.setenv(TOKEN_ENV, node.app.create_token("t", ["read"])["token"])
+        assert main(["setup", "goals", "alerts"]) == 0
+        assert capsys.readouterr() == without
+    finally:
+        held.release()
+        node.close()
+
+
+def test_setup_download_gets_what_the_choices_need_and_only_once(
+    node: Running, tmp_path: Path, monkeypatch, capsys
+) -> None:
+    """``setup download`` on the command line, in a home whose serve is this one: each download
+    a stand-in child process (no network) writing the model where it is kept."""
+    kept = tmp_path / "node" / "models"
+    writes = (
+        "import sys, pathlib; f = pathlib.Path(sys.argv[1]); f.parent.mkdir(parents=True); "
+        "f.touch()"
+    )
+    fetched: list[str] = []
+
+    def fetch(mid: str) -> list[str]:
+        fetched.append(mid)
+        return [sys.executable, "-c", writes, str(kept / mid / mid)]
+
+    monkeypatch.setattr(downloads, "fetch_command", fetch)
+    monkeypatch.setattr(modelfetch, "free_bytes", lambda _path: 10**12)
+    monkeypatch.setattr(node.app.setup_downloads, "POLL_S", 0.01)
+    h = tmp_path / "h"
+
+    def setup_(*argv: str) -> str:
+        code, out, err = run(capsys, h, "setup", *argv)
+        assert (code, err) == (0, ""), err
+        return out
+
+    def queue() -> dict[str, Any]:
+        return node.call("GET", "/api/v1/setup/downloads")[1]
+
+    with held(h, monkeypatch, url=f"{node.url}/"):
+        setup_("languages", "--on-air", "es")
+        setup_("goals", "internet_stations")
+        said = setup_("download")
+        assert said.startswith("Downloading, one after another: vad-x and gate-x then speech-x. ")
+        wait_for(lambda: queue()["state"] == "done", what="the downloads didn't end")
+        assert (queue()["done"], queue()["failed"]) == (["vad-x", "gate-x", "speech-x"], [])
+        assert sorted(fetched) == ["gate-x", "speech-x", "vad-x"]  # nothing else the plan has
+        assert {m for m in SPEC if (kept / m / m).exists()} == {"gate-x", "speech-x", "vad-x"}
+        # Downloaded once: asked again, nothing is fetched.
+        said = (
+            f"wavescribe: Nothing to download: every model chosen is on this {platform.MACHINE}.\n"
+        )
+        assert run(capsys, h, "setup", "download") == (1, "", said)
+    assert len(fetched) == 3

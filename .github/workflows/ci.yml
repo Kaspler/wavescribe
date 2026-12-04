@@ -9,6 +9,9 @@ on:
 permissions:
   contents: read
 
+# Each check is a step of scripts/check.py, which runs them the same way on a contributor's
+# machine; the jobs here set up the runner and call the steps by name.
+
 # A newer push to the same branch or pull request replaces the run in progress.
 concurrency:
   group: ${{ github.workflow }}-${{ github.ref }}
@@ -44,18 +47,13 @@ jobs:
       - name: New dependencies and models have licence entries
         env:
           BASE: ${{ github.event.pull_request.base.sha || github.event.before }}
-        run: |
-          git cat-file -e "${BASE:-none}^{commit}" 2>/dev/null || BASE=HEAD^
-          python3 scripts/commit_checks.py check --base "$BASE"
-      - run: uv run ruff check .
-      - run: uv run ruff format --check .
+        run: python3 scripts/check.py commit-checks --base "$BASE"
+      - run: python3 scripts/check.py ruff
       # Tests marked `models` need about 8 GB of downloaded models and run on a developer's Mac
       # only; those marked `slow` run nightly (nightly.yml). Tests that need a real Mac
       # (efficiency cores, a GPU) skip themselves on this virtual one; -rs lists every skipped
       # test with its reason, and --durations the 50 slowest tests, to see where the time goes.
-      - run: >-
-          uv run pytest -m "not models and not slow" -rs --durations=50
-          -n "$TEST_WORKERS" --dist loadfile
+      - run: python3 scripts/check.py pytest
 
   types:
     # On macOS, where every package installs, so that each import has its types.
@@ -69,17 +67,11 @@ jobs:
         with:
           enable-cache: true
       - run: uv sync --locked
-      # The older errors are listed in .basedpyright/baseline.json; a new one fails.
-      - name: No new type errors
-        run: uv run basedpyright
-      # An error that is fixed leaves the list as basedpyright runs, so a list that changed here
-      # still names errors that are gone.
-      - name: The baseline names no fixed error
-        run: |
-          git diff --exit-code .basedpyright/baseline.json || {
-            echo "::error file=.basedpyright/baseline.json::It lists errors that are fixed. Run uv run basedpyright and commit the shorter baseline it writes."
-            exit 1
-          }
+      # The older errors are listed in .basedpyright/baseline.json; a new one fails. An error
+      # that is fixed leaves the list as basedpyright runs, so a list that changed here still
+      # names errors that are gone, and fails too.
+      - name: No new type errors, and the baseline names no fixed one
+        run: python3 scripts/check.py types
 
   tests-linux:
     # Wavescribe runs on macOS today; this run shows what stands in the way on Linux, so it may
@@ -96,9 +88,7 @@ jobs:
           enable-cache: true
       - run: sudo apt-get update && sudo apt-get install --yes --no-install-recommends ffmpeg
       - run: uv sync --locked
-      - run: >-
-          uv run pytest -m "not models and not slow" -rs --durations=50
-          -n auto --dist loadfile
+      - run: python3 scripts/check.py pytest
 
   checks:
     # Checks of the sources themselves, quick and on any machine.
@@ -111,17 +101,18 @@ jobs:
       # Python and the page; the older imports that point up are listed in
       # scripts/check_layers_allowed.txt, and the list only shrinks.
       - name: Imports point down the layers
-        run: python3 scripts/check_layers.py
+        run: python3 scripts/check.py layers
+      # Older code's own imports inside functions, the page files each test reads as text, the
+      # private names tests patch, the page's `Any` and the jobs done outside their one home
+      # (scripts/one_home.toml) are counted in scripts/debt_baseline.json; they only fall.
+      - name: Older code's counted faults only fall
+        run: python3 scripts/check.py debt
       - uses: astral-sh/setup-uv@1db35dd8eee11c5894872e0b383ae6c406cf738d # v10.4.0
       # Every tracked file whose first line is a shell's #!; the files they source are checked
       # through them. A warning that is meant is switched off where it stands, with its reason
       # (`# shellcheck disable=SC2043 # …`).
       - name: The shell scripts pass ShellCheck
-        run: >-
-          git ls-files -z
-          | LC_ALL=C xargs -0 awk 'FNR == 1 && /^#!.*[\/ ](ba|da|k|z)?sh( |$)/ {print FILENAME} {nextfile}'
-          | xargs uvx --from shellcheck-py==0.11.0.1 shellcheck
-          --external-sources --source-path=SCRIPTDIR --severity=warning
+        run: python3 scripts/check.py shellcheck
 
   shell:
     # The Mac app's shell (macos/Shell), built as macos/scripts/build-app.sh builds it.
@@ -131,10 +122,15 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-      - name: The Mac app's shell builds
-        run: swift build -c release --arch arm64 --package-path macos/Shell
-      - name: The Mac app's shell passes its tests
-        run: swift test --package-path macos/Shell
+      # The style is macos/Shell/.swift-format's, lines of 100 at most; `swift format format -i`
+      # over the same files applies it. swift-format's rules change between Xcode releases, so
+      # the check runs with the Xcode the shell was formatted with (XCODE in scripts/check.py,
+      # found in /Applications by its version); a runner without it lists the Xcodes it has and
+      # skips the check with a warning.
+      - name: The Mac app's shell is formatted as its .swift-format says
+        run: python3 scripts/check.py shell-format
+      - name: The Mac app's shell builds and passes its tests
+        run: python3 scripts/check.py shell
 
   page:
     # The built page is committed with its sources, so running Wavescribe never needs Node.
@@ -146,26 +142,30 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
+          fetch-depth: 0 # the rules for new code compare with the commit before the push or PR
       - name: The committed page was built from the committed sources
-        run: python3 scripts/commit_checks.py check
+        run: python3 scripts/check.py commit-checks
       - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
         with:
           node-version: 22
       - run: npm ci --prefix frontend
+      # Everything the push or pull request adds keeps CONTRIBUTING.md's rules for new code. The
+      # pre-commit hook holds each commit to them; this holds what a pick or a fast-forward
+      # brought too. The page's rules read it with its own parser, installed just above.
+      - name: New lines keep the rules for new code
+        env:
+          BASE: ${{ github.event.pull_request.base.sha || github.event.before }}
+        run: python3 scripts/check.py new-code --base "$BASE"
       - name: The page's sources are laid out by Prettier
-        run: npm --prefix frontend run format:check
+        run: python3 scripts/check.py page-format
       - name: Install the page's lint tools
         run: npm ci --prefix frontend/lint
       # React's rules of hooks and typescript-eslint's rules: what they find is shown, and
       # doesn't fail the job yet. A config whose globs reach none of the page's sources fails.
       - name: ESLint on the page (findings shown, not failing yet)
-        run: npm --prefix frontend/lint run report
+        run: python3 scripts/check.py page-lint
       # Node's own test runner on the TypeScript sources: no test packages to install.
       - name: The page's own tests
-        run: npm --prefix frontend test
-      - name: Type-check and build the page
-        run: npm --prefix frontend run build
-      - name: A fresh build gives the committed page, byte for byte
-        run: |
-          git add --all src/wavescribe/web/dist
-          git diff --cached --stat --exit-code
+        run: python3 scripts/check.py page-tests
+      - name: Type-check and build the page; a fresh build gives the committed page, byte for byte
+        run: python3 scripts/check.py page-build

@@ -181,7 +181,7 @@ export function FirstVisit({
  * local network, the files' own addresses (the server answers byte ranges, so it seeks). Behind
  * a proxy, each file read with the token and played from memory: the still while the note shows,
  * the film and captions once pressed, all let go when the note closes or the screen changes. */
-function Slot({ screen, v, onGone }: { screen: string; v: GuideVideo; onGone: () => void }) {
+export function Slot({ screen, v, onGone }: { screen: string; v: GuideVideo; onGone: () => void }) {
   const viaToken = hasToken();
   const [still, setStill] = useState<string | null>(viaToken ? null : fileOf(screen, "jpg"));
   const [film, setFilm] = useState<{ mp4: string; vtt: string } | null>(null);

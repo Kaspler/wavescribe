@@ -58,8 +58,9 @@ final class MainWindow: NSObject, NSWindowDelegate, WKNavigationDelegate, WKUIDe
         web.navigationDelegate = self
         web.uiDelegate = self
         web.allowsBackForwardNavigationGestures = true
-        let zoom = UserDefaults.standard.double(forKey: Self.zoomKey)
-        if (Self.zoomSteps.first!...Self.zoomSteps.last!).contains(zoom) { web.pageZoom = zoom }
+        if let zoom = PageZoom.restored(UserDefaults.standard.double(forKey: PageZoom.key)) {
+            web.pageZoom = zoom
+        }
         followPageTheme()
         keepPlace()
 
@@ -83,7 +84,8 @@ final class MainWindow: NSObject, NSWindowDelegate, WKNavigationDelegate, WKUIDe
             web.bottomAnchor.constraint(equalTo: content.bottomAnchor),
             placeholder.centerXAnchor.constraint(equalTo: content.centerXAnchor),
             placeholder.centerYAnchor.constraint(equalTo: content.centerYAnchor),
-            placeholder.widthAnchor.constraint(lessThanOrEqualTo: content.widthAnchor, constant: -80),
+            placeholder.widthAnchor.constraint(
+                lessThanOrEqualTo: content.widthAnchor, constant: -80),
         ])
         window.contentView = content
         showMessage("Starting Wavescribe…", busy: true)
@@ -132,7 +134,8 @@ final class MainWindow: NSObject, NSWindowDelegate, WKNavigationDelegate, WKUIDe
             return
         }
         window.backgroundColor = rgb
-        let luminance = 0.2126 * rgb.redComponent + 0.7152 * rgb.greenComponent
+        let luminance =
+            0.2126 * rgb.redComponent + 0.7152 * rgb.greenComponent
             + 0.0722 * rgb.blueComponent
         window.appearance = NSAppearance(named: luminance < 0.5 ? .darkAqua : .aqua)
     }
@@ -145,29 +148,14 @@ final class MainWindow: NSObject, NSWindowDelegate, WKNavigationDelegate, WKUIDe
 
     // MARK: Text size (View → Make Text Bigger, Make Text Smaller, Actual Size)
 
-    /// The page's zoom steps, and where the one chosen is kept for the next launch.
-    static let zoomSteps: [CGFloat] = [
-        0.5, 0.67, 0.75, 0.8, 0.9, 1, 1.1, 1.25, 1.5, 1.75, 2, 2.5, 3,
-    ]
-    static let zoomKey = "PageZoom"
-
-    /// One step bigger (1), smaller (-1), or the actual size (0).
+    /// One step bigger (1), smaller (-1), or the actual size (0) (``PageZoom``).
     func zoom(_ step: Int) {
-        let now = web.pageZoom
-        let next =
-            step > 0
-            ? Self.zoomSteps.first { $0 > now + 0.001 } ?? now
-            : step < 0 ? Self.zoomSteps.last { $0 < now - 0.001 } ?? now : 1
+        let next = PageZoom.next(from: web.pageZoom, step: step)
         web.pageZoom = next
-        UserDefaults.standard.set(Double(next), forKey: Self.zoomKey)
+        UserDefaults.standard.set(next, forKey: PageZoom.key)
     }
 
-    func canZoom(_ step: Int) -> Bool {
-        let now = web.pageZoom
-        if step > 0 { return now < Self.zoomSteps.last! - 0.001 }
-        if step < 0 { return now > Self.zoomSteps.first! + 0.001 }
-        return abs(now - 1) > 0.001
-    }
+    func canZoom(_ step: Int) -> Bool { PageZoom.can(from: web.pageZoom, step: step) }
 
     /// Opens a page of the server (an alert's moment, say) in the window.
     func open(_ url: URL) {
@@ -214,7 +202,8 @@ final class MainWindow: NSObject, NSWindowDelegate, WKNavigationDelegate, WKUIDe
             showMessage("Starting Wavescribe…", busy: true)
         case .restarting(let at):
             let seconds = max(1, Int(at.timeIntervalSinceNow.rounded()))
-            showMessage("Wavescribe stopped unexpectedly. Starting it again in \(seconds) s…",
+            showMessage(
+                "Wavescribe stopped unexpectedly. Starting it again in \(seconds) s…",
                 busy: true)
         case .stopped:
             showMessage("Wavescribe is stopped. Start it from the menu bar.", busy: false)
@@ -257,15 +246,17 @@ final class MainWindow: NSObject, NSWindowDelegate, WKNavigationDelegate, WKUIDe
         response.canShowMIMEType ? .allow : .download
     }
 
-    func webView(_ webView: WKWebView, navigationAction: WKNavigationAction,
-        didBecome download: WKDownload)
-    {
+    func webView(
+        _ webView: WKWebView, navigationAction: WKNavigationAction,
+        didBecome download: WKDownload
+    ) {
         download.delegate = self
     }
 
-    func webView(_ webView: WKWebView, navigationResponse: WKNavigationResponse,
-        didBecome download: WKDownload)
-    {
+    func webView(
+        _ webView: WKWebView, navigationResponse: WKNavigationResponse,
+        didBecome download: WKDownload
+    ) {
         download.delegate = self
     }
 
@@ -275,9 +266,10 @@ final class MainWindow: NSObject, NSWindowDelegate, WKNavigationDelegate, WKUIDe
 
     /// `target="_blank"` and `window.open`: the page's own links in this window, others in the
     /// browser.
-    func webView(_ webView: WKWebView, createWebViewWith configuration: WKWebViewConfiguration,
-        for action: WKNavigationAction, windowFeatures: WKWindowFeatures) -> WKWebView?
-    {
+    func webView(
+        _ webView: WKWebView, createWebViewWith configuration: WKWebViewConfiguration,
+        for action: WKNavigationAction, windowFeatures: WKWindowFeatures
+    ) -> WKWebView? {
         if let url = action.request.url {
             if Places.opensInWindow(url) {
                 webView.load(action.request)
@@ -290,20 +282,15 @@ final class MainWindow: NSObject, NSWindowDelegate, WKNavigationDelegate, WKUIDe
 
     // MARK: Downloads
 
-    func download(_ download: WKDownload, decideDestinationUsing response: URLResponse,
-        suggestedFilename: String) async -> URL?
-    {
+    func download(
+        _ download: WKDownload, decideDestinationUsing response: URLResponse,
+        suggestedFilename: String
+    ) async -> URL? {
         let folder = FileManager.default.urls(for: .downloadsDirectory, in: .userDomainMask)[0]
-        let name = suggestedFilename as NSString
-        var url = folder.appending(path: suggestedFilename)
-        var n = 2
-        while FileManager.default.fileExists(atPath: url.path) {
-            let numbered = "\(name.deletingPathExtension) \(n)"
-            url = folder.appending(
-                path: name.pathExtension.isEmpty ? numbered : numbered + "." + name.pathExtension)
-            n += 1
+        let name = DownloadName.available(suggestedFilename) {
+            FileManager.default.fileExists(atPath: folder.appending(path: $0).path)
         }
-        return url
+        return folder.appending(path: name)
     }
 
     func downloadDidFinish(_ download: WKDownload) {
@@ -314,17 +301,19 @@ final class MainWindow: NSObject, NSWindowDelegate, WKNavigationDelegate, WKUIDe
 
     // MARK: The page's dialogs
 
-    func webView(_ webView: WKWebView, runJavaScriptAlertPanelWithMessage message: String,
-        initiatedByFrame frame: WKFrameInfo) async
-    {
+    func webView(
+        _ webView: WKWebView, runJavaScriptAlertPanelWithMessage message: String,
+        initiatedByFrame frame: WKFrameInfo
+    ) async {
         let alert = NSAlert()
         alert.messageText = message
         alert.runModal()
     }
 
-    func webView(_ webView: WKWebView, runJavaScriptConfirmPanelWithMessage message: String,
-        initiatedByFrame frame: WKFrameInfo) async -> Bool
-    {
+    func webView(
+        _ webView: WKWebView, runJavaScriptConfirmPanelWithMessage message: String,
+        initiatedByFrame frame: WKFrameInfo
+    ) async -> Bool {
         let alert = NSAlert()
         alert.messageText = message
         alert.addButton(withTitle: "OK")
@@ -332,9 +321,10 @@ final class MainWindow: NSObject, NSWindowDelegate, WKNavigationDelegate, WKUIDe
         return alert.runModal() == .alertFirstButtonReturn
     }
 
-    func webView(_ webView: WKWebView, runJavaScriptTextInputPanelWithPrompt prompt: String,
-        defaultText: String?, initiatedByFrame frame: WKFrameInfo) async -> String?
-    {
+    func webView(
+        _ webView: WKWebView, runJavaScriptTextInputPanelWithPrompt prompt: String,
+        defaultText: String?, initiatedByFrame frame: WKFrameInfo
+    ) async -> String? {
         let alert = NSAlert()
         alert.messageText = prompt
         let field = NSTextField(frame: NSRect(x: 0, y: 0, width: 280, height: 24))
@@ -346,9 +336,10 @@ final class MainWindow: NSObject, NSWindowDelegate, WKNavigationDelegate, WKUIDe
         return alert.runModal() == .alertFirstButtonReturn ? field.stringValue : nil
     }
 
-    func webView(_ webView: WKWebView, runOpenPanelWith parameters: WKOpenPanelParameters,
-        initiatedByFrame frame: WKFrameInfo) async -> [URL]?
-    {
+    func webView(
+        _ webView: WKWebView, runOpenPanelWith parameters: WKOpenPanelParameters,
+        initiatedByFrame frame: WKFrameInfo
+    ) async -> [URL]? {
         let panel = NSOpenPanel()
         panel.allowsMultipleSelection = parameters.allowsMultipleSelection
         panel.canChooseDirectories = parameters.allowsDirectories

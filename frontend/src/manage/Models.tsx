@@ -12,6 +12,7 @@ import {
   leadText,
   licenceName,
   licenceNeed,
+  MORE_MODELS,
   memoryText,
   modelName,
   modelSize,
@@ -179,7 +180,7 @@ export function Models({ before, after }: { before?: React.ReactNode; after?: Re
           <ModelSection key={cap} cap={cap} label={label} desc={desc} m={m} reload={reload} />
         ),
       )}
-      <Advanced id="models-more" label="Find more models">
+      <Advanced id="models-more" label={MORE_MODELS}>
         <Catalogue reload={reload} />
       </Advanced>
     </>
@@ -188,7 +189,7 @@ export function Models({ before, after }: { before?: React.ReactNode; after?: Re
 
 /** What the stations need, one row per job, each with its models in order and whether one of
  * them is installed; the missing first choices download with one click. */
-function Recommended({
+export function Recommended({
   m,
   reload,
   onAir,
@@ -301,13 +302,13 @@ function Recommended({
       </Table>
       {none.length > 0 && (
         <p className="m-trouble">
-          Nothing installed speaks {none.map(langNameEn).join(", ")}: Find more models, below, looks
+          Nothing installed speaks {none.map(langNameEn).join(", ")}: {MORE_MODELS}, below, looks
           for one online.
         </p>
       )}
       {unspoken.length > 0 && (
         <p className="m-trouble">
-          No model here speaks {unspoken.map(langNameEn).join(", ")}: Find more models, below, looks
+          No model here speaks {unspoken.map(langNameEn).join(", ")}: {MORE_MODELS}, below, looks
           for one online.
         </p>
       )}
@@ -973,7 +974,7 @@ function Catalogue({ reload }: { reload: () => Promise<void> }) {
     if (long) throw new Error(long);
     const capability = cap === "translate" ? "translate" : "asr";
     const r = await v1("GET", "/api/v1/catalog/models", { query: { q, capability } });
-    setRows(r.results as Any[]);
+    setRows(r.results);
   };
   return (
     <Section
@@ -1055,7 +1056,7 @@ function Catalogue({ reload }: { reload: () => Promise<void> }) {
                     <ActButton
                       size="sm"
                       run={async () => {
-                        const added: Any = await v1("POST", "/api/v1/catalog/models", {
+                        const added = await v1("POST", "/api/v1/catalog/models", {
                           body: { model: x, capability: cap === "translate" ? "translate" : "asr" },
                         });
                         toast(`${added.id} added (${added.tier}); download it from its section`);

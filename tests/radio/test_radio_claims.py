@@ -14,7 +14,7 @@ from pathlib import Path
 import pytest
 
 from tests.support.radio import power as power  # a fixture
-from tests.support.radio import radio_app, sky, stations, view  # noqa: F401
+from tests.support.radio import radio_app, sky, stations, view  # noqa: F401 (a fixture)
 from tests.support.wait import wait_for
 from wavescribe import admin
 

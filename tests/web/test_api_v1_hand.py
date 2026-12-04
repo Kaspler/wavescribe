@@ -25,7 +25,7 @@ PMR = 446.00625
 
 
 def test_tuning_by_hand_waits_for_its_kind_and_tells_activity_only_to_who_may_know(
-    node: Running,  # noqa: F811
+    node: Running,  # noqa: F811 - the fixture, by its own name
 ) -> None:
     control, admin = token(node, "control"), token(node, "admin")
     every = token(node, "control", all_kept=True)  # given every kind
@@ -59,7 +59,7 @@ def test_tuning_by_hand_waits_for_its_kind_and_tells_activity_only_to_who_may_kn
 
 
 def test_a_scan_by_hand_skips_a_channel_and_ends_on_the_one_it_is_on(
-    node: Running,  # noqa: F811
+    node: Running,  # noqa: F811 - the fixture, by its own name
 ) -> None:
     control, admin = token(node, "control"), token(node, "admin")
     every = token(node, "control", all_kept=True)  # given every kind
@@ -86,7 +86,7 @@ def test_a_scan_by_hand_skips_a_channel_and_ends_on_the_one_it_is_on(
 
 
 def test_a_scan_by_hand_takes_every_channel_of_the_widest_band_heard_by_ear(
-    node: Running,  # noqa: F811
+    node: Running,  # noqa: F811 - the fixture, by its own name
 ) -> None:
     """The 70 cm band's 2,401 channels at 12.5 kHz, a body near 26 KB: the list and its body
     are as large as a scan may be (``SCAN_MAX``, ``SCAN_BODY``), and one channel more is not."""
@@ -105,7 +105,7 @@ def test_a_scan_by_hand_takes_every_channel_of_the_widest_band_heard_by_ear(
 
 
 def test_adding_what_is_tuned_never_confirms_its_kind(
-    node: Running,  # noqa: F811
+    node: Running,  # noqa: F811 - the fixture, by its own name
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     admin = token(node, "admin")
@@ -129,7 +129,7 @@ MARINE = 157.4375  # a channel of the marine band: utility radio at the band's w
 
 
 def test_a_station_from_the_hand_tuner_confirms_nothing_and_is_judged_as_wide_as_it_is_made(
-    node: Running,  # noqa: F811
+    node: Running,  # noqa: F811 - the fixture, by its own name
 ) -> None:
     """Adding what is tuned confirms no kind, not even the one its station is made in when
     the receiver was tuned in another; and a station is judged as wide as it is made: one as
@@ -161,7 +161,7 @@ EDGE = 157.44  # by the marine band's top: utility radio 12.5 kHz wide, private 
 
 
 def test_a_station_s_kind_refusal_names_that_kind_and_no_frequency(
-    node: Running,  # noqa: F811
+    node: Running,  # noqa: F811 - the fixture, by its own name
 ) -> None:
     """A station goes by the kind of radio it would be made in, and a token not given that kind
     is refused by a sentence naming the kind and no frequency (docs/API.md): one tuned as wide
@@ -193,7 +193,7 @@ def test_a_station_s_kind_refusal_names_that_kind_and_no_frequency(
 
 
 def test_a_watch_s_kind_refusal_names_that_kind_and_no_frequency(
-    node: Running,  # noqa: F811
+    node: Running,  # noqa: F811 - the fixture, by its own name
 ) -> None:
     """A watch goes by the strictest kind of radio in the range it watches, and a token not
     given that kind is refused by the sentence naming the kind and no frequency (docs/API.md):
@@ -214,7 +214,7 @@ def test_a_watch_s_kind_refusal_names_that_kind_and_no_frequency(
 
 
 def test_a_wrong_mode_is_bad_mode_whatever_kinds_the_caller_is_given(
-    node: Running,  # noqa: F811
+    node: Running,  # noqa: F811 - the fixture, by its own name
 ) -> None:
     """A mode there is none of is the same bad request for every caller: ``bad_mode`` from the
     hand tuner, and from a station tuned before whether the caller is given the kind of radio

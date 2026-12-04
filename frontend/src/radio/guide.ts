@@ -7,6 +7,7 @@
 // rules it out.
 import type { Policies, Retention } from "./data";
 import { daysOf, kindFact } from "../lib/kinds";
+import { AIR_HF_IDS, HAM_HF_IDS, SHIPS_HF_IDS, SW_IDS } from "../manage/bands";
 import { audioDaysOf } from "../lib/retention";
 import type { AntennaKind } from "./setup/model";
 import { days, shownLive } from "./words";
@@ -48,7 +49,31 @@ const HAM70: BandGuide = {
 const MW: BandGuide = {
   on: "Medium-wave (AM) radio stations: news, talk and music. After dark, stations from far away come in too.",
   busy: "On the air all day.",
+  antennas: ["wire", "loop"],
+  tip: "A long wire outside, or a loop turned towards the station, hears far more than a short antenna indoors.",
 };
+const SW: BandGuide = {
+  on: "International broadcasters: news, talk and music from far away, often in several languages.",
+  busy: "After dark: 49, 41 and 31 m. By day: 25 m and up.",
+  antennas: ["wire"],
+  tip: "A long wire outside hears far more than any short antenna indoors.",
+};
+const HAM_HF: BandGuide = {
+  on: "Licensed radio amateurs talking across countries and continents. Much of it is Morse or data, which shows as a signal only.",
+  busy: "Busiest in the evenings and at weekends; which band carries far changes through the day.",
+  antennas: ["wire"],
+};
+const SHIPS_HF: BandGuide = {
+  on: "Ships far out at sea and coast stations: calls, weather and safety messages. Much of it is data, which shows as a signal only.",
+  antennas: ["wire"],
+};
+const AIR_HF: BandGuide = {
+  on: "Aircraft over the oceans reporting to air traffic control, and weather read out for pilots at set times.",
+  antennas: ["wire"],
+};
+
+const each = (ids: readonly string[], g: BandGuide) =>
+  Object.fromEntries(ids.map((id): [string, BandGuide] => [id, g]));
 
 export const GUIDE: Record<string, BandGuide> = {
   fm: FM,
@@ -113,6 +138,10 @@ export const GUIDE: Record<string, BandGuide> = {
   },
   mw: MW,
   "mw-americas": MW,
+  ...each(SW_IDS, SW),
+  ...each(HAM_HF_IDS, HAM_HF),
+  ...each(SHIPS_HF_IDS, SHIPS_HF),
+  ...each(AIR_HF_IDS, AIR_HF),
   gnss: {
     on: "GPS, Galileo and other navigation satellites. Their signals arrive weaker than the hiss every receiver hears, so they don't show up here.",
     busy: "On the air all the time.",
@@ -126,6 +155,14 @@ export interface GuideBand {
   stop_mhz: number;
   privacy: string;
   tunable: boolean;
+  /** "ssb" where voice is mostly single sideband (manage/bands.ts). */
+  voice?: "ssb" | null;
+  /** The server's note for it (single sideband); null for nothing. */
+  note?: string | null;
+  /** Why no receiver here reaches it, in the server's words; null where one does. */
+  reach_note?: string | null;
+  /** Where scans offer nothing found yet (medium wave), in the server's words; null elsewhere. */
+  finds_note?: string | null;
 }
 
 /** An antenna that suits a band: its kind, the length to pull it out to where it has one (rabbit
@@ -196,9 +233,9 @@ export function asksWords(b: GuideBand, policies: Policies): string | null {
   return "You confirmed this kind.";
 }
 
-/** Whether the small USB receiver reaches the band. */
+/** Whether a receiver here reaches the band; where none does, why, in the server's words. */
 export const reachWords = (b: GuideBand): string =>
-  b.tunable ? "The small USB receiver reaches it." : "The small USB receiver doesn't reach it.";
+  b.tunable ? "The small USB receiver reaches it." : (b.reach_note ?? "");
 
 /** The whole guide for a band, in its order; null for a band it has no words for. `on` is one
  * line (its first sentence); `more`, the rest of it, goes in the fold with what it takes. */
@@ -208,6 +245,12 @@ export interface GuideLines {
   busy: string | null;
   does: string;
   asks: string | null;
+  /** The band's note, in the server's words (where voice is single sideband, that AM gives
+   * noise); null for none. */
+  voice: string | null;
+  /** Where scans offer nothing found yet (medium wave): how to add a station there, in the
+   * server's words (the band's finds_note); null elsewhere. */
+  finds: string | null;
   reach: string;
   antennas: GuideAntenna[];
   tip: string | null;
@@ -221,13 +264,16 @@ export function guideOf(
   const g = GUIDE[b.id];
   if (!g) return null;
   const antennas = guideAntennas(b, kinds);
-  const cut = g.on.search(/[.!?] /);
+  const cut = g.on.search(/[.!?] /),
+    first = cut < 0 ? g.on : g.on.slice(0, cut + 1);
   return {
-    on: cut < 0 ? g.on : g.on.slice(0, cut + 1),
+    on: first,
     more: cut < 0 ? null : g.on.slice(cut + 2),
     busy: g.busy ?? null,
     does: doesWords(b, policies, retention),
     asks: asksWords(b, policies),
+    voice: b.note?.trim() || null,
+    finds: b.finds_note?.trim() || null,
     reach: reachWords(b),
     antennas,
     tip: antennas.length ? (g.tip ?? null) : null,

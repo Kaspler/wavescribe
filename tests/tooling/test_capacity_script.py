@@ -88,11 +88,12 @@ class Sky(capacity.Server):
         self.write, self.translate_max, self.dead = write, translate, dead
         self.ids = ids
         self.asked: list[tuple[str, str]] = []
+        self.followed: set[str] = set()  # stations another machine writes
 
     def call(self, method: str, path: str, body: Any = None) -> Any:
         self.asked.append((method, path))
         parts = path.split("/")
-        if (method, path) == ("GET", "/api/state"):
+        if (method, path) == ("GET", "/api/v1/health"):
             return self.view()
         if (method, path) == ("GET", "/api/v1/stations"):
             return {"stations": [self.station(i) for i in self.ids]}
@@ -112,6 +113,7 @@ class Sky(capacity.Server):
             "language": "en" if i == "e" else "fr",
             "running": False,
             "translate_to": self.into[i],
+            "kind": "remote" if i in self.followed else "stream",
         }
 
     def view(self) -> dict[str, Any]:
@@ -119,7 +121,7 @@ class Sky(capacity.Server):
         k = sum(1 for i in live if self.into[i])
         ok = len(live) <= self.write and k <= self.translate_max
         return {
-            "status": {
+            "pipeline": {
                 "load": {"state": "ok" if ok else "overloaded"},
                 "asr_busy": 0.1 * len(live),
                 "asr_queue": 0,
@@ -185,7 +187,7 @@ def test_the_steps_stop_at_the_first_that_doesnt_keep_up_and_write_the_block(
     assert "write_at_least" not in got and "translate_at_least" not in got
     shapes = {(m, "/".join("{id}" if x in ids else x for x in p.split("/"))) for m, p in sky.asked}
     assert shapes == {
-        ("GET", "/api/state"),
+        ("GET", "/api/v1/health"),
         ("GET", "/api/v1/stations"),
         ("POST", "/api/v1/stations/{id}/start"),
         ("POST", "/api/v1/stations/{id}/stop"),
@@ -265,3 +267,20 @@ def test_the_block_reads_as_the_registry_reads_it(monkeypatch: pytest.MonkeyPatc
         None,
         3,
     )
+
+
+def test_a_station_followed_from_elsewhere_is_refused_before_any_step(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys
+) -> None:
+    sky = Sky(["a", "far"], write=4, translate=2)
+    sky.followed = {"far"}
+    monkeypatch.setattr(capacity, "Server", lambda url: sky)
+    monkeypatch.chdir(tmp_path)  # the script moves to the home it is given
+    argv = ["--url", "http://127.0.0.1:9/", "--home", str(tmp_path), "--stations", "a,far"]
+    with pytest.raises(SystemExit) as e:
+        capacity.main([*argv, "--no-translate", "--out", str(tmp_path / "out")])
+    assert e.value.code == 2
+    assert "followed from another machine, which writes them there: far;" in (
+        capsys.readouterr().err
+    )
+    assert sky.asked == [("GET", "/api/v1/stations")]  # nothing started, nothing waited for

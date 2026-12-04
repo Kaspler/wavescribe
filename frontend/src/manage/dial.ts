@@ -6,14 +6,11 @@ import type { Any } from "../lib/http";
 import type { RxStation } from "../radio/data";
 import type { Band } from "./bands";
 
-/** What an RTL-SDR's tuner reaches, in MHz (TUNER_RANGE_HZ in radio/bandplan.py). */
-export const TUNER_MHZ: readonly [number, number] = [24, 1766];
-
 export type DialBand = Pick<Band, "id" | "start_mhz" | "stop_mhz" | "mode" | "privacy" | "tunable">;
 
-/** The bands the tuner reaches, the ones the Radio screen draws. */
-export const onDial = <B extends DialBand>(bands: B[]): B[] =>
-  bands.filter((b) => b.tunable && b.start_mhz >= TUNER_MHZ[0] && b.stop_mhz <= TUNER_MHZ[1]);
+/** The bands a receiver here reaches (the server's `tunable`), the ones the Radio screen draws:
+ * medium wave and shortwave too where a receiver's tuner reaches that low. */
+export const onDial = <B extends DialBand>(bands: B[]): B[] => bands.filter((b) => b.tunable);
 
 /** The narrowest band holding `mhz`, or null outside the plan. */
 export function bandAt<B extends DialBand>(bands: B[], mhz: number): B | null {

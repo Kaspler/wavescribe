@@ -304,8 +304,8 @@ def test_kept_for_days_private_marks_are_kept_and_age_out_of_the_store(tmp_path:
 def test_setting_private_radio_back_to_never_takes_it_off_the_disk_at_once(
     radio: Running, tmp_path: Path
 ) -> None:
-    radio.call("POST", "/api/manage/radio/confirmations/private/keep_more")
-    keep = radio.call("POST", "/api/manage/radio/policy/private", {"text_days": 7})
+    radio.call("POST", "/api/v1/radio/confirmations/private/keep_more")
+    keep = radio.call("POST", "/api/v1/radio/policy/private", {"text_days": 7})
     assert keep[0] == 200
     scan_pmr(radio)
     root, db = tmp_path / "node" / "radio", tmp_path / "node" / "w.db"
@@ -315,7 +315,7 @@ def test_setting_private_radio_back_to_never_takes_it_off_the_disk_at_once(
     radio.app.marks.save()
     assert private_rows(db)["marks"] == 1 and private_rows(db)["catches"] == 1
 
-    assert radio.call("POST", "/api/manage/radio/policy/private", {"text_days": "never"})[0] == 200
+    assert radio.call("POST", "/api/v1/radio/policy/private", {"text_days": "never"})[0] == 200
     assert not any(t in written(root) for t in TRACES)  # at once
     wait_for(lambda: private_rows(db) == NONE, 5)  # within the minute: the pruner wakes now
     view = radio.call("GET", "/api/manage/radio")[1]
@@ -323,7 +323,7 @@ def test_setting_private_radio_back_to_never_takes_it_off_the_disk_at_once(
     assert view["last_scan"]["signals"][0]["freq_hz"] == PMR1
 
     # And kept again: what this run still shows is written again.
-    assert radio.call("POST", "/api/manage/radio/policy/private", {"text_days": 7})[0] == 200
+    assert radio.call("POST", "/api/v1/radio/policy/private", {"text_days": 7})[0] == 200
     assert str(PMR1) in json.loads((root / "heard.json").read_text("utf-8"))["entries"]
 
 

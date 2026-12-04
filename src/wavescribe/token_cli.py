@@ -96,7 +96,7 @@ def write_token_file(path: Path, token: str) -> None:
 def cmd_make(args: argparse.Namespace) -> int:
     body = {
         "label": args.label,
-        "scopes": args.scope or ["read"],
+        "scopes": list(dict.fromkeys(args.scope or ["read"])),  # each once, however given
         "all_kept": args.all_kept,
         "remote": args.remote,
     }

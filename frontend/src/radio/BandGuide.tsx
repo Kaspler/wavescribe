@@ -4,9 +4,9 @@
 // and under a band's row on a phone.
 import { useState } from "react";
 import { Icon } from "../components/Icon";
-import { Button, Fold } from "../components/ui";
+import { Button, Fold, Tag } from "../components/ui";
 import { waitsForTerms } from "../lib/waitsForTerms";
-import { bandLabel, bandName, type Band } from "../manage/bands";
+import { bandLabel, bandName, EXPERIMENTAL, mwSw, type Band } from "../manage/bands";
 import { pictureMarkup } from "./antennas/Picture";
 import { type Policies, type Retention, withdrawListen } from "./data";
 import { guideAntennas, guideOf } from "./guide";
@@ -75,6 +75,8 @@ export function GuideLines({
         <dd>
           {g.does}
           {g.asks && <> {g.asks}</>}
+          {g.voice && <> {g.voice}</>}
+          {g.finds && <> {g.finds}</>}
           {confirmed && onChanged && (
             <>
               {" "}
@@ -160,6 +162,12 @@ export function BandCard({
       <div className="rd-gcard-head">
         <h1 className="rd-none-h" id="rd-guide-h" tabIndex={-1}>
           {name}
+          {mwSw(band.id) && (
+            <>
+              {" "}
+              <Tag>{EXPERIMENTAL}</Tag>
+            </>
+          )}
         </h1>
         <span className="num rd-mono">{bandRange(band)}</span>
         <button

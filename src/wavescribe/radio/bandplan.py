@@ -17,7 +17,7 @@ from typing import TYPE_CHECKING, Any
 from wavescribe.platform import mac
 
 if TYPE_CHECKING:
-    from wavescribe.config import Station
+    from wavescribe.config import SdrDevice, Station
 
 log = logging.getLogger(__name__)
 
@@ -387,14 +387,50 @@ class Tuner:
     name: str
     ranges: tuple[tuple[int, int], ...]
     gains_db: tuple[float, ...]
+    # Below HF_SWITCH_HZ through the receiver's own upconverter (an RTL-SDR Blog V4's, as
+    # librtlsdr says when it opens one): medium wave and shortwave.
+    hf: bool = False
+    known: bool = True  # False: taken to be an R820T until the dongle has said which it has
 
     def tunes(self, hz: float) -> bool:
         return any(lo <= hz <= hi for lo, hi in self.ranges)
+
+    def holds(self, lo_hz: float, hi_hz: float) -> bool:
+        """Whether it tunes all of ``lo_hz``..``hi_hz`` (no gap of its own within)."""
+        return any(lo <= lo_hz and hi_hz <= hi for lo, hi in self.ranges)
+
+    @property
+    def paths(self) -> tuple[tuple[int, int], ...]:
+        """Its ranges, cut where an upconverter is switched in (``HF_SWITCH_HZ``): a window
+        the receiver takes in at once lies on one path, never across two."""
+        if not self.hf:
+            return self.ranges
+        out: list[tuple[int, int]] = []
+        for lo, hi in self.ranges:
+            if lo < HF_SWITCH_HZ < hi:
+                out += [(lo, HF_SWITCH_HZ), (HF_SWITCH_HZ, hi)]
+            else:
+                out.append((lo, hi))
+        return tuple(out)
 
     @property
     def span(self) -> tuple[int, int]:
         """From the lowest frequency it tunes to the highest, gaps and all."""
         return self.ranges[0][0], self.ranges[-1][1]
+
+    @property
+    def switch_hz(self) -> int | None:
+        """Where its upconverter is switched in (None: it has none): a window centred below
+        it takes in the shortwave path, one centred at it or above the direct one."""
+        return HF_SWITCH_HZ if self.hf else None
+
+    def split(self, lo_hz: float, hi_hz: float) -> list[tuple[int, int]]:
+        """``lo_hz``..``hi_hz`` cut where the receiver changes path: each piece is swept from
+        one side of the switch."""
+        s = self.switch_hz
+        if s is None or not lo_hz < s < hi_hz:
+            return [(round(lo_hz), round(hi_hz))]
+        return [(round(lo_hz), s), (s, round(hi_hz))]
 
 
 def _tuner(name: str, ranges_mhz: tuple[tuple[float, float], ...], tenths: str) -> Tuner:
@@ -428,7 +464,76 @@ TUNERS: dict[str, Tuner] = {
     )
 }
 R82XX = TUNERS["R820T"]  # what a receiver is taken to have while its tuner isn't known
-TUNER_RANGE_HZ = R82XX.ranges[0]  # what an RTL-SDR's R820T/R828D tuner reaches
+NOT_KNOWN = replace(R82XX, known=False)  # a receiver whose dongle hasn't said yet
+# An RTL-SDR Blog V4 has an R828D, a V4 Lite an R820T (as librtlsdr names it), and both an
+# upconverter that librtlsdr switches in below 28.8 MHz: two paths, and a window is always on
+# one of them. Long wave, below 0.5 MHz, isn't reached; nothing is listened to near 0 Hz.
+HF_SWITCH_HZ = 28_800_000
+LOWEST_HZ = 500_000
+SSB_NOTE = (
+    "Voices here are sent in a way that can't be turned into speech here yet (single sideband): "
+    "you'll hear a garbled hiss, not words."
+)
+# Medium wave: a receiver's own lines stand there far over the floor, and the spurs it learns
+# don't reach so low yet, so nothing a scan finds on it is offered (``scan.offered``): a
+# station there is added by hand. MW_NOTE says so, in a scan's warnings and the band's
+# ``finds_note``.
+UNOFFERED_BANDS = frozenset({"mw", "mw-americas"})
+# Below 30 MHz noise is loud between voices, and a station whose language is left to be detected
+# writes words out of it: said where the language is chosen (``auto_note``).
+AUTO_NOTE_BELOW_HZ = 30_000_000
+AUTO_NOTE = "With the language left to be detected, noise can come out as words that weren't said."
+# Through its upconverter (below ``HF_SWITCH_HZ`` on a receiver whose tuner has one) a
+# receiver's own gain, chosen for the bands above, overloads it: what it takes in there starts at
+# the lower of that gain and the bands' measured gain_db (``gain_at``), unless the person gave a
+# gain there (a receiver's ``hf_gain_db``). Anywhere else, a receiver without an upconverter
+# included, its own gain: the figures were measured on that path.
+GAIN_CAP_BELOW_HZ = 30_000_000  # the bands whose measured gain_db stands for HF as a whole
+GAIN_CAPPED = "Lower than this receiver's gain, which overloads it on this band."
+# The lowest fixed squelch level in dBFS, the slider's first step above automatic: noise alone
+# passes it, so the squelch is open (a band's ``hear_squelch``, and Open the squelch).
+HEAR_OPEN_DB = -99.0
+MW_NOTE = (
+    "Scans don't offer stations on medium wave yet: go to one by its kHz and press Add as a "
+    "station."
+)
+
+
+def one_path(switch_hz: int | None, *hz: float) -> bool:
+    """Whether ``hz`` (a window's centre and what it should hear) lie on one side of an
+    upconverter's switch: a window takes in only the path its centre is on (None: no switch)."""
+    return switch_hz is None or len({h < switch_hz for h in hz}) <= 1
+
+
+def centre_off(freq_hz: int, offset_hz: int, switch_hz: int | None) -> int:
+    """A centre ``offset_hz`` below ``freq_hz``, clear of the spike at the centre, or as far
+    above it where below would be on the other side of the switch."""
+    c = freq_hz - offset_hz
+    return c if one_path(switch_hz, freq_hz, c) else freq_hz + offset_hz
+
+
+def reach_view(tuner: Tuner) -> dict[str, Any]:
+    """A receiver's ``tuner_reach``: its tuner as librtlsdr names it (None until the dongle has
+    said, when it is taken to be an R820T), whether that is known, whether it reaches medium
+    wave and shortwave (``hf``: its upconverter), and the paths a window lies on, in MHz,
+    lowest first: two at ``HF_SWITCH_HZ`` for an upconverter, gaps where its tuner has one."""
+    return {
+        "tuner": tuner.name if tuner.known else None,
+        "known": tuner.known,
+        "hf": tuner.hf,
+        "paths_mhz": [[lo / 1e6, hi / 1e6] for lo, hi in tuner.paths],
+    }
+
+
+def with_hf(tuner: Tuner) -> Tuner:
+    """``tuner`` behind an upconverter: down to ``LOWEST_HZ``, its top unchanged."""
+    return replace(tuner, ranges=((LOWEST_HZ, tuner.span[1]),), hf=True)
+
+
+V4 = with_hf(TUNERS["R828D"])
+# What some receiver Wavescribe knows reaches: a frequency no receiver is named for is checked
+# against it (a station any receiver may write, a note, a frequency typed in another unit).
+REACH_HZ = (LOWEST_HZ, max(t.span[1] for t in TUNERS.values()))
 
 
 @dataclass(frozen=True)
@@ -529,6 +634,18 @@ class Band:
     region_modes: tuple[tuple[str, str], ...] = ()  # (region, mode) where it isn't `mode`
     group: str = "other"  # where a person finds it when choosing where to look around
     only: str | None = None  # "wide" or "narrow": the one kind of signal its plan has
+    # "ssb": its voice is mostly single sideband, which isn't demodulated (``SSB_NOTE``)
+    voice: str | None = None
+    gain_db: float | None = None  # a receiver's gain there that doesn't clip, as measured
+    # "open": listening by hand starts with the squelch open, hiss and all (``HEAR_OPEN_DB``);
+    # None: automatic
+    hear_squelch: str | None = None
+
+    @property
+    def note(self) -> str | None:
+        """What a person listening here should know first: ``SSB_NOTE`` where voice is single
+        sideband."""
+        return SSB_NOTE if self.voice == "ssb" else None
 
     @property
     def width_hz(self) -> int:
@@ -556,17 +673,56 @@ class Band:
                 return i + 1
         return None
 
+    def _reach_note(self, reaches: Mapping[str, Tuner] | None) -> str:
+        """Why no receiver here reaches all of the band, said of the band: what kind of
+        receiver does, and which here haven't said their tuner yet (``Tuner.known``)."""
+        from wavescribe.radio.words import joined, receiver_name, sentence
+
+        none = "none here does" if reaches else "none is set up here"
+        if self.start_hz < R82XX.span[0]:
+            reaches_what = (
+                "medium wave and shortwave" if self.id in UNOFFERED_BANDS else "shortwave"
+            )
+            what = (
+                f"{self.name} needs a receiver that reaches {reaches_what}, such as an RTL-SDR "
+                f"Blog V4, and {none}"
+            )
+        else:  # past the top, or a tuner's gap
+            what = f"No receiver here tunes all of {self.name}"
+        quiet = [rid for rid, t in (reaches or {}).items() if not t.known]
+        if quiet:
+            one = len(quiet) == 1
+            names = joined([f"Receiver {receiver_name(r)}" for r in quiet])
+            said = (
+                "hasn't said which tuner it has" if one else "haven't said which tuners they have"
+            )
+            what += f" ({names} {said} yet: a check of the setup reads it)"
+        return sentence(what)
+
     def label(self, hz: float) -> str:
         n = self.channel_number(hz)
         return f"{self.name}, channel {n}" if n else self.name
 
-    def to_dict(self) -> dict[str, object]:
-        lo, hi = TUNER_RANGE_HZ
+    def to_dict(self, reaches: Mapping[str, Tuner] | None = None) -> dict[str, object]:
+        """The band for the page and the API. ``reaches``: the receivers here, by id, each with
+        its tuner's reach (``sources.sdr.reach``). ``tunable``: some receiver here reaches all
+        of it (``tunable_by``: which, by id); with no receiver here, whether one taken to be an
+        R820T would. ``reach_note``: why none does, said of the band; None when one does.
+        ``note``: what a listener should know first (single sideband). ``finds_note``: why a
+        scan offers nothing found there (medium wave, ``MW_NOTE``); None elsewhere.
+        ``auto_note``: what leaving the language to be detected does there (below 30 MHz,
+        ``AUTO_NOTE``); None elsewhere."""
+        by = [rid for rid, t in (reaches or {}).items() if t.holds(self.start_hz, self.stop_hz)]
+        tunable = bool(by) if reaches else NOT_KNOWN.holds(self.start_hz, self.stop_hz)
         return {
             "id": self.id,
             "name": self.name,
             "start_mhz": self.start_hz / 1e6,
-            "tunable": lo <= self.start_hz and self.stop_hz <= hi,
+            "tunable": tunable,
+            "tunable_by": by,
+            "reach_note": None if tunable else self._reach_note(reaches),
+            "finds_note": MW_NOTE if self.id in UNOFFERED_BANDS else None,
+            "auto_note": AUTO_NOTE if self.stop_hz <= AUTO_NOTE_BELOW_HZ else None,
             "stop_mhz": self.stop_hz / 1e6,
             "mode": self.mode,
             "privacy": self.privacy,
@@ -575,6 +731,9 @@ class Band:
             "channels_mhz": [c / 1e6 for c in self.channels],
             "regions": list(self.regions),
             "group": self.group,
+            "voice": self.voice,
+            "note": self.note,
+            "gain_db": self.gain_db,
         }
 
 
@@ -588,6 +747,70 @@ class Group:
 
     id: str
     name: str
+
+
+def through_hf(switch_hz: int | None, lo_hz: float, hi_hz: float) -> bool:
+    """Whether a receiver whose upconverter is switched in below ``switch_hz`` (None: it has
+    none, ``Tuner.switch_hz``) takes ``lo_hz`` to ``hi_hz`` in through it, by the middle of the
+    range: a window, on one side of the switch, wholly; a scan across the switch runs at one
+    gain, that of the side most of its range lies on."""
+    return switch_hz is not None and (lo_hz + hi_hz) / 2 < switch_hz
+
+
+def gain_at(
+    gain_db: float,
+    lo_hz: float,
+    hi_hz: float,
+    given_db: float | None = None,
+    switch_hz: int | None = None,
+) -> tuple[float, str | None]:
+    """The gain to take in ``lo_hz`` to ``hi_hz`` at, for a receiver whose own gain is
+    ``gain_db`` and whose upconverter is switched in below ``switch_hz`` (None: it has none),
+    and why it is lower (``GAIN_CAPPED``) or None. Through its upconverter (``through_hf``):
+    the gain the person gave there (``given_db``), else the lower of its own and the lowest
+    ``gain_db`` of the bands it takes in (of every band below 30 MHz where it takes in none).
+    Anywhere else its own gain, as at 27 MHz on a receiver without an upconverter, or on a V4
+    tuned from 28.8 MHz up."""
+    if not through_hf(switch_hz, lo_hz, hi_hz):
+        return gain_db, None
+    if given_db is not None:
+        return given_db, None
+    measured = [b for b in bands() if b.gain_db is not None]
+    caps = [b.gain_db for b in measured if b.start_hz < hi_hz and b.stop_hz > lo_hz] or [
+        b.gain_db for b in measured if b.stop_hz <= GAIN_CAP_BELOW_HZ
+    ]
+    cap = min((c for c in caps if c is not None), default=gain_db)
+    return (cap, GAIN_CAPPED) if cap < gain_db else (gain_db, None)
+
+
+def switch_of(serial: str) -> int | None:
+    """Where receiver ``serial``'s upconverter is switched in, as its dongle said
+    (radio/tuners.py ``reach``), or None: it has none, or hasn't said."""
+    from wavescribe.radio.tuners import reach  # here: tuners.py builds on this module
+
+    return reach(serial).switch_hz
+
+
+def takes_hf(c: SdrDevice) -> bool:
+    """Whether a receiver tuned as ``c`` (a ``config.SdrDevice``) takes its window in through
+    its upconverter (``through_hf``), where its gain given there (``hf_gain_db``) applies
+    (``gain_at``)."""
+    half = c.sample_rate / 2
+    return through_hf(switch_of(c.serial), c.center_hz - half, c.center_hz + half)
+
+
+def given_gain(c: SdrDevice) -> float | None:
+    """The gain given for where a receiver tuned as ``c`` is: through its upconverter its
+    ``hf_gain_db`` (None: none given there), else its own."""
+    return c.hf_gain_db if takes_hf(c) else c.gain_db
+
+
+def device_gain(c: SdrDevice) -> tuple[float, str | None]:
+    """The gain a receiver tuned as ``c`` (a ``config.SdrDevice``) runs at, and why it is
+    lower than its own (``gain_at``): its tuner and what its window takes in decide."""
+    half = c.sample_rate / 2
+    lo, hi = c.center_hz - half, c.center_hz + half
+    return gain_at(c.gain_db, lo, hi, c.hf_gain_db, switch_of(c.serial))
 
 
 @cache
@@ -614,6 +837,12 @@ def bands(path: Path = BANDS_PATH) -> tuple[Band, ...]:
                 raise ValueError(f"{path}: band {b['id']}: region_mode {r} = {m!r}")
         if b.get("only") not in (None, "wide", "narrow"):
             raise ValueError(f"{path}: band {b['id']}: unknown only {b.get('only')!r}")
+        if b.get("voice") not in (None, "ssb"):
+            raise ValueError(f"{path}: band {b['id']}: unknown voice {b.get('voice')!r}")
+        if b.get("hear_squelch") not in (None, "open"):
+            raise ValueError(
+                f"{path}: band {b['id']}: unknown hear_squelch {b.get('hear_squelch')!r}"
+            )
         out.append(
             Band(
                 id=b["id"],
@@ -629,6 +858,9 @@ def bands(path: Path = BANDS_PATH) -> tuple[Band, ...]:
                 region_modes=tuple(modes.items()),
                 group=b["group"],
                 only=b.get("only"),
+                voice=b.get("voice"),
+                gain_db=b.get("gain_db"),
+                hear_squelch=b.get("hear_squelch"),
             )
         )
     return tuple(out)
@@ -651,6 +883,21 @@ def _as_in(band: Band, region: str) -> Band:
     modes = dict(band.region_modes)
     mode = next((modes[r] for r in _wider(region) if r in modes), None)
     return replace(band, mode=mode) if mode and mode != band.mode else band
+
+
+def note_at(hz: float, region: str) -> str | None:
+    """What a person listening at ``hz`` should know first (``Band.note``): where voice is single
+    sideband, that it isn't demodulated."""
+    band = lookup(hz, region)
+    return band.note if band is not None else None
+
+
+def hear_squelch_db(band: Band | None, mode: str) -> float | None:
+    """The squelch listening by hand (Hear it, the hand tuner) starts with where the person
+    chose none: open (``HEAR_OPEN_DB``) on a band whose ``hear_squelch`` is "open", where an
+    ordinary radio plays hiss; else automatic (None). Broadcast FM has none."""
+    opened = mode != "wfm" and band is not None and band.hear_squelch == "open"
+    return HEAR_OPEN_DB if opened else None
 
 
 def region_bands(region: str) -> list[Band]:
@@ -750,6 +997,10 @@ def _lookup_auto(hz: float, width_hz: float | None = None) -> Band | None:
     strictest = max((privacy_of(hz, r, width_hz) for r in REGIONS), key=STRICTNESS.index)
     fm = base is not None and base.privacy == "broadcast" and base.mode == "wfm"
     if base is not None and (base.privacy == strictest or (fm and strictest != "digital")):
+        return base
+    # Open radio another region has there doesn't replace the locale's own band: 7.2 to 7.3 MHz
+    # is 41 m broadcast in Europe and 40 m amateur in the Americas.
+    if base is not None and strictest in OPEN_CLASSES:
         return base
     named = [
         _as_in(b, default_region()) for b in bands() if b.contains(hz) and b.privacy == strictest

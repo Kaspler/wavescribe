@@ -3,6 +3,7 @@
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { test } from "node:test";
+import { inside, page, render, text } from "./render.mjs";
 import { parseMarkdown } from "../src/help/markdown.ts";
 import { isTermsRefusal } from "../src/lib/http.ts";
 import {
@@ -246,4 +247,32 @@ test("the panel is in the app, the terms come first, and Settings has them", () 
     /\["about", "About", "info", \(\) => <About \/>\]/,
     "Settings → About, as the text says",
   );
+});
+
+// As many lines as the server says changed (five for version 2), each drawn.
+const CHANGES = ["One.", "Two.", "Three.", "Four.", "Five."].map((n) => `Change ${n}`);
+
+test("whoever accepted an older text reads what changed above the summary", async () => {
+  const { TS } = await page("terms/state.ts");
+  const { default: TermsPage } = await page("terms/TermsPage.tsx");
+  TS.view = view({
+    version: "2",
+    changed: true,
+    accepted_previous: { version: "1", at: 1 },
+    heading: "The terms of use have changed",
+    what_changed: CHANGES,
+    summary: ["One.", "Two.", "Three."],
+    markdown: "# Terms of use\n\nVersion 2\n",
+  });
+  try {
+    const markup = render(TermsPage, { mode: "changed" });
+    const changes = inside(markup, "ul", "terms-what");
+    assert.equal(changes.length, 1, "one list of what changed");
+    assert.deepEqual(inside(changes[0], "li").map(text), CHANGES, "each change, in order");
+    const at = (cls) => markup.indexOf(`class="${cls}"`);
+    assert.ok(at("terms-what") >= 0 && at("terms-gist") > at("terms-what"), "above the summary");
+    assert.ok(text(inside(markup, "p", "terms-lead")[0]).endsWith(W.whatChanged));
+  } finally {
+    TS.view = null;
+  }
 });

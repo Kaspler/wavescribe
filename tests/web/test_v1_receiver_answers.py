@@ -59,7 +59,7 @@ def test_a_station_added_from_the_hand_tuner_tells_no_place_a_station_made_by_tu
     assert status == 200 and tuned["privacy"] == "amateur", tuned
     asked: list[Any] = []
 
-    def tune(raw: dict[str, Any], *, kinds: Any = None) -> dict[str, Any]:
+    def tune(raw: dict[str, Any], *, kinds: Any = None, gain_db: Any = None) -> dict[str, Any]:
         asked.append(kinds)
         return dict(made)
 

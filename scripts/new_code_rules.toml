@@ -1,0 +1,195 @@
+# What scripts/check_new_code.py says for each rule it holds (CONTRIBUTING.md, "New code"):
+# what breaks it, why in one line, the fixes with the preferred first, and what is still fine.
+# `tests`: in tests the rule is counted ("count", the default), holds ("hold") or isn't looked
+# at ("skip"). `marked = false`: no `allowed: <why>` at the line's end lifts it. {function_max},
+# {new_file_max} and {file_max} are the sizes the script holds to.
+
+[py-any]
+title = "`Any` in new Python"
+why = "`Any` switches the type checker off for every value it touches."
+fixes = [
+  "Name the real type, or `object` when anything goes and the code checks what it got.",
+  "For a library that ships no types, a `Protocol` with what the code uses of it.",
+  "If it must stay, end the line with `# allowed: <why, in words>`.",
+]
+allowed = "`dict[str, Any]` and `Mapping[str, Any]` for JSON and TOML."
+
+[py-cast]
+title = "`cast()` in new Python"
+why = "A cast makes the type checker believe the code without checking it."
+fixes = [
+  "Narrow instead: `isinstance`, a check that raises, or a `TypeGuard` function.",
+  "Give what the value comes from a real return type.",
+  "If it must stay, end the line with `# allowed: <why, in words>`.",
+]
+allowed = "`isinstance` and `assert_never`."
+
+[py-ignore]
+title = "an ignore without its reason"
+why = "Without its reason nobody can tell later whether the fault is still meant."
+fixes = [
+  "Fix what the checker found, and take the ignore off.",
+  "Keep it with its code and the reason after it: `# type: ignore[attr-defined]  # <why>`, `# noqa: BLE001 <why>`.",
+]
+allowed = "An ignore with its code and its reason in words."
+tests = "hold"
+marked = false
+
+[py-except]
+title = "a broad `except` that neither raises again nor logs"
+why = "It swallows every error, a bug's too, and nothing says it happened."
+fixes = [
+  "Catch the errors you expect by name: `OSError`, `ValueError`…",
+  "Raise again, or log what was caught: `log.event(...)`, `log.exception(...)`.",
+  "If swallowing it is meant, end the `except` line with `# allowed: <why, in words>` (or `# noqa: BLE001 <why>`).",
+]
+allowed = "`except Exception` that raises again or logs; `contextlib.suppress` of named errors."
+
+[py-annotations]
+title = "a new or changed function without annotations"
+why = "The type checker holds a function only to what it says it takes and gives."
+fixes = [
+  "Annotate every parameter and the return, `-> None` too.",
+  "For a value of no known type, `object`, narrowed where it is used.",
+]
+allowed = "`self` and `cls` as they are; functions in tests."
+tests = "skip"
+marked = false
+
+[py-state]
+title = "new module-level state"
+why = "State at module level is shared by every caller and every test, and outlives them."
+fixes = [
+  "Keep it in an object that is passed in: a field, or a parameter.",
+  "A table that never changes gets a name in capitals; one other threads read is replaced whole, never changed in place.",
+  "If it must stay, end the line with `# allowed: <why, in words>`.",
+]
+allowed = "Constants in capitals, a logger, a lock."
+
+[ts-any]
+title = "`any` or `Any` in the page"
+why = "It switches TypeScript off for every value it touches; lib/http.ts's `Any` is `any`."
+fixes = [
+  "Use the API's own types: `v1(...)` returns them, from lib/api-types.ts.",
+  "A type of the module's own, or `unknown` narrowed where it is read.",
+  "If it must stay, end the line with `// allowed: <why, in words>`.",
+]
+allowed = "`unknown`; the older uses, which scripts/check_debt.py counts."
+
+[ts-cast]
+title = "an `as` cast in the page"
+why = "A cast makes TypeScript believe the code without checking it."
+fixes = [
+  "Narrow instead: a type guard, `in`, `typeof`, or a lookup typed to give the narrow type.",
+  "`satisfies` to check a literal against a type.",
+  "If it must stay, end the line with `// allowed: <why, in words>`.",
+]
+allowed = "`as const` and `satisfies`."
+
+[ts-non-null]
+title = "a non-null `!` in the page"
+why = "It says a value can't be missing without checking; when it is, the page breaks far from the cause."
+fixes = [
+  "Check it: an early return, `?.`, or `??` with a fallback.",
+  "Type it so that it can't be missing.",
+  "If it must stay, end the line with `// allowed: <why, in words>`.",
+]
+allowed = "`?.` and `??`."
+
+[ts-directive]
+title = "a TypeScript or ESLint directive without its reason"
+why = "Without its reason nobody can tell later whether what it hides is still meant."
+fixes = [
+  "Fix what was found, and take the directive off.",
+  "Keep it with its reason: `// @ts-expect-error <why>`, `// eslint-disable-next-line <rule> -- <why>`.",
+]
+allowed = "A directive with its reason in words."
+tests = "hold"
+marked = false
+
+[swift-force]
+title = "a force unwrap, `try!` or `as!` in the shell"
+why = "When the value is missing or the call fails, the app crashes."
+fixes = [
+  "`guard let … else`, `if let`, or `??` with a fallback.",
+  "`try` in a `do … catch`, or `try?` where a failure needs nothing done.",
+  "`as?`, with a check.",
+  "If it must stay, end the line with `// allowed: <why, in words>`.",
+]
+allowed = "All three in the shell's tests."
+tests = "skip"
+
+[file-waiver]
+title = "a waiver for a whole file"
+why = "It switches the checks off for every line of the file, the ones written later too."
+fixes = [
+  "Fix what the checks find, and take the waiver off.",
+  "Waive the one line that needs it, with its reason: `# type: ignore[code]  # <why>`, `// @ts-expect-error <why>`, `// eslint-disable-next-line <rule> -- <why>`.",
+]
+allowed = "A waiver for one line, with its reason in words."
+tests = "hold"
+marked = false
+
+[size-new-function]
+title = "a new function over {function_max} lines"
+why = "A long function does several jobs, and each reads and tests better on its own."
+fixes = [
+  "Give each step a function of its own, named for what it does.",
+  "Move a block that needs none of the function's locals into a helper.",
+  "If it was listed under another name or file, it moved: `python3 scripts/check_new_code.py --write` moves its line in scripts/size_baseline.json, in the same commit.",
+]
+allowed = "{function_max} lines, from its first line to its last."
+tests = "hold"
+marked = false
+
+[size-function-grew]
+title = "a function that grows past its line in scripts/size_baseline.json"
+why = "A long function only gets harder to change; it shrinks as it is worked on."
+fixes = [
+  "Take out at least as much as you add: move a step into a function of its own.",
+  "Split it first, in a commit of its own that lowers its line (`python3 scripts/check_new_code.py --write`), then make the change.",
+]
+allowed = "Any change that leaves it no longer than its line."
+tests = "hold"
+marked = false
+
+[size-new-file]
+title = "a new file over {new_file_max} lines"
+why = "A file that big holds several jobs, and each belongs in a module of its own."
+fixes = [
+  "Split it by job into modules of their own (CONTRIBUTING.md, \"Names and places\").",
+]
+allowed = "{new_file_max} lines."
+tests = "hold"
+marked = false
+
+[size-past-file-max]
+title = "a file that grows past {file_max} lines"
+why = "A file that big holds several jobs, and each belongs in a module of its own."
+fixes = [
+  "Move a job out into a module of its own first.",
+  "Take out at least as much as you add.",
+]
+allowed = "A file scripts/size_baseline.json lists over {file_max} lines may grow for now: it is counted."
+tests = "hold"
+marked = false
+
+[size-old-name]
+title = "a renamed file scripts/size_baseline.json lists under its old name"
+why = "The list is read under each file's name now, so the sizes would be lost."
+fixes = [
+  "`python3 scripts/check_new_code.py --write` moves its lines to the new name; commit the list with the rename.",
+]
+allowed = "A renamed file not listed."
+tests = "hold"
+marked = false
+
+[size-list-above]
+title = "a line of scripts/size_baseline.json left above the code"
+why = "A line left high lets the code grow back past where it stands now."
+fixes = [
+  "`python3 scripts/check_new_code.py --write` lowers it; commit the list with the change.",
+]
+allowed = "A line at the code's size."
+tests = "hold"
+marked = false

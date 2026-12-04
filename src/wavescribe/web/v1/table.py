@@ -127,7 +127,7 @@ class Route:
     path: str  # with {name} for each part of the path, as "/stations/{id}"
     name: str
     fn: Fn
-    scope: str | None  # None: no token needed (the API description)
+    scope: str | None  # None: no token needed (the API description, hello, a notification)
     summary: str
     description: str = ""
     params: tuple[Param, ...] = ()
@@ -171,6 +171,35 @@ class Route:
 
 
 ROUTES: list[Route] = []
+# The modules that declare routes, in the table's order (and so openapi's): each module's
+# routes in the order its file declares them (``in_order``), never in the order the modules
+# happen to be imported, which a sibling's import changes.
+MODULES = (
+    "core",
+    "heard",
+    "digests",
+    "find",
+    "jobs",
+    "journey",
+    "later",
+    "openapi",
+    "plan",
+    "radio",
+    "rds",
+    "settings",
+    "terms",
+    "tuner",
+)
+
+
+def in_order(routes: Iterable[Route], modules: tuple[str, ...] = MODULES) -> list[Route]:
+    """``routes`` in the order of ``modules``, each module's as its file declares them. A route
+    of a module not listed is a ValueError: list it."""
+
+    def key(r: Route) -> tuple[int, int]:
+        return modules.index(r.fn.__module__.rpartition(".")[2]), r.fn.__code__.co_firstlineno
+
+    return sorted(routes, key=key)
 
 
 def route(

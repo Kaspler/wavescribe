@@ -14,6 +14,8 @@ Fails on:
 - anything a running Wavescribe writes: a ready file, settings, history, logs, keys, model
   weights (other than files a package's RECORD lists as its own), numba's cache, and bytecode
   the build didn't write (every `.pyc` must be unchecked-hash, as the build writes them).
+- more than one `wavescribe` command, or none: the app's is `COMMAND`, which runs the server
+  and every command with the app's environment.
 - a program or library (Mach-O) whose deployment target is newer than the app's minimum macOS
   (`LSMinimumSystemVersion`): macOS would refuse to load it there.
 - a program or library that imports weakly from macOS's C library (libSystem) a function not
@@ -43,8 +45,8 @@ from collections import defaultdict
 from pathlib import Path
 
 PYTHON = "Wavescribe.app/Contents/Resources/python/"
+COMMAND = "Wavescribe.app/Contents/Resources/bin/wavescribe"
 OURS_IN_PYTHON = (
-    "bin/wavescribe",
     "lib/python3.12/site-packages/wavescribe/",
     "lib/python3.12/site-packages/wavescribe-",
 )
@@ -200,6 +202,7 @@ def check(root: Path, wordlist: re.Pattern[bytes] | None) -> int:  # noqa: C901 
     xattrs: dict[str, int] = defaultdict(int)
     targets: dict[str, tuple[int, ...] | None] = {}
     weak: dict[str, list[str]] = {}
+    commands: list[str] = []
     files = 0
     for dirpath, dirnames, filenames in os.walk(root):
         dirnames.sort()
@@ -213,6 +216,8 @@ def check(root: Path, wordlist: re.Pattern[bytes] | None) -> int:  # noqa: C901 
                     where(text)
                 else:
                     notes[m.group().decode().lower()].add(rel)
+            if name == "wavescribe" and name in filenames:
+                commands.append(rel)
             if name not in filenames or path.is_symlink():
                 continue
             files += 1
@@ -242,6 +247,10 @@ def check(root: Path, wordlist: re.Pattern[bytes] | None) -> int:  # noqa: C901 
                     else:
                         notes[word].add(rel)
     print(f"image: {files} files read")
+    if commands == [COMMAND]:
+        print(f"image: one wavescribe command, {COMMAND}")
+    else:
+        failures.append(f"wavescribe commands: {', '.join(commands) or 'none'}; only {COMMAND}")
     info = plistlib.loads((root / "Wavescribe.app/Contents/Info.plist").read_bytes())
     floor = version(info["LSMinimumSystemVersion"])
     named = sorted({t for t in targets.values() if t})

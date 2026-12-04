@@ -83,10 +83,21 @@ class WorkQueue:
         self._evictable = evictable
         self._on_evict = on_evict
         self._clock = clock
+        self._taken = 0  # since it was made: a stop tells a worker that still works by it
 
     def qsize(self) -> int:
         with self._cond:
             return len(self._heap)
+
+    def taken(self) -> int:
+        """How many entries have been taken from it since it was made."""
+        with self._cond:
+            return self._taken
+
+    def work_left(self) -> int:
+        """How many entries wait that are work: the stop markers (no item) left out."""
+        with self._cond:
+            return sum(1 for e in self._heap if e[2] is not None)
 
     def put_nowait(self, entry: tuple) -> None:
         evicted = None
@@ -129,6 +140,7 @@ class WorkQueue:
                 self._cond.wait(left)
             self._age()
             entry = heapq.heappop(self._heap)
+            self._taken += 1
             self._cond.notify_all()  # room for a waiting put
             return entry
 

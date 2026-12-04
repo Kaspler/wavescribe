@@ -265,8 +265,13 @@ export function PlanSheet({
     const on = ticked.includes(id),
       s = rowOf(cur.plan, id, on),
       first0 = rowOf(first.plan, id, false);
-    // a find whose adding a fact rules out says that fact, in place of a tick
-    const line = tickable ? s.line : (first0.line ?? addOffer(f, policies).fact);
+    // a find whose adding a fact rules out says that fact, in place of a tick; a signal to hear
+    // first says the server's note
+    const line = f.listen_first
+      ? f.note
+      : tickable
+        ? s.line
+        : (first0.line ?? addOffer(f, policies).fact);
     const f0 = fmtMhz(f.mhz, f.mode);
     const body = (
       <span className="rd-plan-t">
@@ -368,6 +373,14 @@ export function PlanSheet({
             Not with this setup
           </h2>
           <ul className="rd-plan-rows">{rows.not.map((id) => row(id, false))}</ul>
+        </section>
+      )}
+      {rows.listen.length > 0 && (
+        <section aria-labelledby="rd-plan-h4">
+          <h2 className="rd-plan-h" id="rd-plan-h4">
+            Signals to hear first
+          </h2>
+          <ul className="rd-plan-rows">{rows.listen.map((id) => row(id, false))}</ul>
         </section>
       )}
       {cur.found.asks_first.map((w) => {

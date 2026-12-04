@@ -18,7 +18,7 @@ from tests.support.wait import wait_for
 from wavescribe.config import SdrDevice
 from wavescribe.dsp import check_tunable
 from wavescribe.radio import service
-from wavescribe.radio.bandplan import TUNERS
+from wavescribe.radio.bandplan import NOT_KNOWN, TUNERS
 from wavescribe.sources import sdr
 
 DEVICES = (
@@ -97,10 +97,11 @@ def test_the_first_open_says_which_tuner_a_dongle_has_and_it_is_kept(
     opened(dev)
     assert sdr.tuner_found("TEST0003") == (True, "E4000")
     assert sdr.tuner_for("TEST0003") is TUNERS["E4000"]
-    # Read at the first open only: what a later run says doesn't change it.
+    # Each open says it again, and a later one that says otherwise is the dongle there now (a
+    # serial two dongles have).
     monkeypatch.setenv("FAKE_RTL_TUNERS", "TEST0003=Rafael Micro R820T")
     opened(dev, 2)
-    assert sdr.tuner_found("TEST0003") == (True, "E4000")
+    assert sdr.tuner_found("TEST0003") == (True, "R820T")
 
 
 def test_an_unknown_tuner_line_reads_as_not_checked(
@@ -109,10 +110,25 @@ def test_an_unknown_tuner_line_reads_as_not_checked(
     dev = stand_in_dongle(tmp_path, monkeypatch, "TEST0003=FCI 2580")
     opened(dev)
     assert sdr.tuner_found("TEST0003") == (False, None) and sdr.tuner_for("TEST0003") is None
-    # Read, and not asked again: a later run naming a tuner that is listed changes nothing.
+    # A later run naming a tuner that is listed says which it is.
     monkeypatch.setenv("FAKE_RTL_TUNERS", "TEST0003=Elonics E4000")
     opened(dev, 2)
-    assert sdr.tuner_found("TEST0003") == (False, None)
+    assert sdr.tuner_found("TEST0003") == (True, "E4000")
+
+
+def test_a_v4_lite_says_r820t_and_reaches_shortwave_through_its_upconverter(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    # As one measured says it: "Found Rafael Micro R820T tuner", "RTL-SDR Blog V4 Lite Detected".
+    opened(stand_in_dongle(tmp_path, monkeypatch, "TEST0003=Rafael Micro R820T"))
+    tuner = sdr.tuner_for("TEST0003")
+    assert sdr.tuner_found("TEST0003") == (True, "R820T") and tuner is not None
+    assert (tuner.name, tuner.hf, tuner.ranges) == ("R820T", True, ((500_000, 1_766_000_000),))
+    assert tuner.paths == ((500_000, 28_800_000), (28_800_000, 1_766_000_000))
+    sdr.forget_tuners()
+    monkeypatch.setenv("FAKE_RTL_PLAIN", "TEST0003")  # an R820T and nothing more: no upconverter
+    opened(stand_in_dongle(tmp_path, monkeypatch, "TEST0003=Rafael Micro R820T"))
+    assert sdr.tuner_for("TEST0003") is TUNERS["R820T"]
 
 
 # -- the E4000's gap ------------------------------------------------------------------------------
@@ -131,8 +147,8 @@ def test_the_e4000s_gap_refuses_with_the_tuners_words() -> None:
     with pytest.raises(ValueError, match="tunes 52 to 1100 and 1250 to 2200 MHz, no lower"):
         check_tunable(40_000_000, e4000)
     with pytest.raises(ValueError, match="the receiver tunes 24 to 1766 MHz, no higher"):
-        check_tunable(2_000_000_000)  # not known: the R820T's range, in the words of before
-    with pytest.raises(ValueError, match="the receiver tunes 24 to 1766 MHz; medium wave"):
+        check_tunable(2_000_000_000, NOT_KNOWN)  # not known: the R820T's range, as before
+    with pytest.raises(ValueError, match="tunes 24 to 1766 MHz, no lower: below 24 MHz"):
         check_tunable(10_000_000, TUNERS["R828D"])  # most dongles: the same words, known or not
 
 
@@ -144,7 +160,7 @@ def test_a_receiver_with_an_e4000_refuses_its_gap_everywhere_it_is_tuned(
     words = "doesn't tune 1100 to 1250 MHz: it tunes 52 to 1100 and 1250 to 2200 MHz"
     body = {"device": "c", "mhz": 1175, "language": "en"}
     status, err = node.call("POST", "/api/v1/radio/tune", body)
-    assert status == 409 and err["code"] == "out_of_band"
+    assert status == 409 and err["code"] == "not_reached"
     assert err["error"] == f"The receiver's E4000 tuner {words}."
     status, err = node.call("POST", "/api/v1/radio/hand/c", {"mhz": 1175})
     assert status == 409 and words in err["error"]
@@ -157,3 +173,28 @@ def test_a_receiver_with_an_e4000_refuses_its_gap_everywhere_it_is_tuned(
     # Receiver A's tuner isn't known yet: the R820T's range, as before.
     status, err = node.call("POST", "/api/manage/receivers/a/move", {"center_mhz": 2000})
     assert status == 400 and err["error"] == "Receiver A tunes 24 to 1766 MHz, no higher."
+
+
+@pytest.mark.usefixtures("kept_tuners")
+def test_a_kept_v4_is_corrected_by_the_next_open_of_its_serial(tmp_path: Path) -> None:
+    """Kept as a V4, a serial another dongle has too (a stock 00000001) is the dongle opened
+    last: a plain one's open names its tuner and no upconverter, and 7.2 MHz is refused again,
+    kept so. A V4 says it again on each open."""
+    from wavescribe.radio import tuners
+    from wavescribe.radio.bandplan import V4
+
+    tuners.keep_in(tmp_path)
+    v4 = ("Found Rafael Micro R828D tuner", "RTL-SDR Blog V4 Detected", "Tuned to 100000000 Hz.")
+    for line in v4:
+        sdr.note_tuner("00000001", line)
+    assert sdr.tuner_for("00000001") == V4
+    for line in ("Found Rafael Micro R820T tuner", "Tuned to 100000000 Hz."):
+        sdr.note_tuner("00000001", line)
+    with pytest.raises(ValueError, match="no lower"):
+        check_tunable(7_200_000, sdr.reach("00000001"))
+    sdr.forget_tuners()  # the next command reads what was kept
+    tuners.keep_in(tmp_path)
+    assert sdr.tuner_for("00000001") == TUNERS["R820T"]
+    for line in v4:
+        sdr.note_tuner("00000001", line)
+    assert sdr.tuner_for("00000001") == V4

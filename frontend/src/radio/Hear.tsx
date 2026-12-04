@@ -22,6 +22,7 @@ import { ear as client, type Policies, type RadioReceiver } from "./data";
 import {
   type Busy,
   busyWith,
+  chooseSquelch,
   type Ear,
   hearBlocked,
   EAR0,
@@ -43,6 +44,7 @@ import {
   hearRule,
   type HearView,
   hearView,
+  openSquelch,
   PAUSED_WORDS,
   sameMhz,
 } from "./ear";
@@ -245,7 +247,7 @@ export const hearOf = (p: HearProps): HearView =>
 
 /** Hear it at a frequency, as the panel and the narrow list both offer it: where its kind may be
  * heard (the server's table: never where a fact rules it out, `fact` then says it), where the
- * server has an ear, never for what was only once on the air (`gone`); the tick first where its
+ * server has an ear, a frequency that was only once on the air too; the tick first where its
  * kind waits for one, or where the server asked for it there (`tick`: the server's sentence to
  * confirm, else null; `warning`, the kind's, beside it); any free or movable receiver may be
  * offered to go there. `cls` is its band's class, null off the band plan. `hv` is null where
@@ -257,17 +259,18 @@ export function hearHere(
     receivers: readonly RadioReceiver[];
     jobs: Record<string, Job>;
     ok: boolean;
-    gone?: boolean;
   },
 ): {
   tick: string | null;
   warning: string | null;
   fact: string | null;
+  /** The server's note beside Hear it (digital radio: what it will sound like). */
+  note: string | null;
   hp: HearProps;
   hv: HearView | null;
 } {
   const rule = hearRule(o.cls, o.policies);
-  const on = rule.offer && o.ear.m.missing === false && !o.gone;
+  const on = rule.offer && o.ear.m.missing === false;
   const r = o.ear.m.refusal,
     asked = r?.code === "acknowledge" && sameMhz(r.mhz, o.mhz) ? (r.says ?? null) : null;
   const tick = on ? (rule.tick ?? asked) : null;
@@ -287,7 +290,7 @@ export function hearHere(
     rules: o.policies,
   };
   const warning = tick ? (rule.warning ?? o.policies[o.cls ?? UNLISTED]?.warning ?? null) : null;
-  return { tick, warning, fact: rule.fact, hp, hv: on ? hearOf(hp) : null };
+  return { tick, warning, fact: rule.fact, note: rule.note, hp, hv: on ? hearOf(hp) : null };
 }
 
 /** An address that opens Radio at a frequency (#/radio/at/<mhz>[/<kind>], lib/router.ts): `show`
@@ -356,7 +359,9 @@ export function HearButton(
       </Button>
     );
   const why = hearBlocked({ ...p, paused: p.ear.paused });
-  const point = why === "tick" || why === "free" ? p.onBlocked : undefined;
+  const blocked = why === "tick" || why === "free" ? why : null,
+    onBlocked = p.onBlocked;
+  const point = blocked && onBlocked ? () => onBlocked(blocked) : undefined;
   return (
     <Button
       variant={p.secondary ? "secondary" : "primary"}
@@ -364,20 +369,30 @@ export function HearButton(
       data-act="hear"
       busy={v.state === "opening"}
       disabled={why === "said" || (why != null && !point)}
-      onClick={() =>
-        point
-          ? point(why as "tick" | "free")
-          : p.ear.hear({
-              mhz: p.mhz,
-              mode: p.mode,
-              acknowledge: p.tick === true,
-              label: p.name ? `${p.name} · ${p.f} MHz` : `${p.f} MHz`,
-            })
-      }
+      onClick={() => {
+        if (point) return point();
+        // a new listen: no squelch chosen yet, the band's own
+        chooseSquelch(null);
+        void p.ear.hear({
+          mhz: p.mhz,
+          mode: p.mode,
+          acknowledge: p.tick === true,
+          label: p.name ? `${p.name} · ${p.f} MHz` : `${p.f} MHz`,
+        });
+      }}
     >
       Hear it
     </Button>
   );
+}
+
+/** The notes beside Hear it (its kind's, the find's), each said once. */
+export function HearNotes({ notes }: { notes: (string | null | undefined)[] }) {
+  return [...new Set(notes)].filter(Boolean).map((n) => (
+    <p key={n} className="rd-hint rd-hear-note">
+      {n}
+    </p>
+  ));
 }
 
 /** What the ear says about the frequency: playing (with what it hears, where worth saying, and
@@ -392,6 +407,10 @@ export function HearLines(
   },
 ) {
   const v = p.view;
+  // the squelch keeps it quiet: the server's sentence, and one press to open it
+  const pe = p.ear.m.ear,
+    quiet = v.state === "playing" && pe?.squelch_words && sameMhz(pe.mhz, p.mhz) ? pe : null,
+    opens = quiet?.squelch_lowest_db != null;
   const lamp =
     v.state === "playing"
       ? "speech"
@@ -414,10 +433,32 @@ export function HearLines(
               {v.words}
               {v.kept && <span className="rd-hear-k"> {v.kept}</span>}
               {v.hears && <span className="rd-hear-q"> {v.hears}</span>}
+              {v.note && <span className="rd-hear-q"> {v.note}</span>}
             </span>
           </p>
         )}
       </div>
+      {quiet && (
+        <div className="rd-actions">
+          <p className="rd-hint rd-squelch">{quiet.squelch_words}</p>
+          {opens && (
+            <Button
+              variant="secondary"
+              size="sm"
+              onClick={() =>
+                void openSquelch(
+                  p.ear.retune,
+                  quiet,
+                  p.name ? `${p.name} · ${p.f} MHz` : `${p.f} MHz`,
+                  p.tick === true,
+                )
+              }
+            >
+              Open the squelch
+            </Button>
+          )}
+        </div>
+      )}
       {v.nearest && p.onNearest && (
         <div className="rd-actions">
           <Button

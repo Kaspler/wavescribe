@@ -1,6 +1,7 @@
 # SPDX-License-Identifier: Apache-2.0
 """Wavescribe: an offline, language-agnostic radio listener."""
 
+import importlib
 import os
 from importlib import metadata
 
@@ -17,8 +18,8 @@ except metadata.PackageNotFoundError:  # a checkout run without installing it: n
 # A test build of the Mac app carries its own version, this one with its commit (written there
 # by macos/scripts/build-python.sh), so it never passes for the release: in its About, in
 # /healthz, and in the data it writes, which names the version that last opened it.
-try:
-    from wavescribe import _test_build
+try:  # by name: the module exists only in a test build, so the checker can't see it
+    _test_build = importlib.import_module("wavescribe._test_build")
 except ImportError:
     pass
 else:

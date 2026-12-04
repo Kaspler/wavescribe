@@ -107,7 +107,7 @@ def limit_cache() -> None:
 def forget_limit() -> None:
     """Forgets that the limit was set: the next ``limit_cache`` sets it again, as a process's
     first load does."""
-    global _limited
+    global _limited  # allowed: MLX's cache limit is the process's, as this flag is
     with _lock:
         _limited = False
 

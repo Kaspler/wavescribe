@@ -40,13 +40,14 @@ import { useWatches, watchingOf } from "./BandActs";
 import { CaughtList, NoteBlock, notedAt, notedName, useCaught } from "./CaughtList";
 import { EventCard, EventRows, revealRow, useEvents } from "./Events";
 import type { Cluster } from "./eventMap";
-import { earLabel, hearBlocked } from "./ear";
+import { earLabel, hearBlocked, NO_EAR } from "./ear";
 import {
   type EarApi,
   focusHear,
   HearButton,
   hearHere,
   HearLines,
+  HearNotes,
   useArrival,
   useEar,
 } from "./Hear";
@@ -65,6 +66,7 @@ import {
   useClock,
   useCoverReturns,
   useHearsNothing,
+  useStayHere,
   useTroubles,
 } from "./hooks";
 import { markWord, sameMarks, sameSignal } from "./marks";
@@ -89,6 +91,8 @@ import {
   stayTitle,
   stayWords,
   type TroubleWords,
+  mhzWords,
+  listenFirst,
 } from "./words";
 import { PLAN_HASH } from "./plan";
 import { PlanSheet } from "./PlanSheet";
@@ -409,6 +413,8 @@ function LocalList() {
       mode,
       cls,
       band: band ? bandLabel(band) : null,
+      voice: band?.note ?? null,
+      auto: band?.auto_note ?? null,
       name,
       cover:
         v.receivers.find((rx) => hears([rx.span_mhz[0], rx.span_mhz[1]], mhz, mode))?.id ?? null,
@@ -541,6 +547,7 @@ function LocalList() {
           <GoTo
             id="rd-sv-goto"
             reaches={v?.receivers.map((rx) => rx.tunes_mhz) ?? []}
+            bands={v?.bands ?? []}
             onGo={goTo}
           />
           {v && offered && (
@@ -807,7 +814,7 @@ function LocalRows({
         line: [
           h.last_heard ? hm(h.last_heard) : "",
           b ? bandLabel(b) : "",
-          foundWord(h.privacy, v.policies),
+          listenFirst(h)?.note ?? foundWord(h.privacy, v.policies),
         ]
           .filter(Boolean)
           .join(" · "),
@@ -861,7 +868,7 @@ const MARK_AROUND = 0.1,
  * first, with its warning, the kind's fact where one rules it out, why it can't be heard, "Move C
  * there" where none is on it, and the nearest station while it hears only noise. A move made from
  * here says what it did. */
-function AtSection({
+export function AtSection({
   at,
   v,
   kept,
@@ -899,6 +906,8 @@ function AtSection({
     st = k ? keptState(k, live(mhz), (rx) => jobs[rx]?.trouble ?? null) : null;
   const cover = v.receivers.find((rx) => hears([rx.span_mhz[0], rx.span_mhz[1]], mhz, mode));
   const name = k?.name || (h && heardName(h)) || m?.name || at.noted(mhz) || null;
+  // a signal to hear first (the server's listen_first): its note said, Hear it its one act
+  const first = k ? null : listenFirst(h);
   const what = [
     name && b ? bandLabel(b) : "",
     kindLabel(S.kindNames, cls),
@@ -915,12 +924,17 @@ function AtSection({
     !!lad && (lad.status.id === "confirmed" || lad.status.id === "looks_like") && !!name;
   const row: Row =
     lad && !k
-      ? { key: `at-${mhz}`, title: named ? name! : "Found here", sub: where }
+      ? {
+          key: `at-${mhz}`,
+          title: named && name ? name : "Found here",
+          ...(first?.note ? { line: first.note } : {}),
+          sub: where,
+        }
       : {
           key: `at-${mhz}`,
           title: name || (b ? bandLabel(b) : "Not in a known band"),
           lamp: st?.lamp,
-          line: st ? st.words : what,
+          line: st ? st.words : (first?.note ?? what),
           sub: st ? `${what} · ${where}` : where,
           href: k ? `#/s/${encodeURIComponent(k.id)}` : undefined,
         };
@@ -934,6 +948,7 @@ function AtSection({
     tick,
     warning,
     fact: hearFact,
+    note: hearNote,
     hp,
     hv,
   } = hearHere({
@@ -953,7 +968,7 @@ function AtSection({
     nameAt,
   });
   // Add as a station, as beside the map: never once kept, as its kind's rule offers it
-  const known = k ? null : at.factsOf(mhz, mode, cls, b ?? null, name || null);
+  const known = k || first ? null : at.factsOf(mhz, mode, cls, b ?? null, name || null);
   const facts = known && { ...known, playing: hv?.state === "playing" };
   const offer = !!facts && keepOffered(facts),
     mark = offer && facts ? keepMark(facts) : null;
@@ -967,16 +982,7 @@ function AtSection({
   // its words from the ladder's stay_teaches, as beside the map
   const stay = !!lad?.swept && !cover && !k && (lad.rung ?? 0) < 4;
   const free = v.receivers.find((rx) => jobs[rx.id]?.free)?.id ?? null;
-  const [staying, setStaying] = useState(false);
-  const stayHere = async () => {
-    if (!free) return told.tell("rd-at-free");
-    setStaying(true);
-    try {
-      await at.onMove(free, mhz);
-    } finally {
-      setStaying(false);
-    }
-  };
+  const [staying, stayHere] = useStayHere(free, mhz, at.onMove, () => told.tell("rd-at-free"));
   const shapeLink = stay && (!!hv || offer);
   const noFree =
     (!!hv && hv.state !== "playing" && hearBlocked({ ...hp, paused: at.ear.paused }) === "free") ||
@@ -1000,7 +1006,7 @@ function AtSection({
     </Button>
   );
   return (
-    <Section title={`At ${f} MHz`} id="rd-sv-at">
+    <Section title={`At ${mhzWords(mhz, mode, b?.id)}`} id="rd-sv-at">
       <Rows rows={[row]} empty="" />
       {lad && !k && (
         <div className="rd-sv-ladder">
@@ -1008,6 +1014,7 @@ function AtSection({
         </div>
       )}
       {fact && <p className="rd-fact">{fact}</p>}
+      {at.ear.m.missing === true && <p className="rd-hint">{NO_EAR}</p>}
       {(stay || hv || offer) && (
         <div className="rd-block rd-sv-hear">
           {hv && tick && (
@@ -1045,6 +1052,7 @@ function AtSection({
               </Button>
             )}
           </div>
+          {hv && <HearNotes notes={[hearNote, m?.hear_note ?? h?.hear_note]} />}
           {hv && <HearLines {...hp} view={hv} onMove={at.onMove} onNearest={at.onNearest} />}
           {offer && mark && <p className="rd-hint">{mark.note}</p>}
           {shapeLink ? (

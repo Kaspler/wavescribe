@@ -58,8 +58,6 @@ import { SimpleList } from "./List";
 import { Dial, type Phase, type Sel } from "./Map";
 import {
   finds,
-  type LaneName,
-  laneNames,
   lookingOf,
   type MarkLook,
   markLook,
@@ -71,8 +69,10 @@ import {
   seenOnly,
   unhidden,
 } from "./marks";
+import { type LaneName, laneNames } from "./laneNames";
 import { keptNothing, UNLISTED } from "./offers";
 import { useStepKeys } from "./HearDetails";
+import { stepReach } from "./tune";
 import {
   type Bar,
   type BarAct,
@@ -741,6 +741,7 @@ function RadioMap() {
   const stepper = useStepKeys({
     mhz: sel && (sel.t === "freq" || sel.t === "mark") ? sel.mhz : null,
     bands: shown,
+    reach: stepReach(v?.receivers ?? [], ear.m.ear?.receiver),
     ear,
     select: (to) => {
       const m = marks.find((x) => sameSignal(x, to));
@@ -899,7 +900,7 @@ function RadioMap() {
   const tipAt = (rx: string, mhz: number, n: LaneName | null) => {
     const { b, cls, at, mode } = pointOf(mhz, n),
       job = jobs[rx];
-    const fact = hearRule(cls, policies).fact;
+    const noise = hearRule(cls, policies).note;
     const off = job?.trouble || job?.aside ? `Receiver ${rxName(rx)} · ${job.words}` : null;
     // where the light rates its antenna weak for the band, in a few words; it can still be tried
     const sr = setup.receivers.find((x) => x.id === rx),
@@ -919,7 +920,7 @@ function RadioMap() {
       kept: !!n?.kept,
       look: n?.mark?.look ?? null,
       found: !!n && !n.mark && !n.kept,
-      notPlayed: fact ? kindName(S.kindNames, cls ?? UNLISTED) : null,
+      noise: noise ? kindName(S.kindNames, cls ?? UNLISTED) : null,
       off,
       weak,
       margin,
@@ -1379,7 +1380,13 @@ function RadioMap() {
           onHear={hearAt}
           onHearMark={hearMark}
           head={
-            <GoTo id="rd-goto" reaches={v.receivers.map((rx) => rx.tunes_mhz)} onGo={goTo} digits />
+            <GoTo
+              id="rd-goto"
+              reaches={v.receivers.map((rx) => rx.tunes_mhz)}
+              bands={v.bands}
+              onGo={goTo}
+              digits
+            />
           }
           pins={pinsOf(kept)}
           note={ach.now && <AchievementNote key={ach.now.id} a={ach.now} onDone={ach.done} />}

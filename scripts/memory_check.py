@@ -112,7 +112,7 @@ def read_clips(folder: Path) -> list[tuple[np.ndarray, str]]:
 
 
 def main() -> None:
-    parser = argparse.ArgumentParser(description=__doc__.split("\n\n")[0])
+    parser = argparse.ArgumentParser(description=(__doc__ or "").split("\n\n")[0])
     parser.add_argument("model", help="a speech model's id (wavescribe models list)")
     scratch = Path(tempfile.gettempdir()) / "wavescribe-memory-clips"
     parser.add_argument(

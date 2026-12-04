@@ -31,6 +31,7 @@ import {
 } from "./confirmWords";
 import { type Band, placeWords } from "./bands";
 import type { RadioView } from "../radio/data";
+import { scanDone } from "../radio/look";
 import { heldByRegion } from "../radio/setup/receivers";
 import { EarTakeSetting } from "../radio/EarTakeSetting";
 import { askCard } from "../shell/cardAsk";
@@ -211,6 +212,9 @@ export function ScanProgress({ job, bands }: { job: Any; bands: Band[] }) {
       text = job.learn_spurs
         ? `Learnt ${job.spurs} of the receiver's own signals in ${job.seconds} s`
         : `${what}: ${job.signals.length} signals in ${job.seconds} s`;
+      // what the server warns of what it swept, in its words (over medium wave: that it offers no
+      // stations there yet, and how to add one)
+      text = scanDone(text, job);
       break;
     default:
       text = job.error === "cancelled" ? "Scan stopped." : `The scan failed: ${job.error}`;

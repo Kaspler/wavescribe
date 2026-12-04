@@ -1,5 +1,5 @@
 # SPDX-License-Identifier: Apache-2.0
-"""``/api/v1/radio/hand``: Radio's hand tuner, as the page uses it (radio/live.py): tune a
+"""``/api/v1/radio/hand``: the hand tuner, for a program (radio/live.py): tune a
 receiver to a frequency by hand, scan channels on it and skip some, and add what it is tuned to
 as a station. Its sound is the page's to play; no route here plays it.
 
@@ -15,8 +15,10 @@ from typing import Any
 from wavescribe import admin
 from wavescribe.radio.bandplan import kind_given, may_tell_where
 from wavescribe.web.v1 import given
-from wavescribe.web.v1.core import LOAN_KEPT, WRITER
+from wavescribe.web.v1.core import LOAN_KEPT, VOICE_NOTE, WRITER
 from wavescribe.web.v1.radio import (
+    BAND,
+    HEAR_SQUELCH,
     LEVELS,
     MHZ,
     SCAN_BODY,
@@ -58,6 +60,8 @@ HAND = obj(
             db=LEVELS,
         )
     ),
+    band=nullable(BAND),
+    note=VOICE_NOTE,
 )
 HAND_EXAMPLE = {
     "id": "a",
@@ -74,7 +78,7 @@ TUNE = obj(
     ["mhz"],
     mhz=MHZ,
     mode=s("wfm, nfm or am (the band's own by default)"),
-    squelch_db=n("the level below which it stays quiet, in dB"),
+    squelch_db=HEAR_SQUELCH,
     channel_khz=n(),
     gain_db=n("the receiver's gain, above 0 dB"),
     pause=b("yes to stopping its stations when the frequency is outside what it hears now"),
@@ -87,7 +91,7 @@ SCAN = obj(
     threshold_db=n(),
     hold_s=n(minimum=0),
 )
-ACTIVE = ("signal_db", "squelch_open", "rds", "spectrum")  # what says something is on the air
+ACTIVE = ("signal_db", "squelch_open", "squelch_words", "rds", "spectrum")  # what is on the air
 WHERE = ("mhz", "center_mhz", "span_mhz")  # where it is tuned, and its window around it
 PLACED = ("start_hz", "stop_hz")  # where its picture reaches
 REFUSES = (
@@ -100,6 +104,7 @@ REFUSES = (
     "band",
     "bad_frequency",
     "out_of_band",
+    "not_reached",
     "bad_mode",
     "bad_channel",
     "not_given",
@@ -156,7 +161,7 @@ def _opens() -> None:
     scope="control",
     tag="radio",
     covers=(),
-    summary="Each receiver as Radio's hand tuner has it",
+    summary="Each receiver as the hand tuner has it",
     response=obj(["receivers"], receivers=arr(HAND)),
     example={"receivers": [HAND_EXAMPLE]},
 )
@@ -320,7 +325,9 @@ def _lockout(call: Call) -> Any:
         languages=arr(s(), description="with language auto: those it may be"),
         translate_to=arr(s()),
         does=s(enum=["listen", "transcribe", "translate"]),
-        retune=b("yes to moving its receiver, when the answer asked (code retune)"),
+        retune=b(
+            "yes to moving its receiver or changing its gain, when the answer asked (code retune)"
+        ),
     ),
     response=obj(["receiver"], receiver=WRITER, loan_kept=LOAN_KEPT),
     example={

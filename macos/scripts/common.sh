@@ -48,6 +48,20 @@ size_mb() { du -sm "$1" | cut -f1; }
 # The version in pyproject.toml.
 project_version() { sed -n 's/^version = "\(.*\)"$/\1/p' "${REPO_DIR}/pyproject.toml" | head -1; }
 
+# The project's repository, as pyproject.toml names it.
+project_repository() {
+    sed -n 's/^Repository = "\(.*\)"$/\1/p' "${REPO_DIR}/pyproject.toml" | head -1
+}
+
+# The tag this checkout is at, or nothing.
+head_tag() { git -C "${REPO_DIR}" describe --tags --exact-match HEAD 2>/dev/null || true; }
+
+# foreign_links FILE [ALSO]: the libraries FILE links outside macOS's own (/usr/lib, /System),
+# leaving out those matching the extended regex ALSO; prints them and fails when there are any.
+foreign_links() {
+    ! otool -L "$1" | tail -n +2 | grep -vE "^\s+(/usr/lib/|/System/${2:+|$2})"
+}
+
 # release_tag VERSION: the tag a version is released under: 0.1.0a2 is v0.1.0-alpha.2, 1.2.0rc1
 # is v1.2.0-rc.1.
 release_tag() {

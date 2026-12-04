@@ -31,11 +31,11 @@ from wavescribe.store import Store
 
 def test_critical_alert_is_notified_in_english_and_spoken_in_german(tmp_path: Path) -> None:
     alerter, actions, _, requests, seen = make(tmp_path, {"en": EN, "de": DE})
-    r = result("a", "Corte de água em Vila Nova amanhã.", 1000.0)
+    r = result("a", "Corte de água em Vila Exemplo amanhã.", 1000.0)
     alerter.on_transcript(r)
     [alert] = settle(seen)
     assert [h.rule_id for h in r.hits] == ["water"]  # the page highlights these
-    assert requests == [("Corte de água em Vila Nova amanhã.", "pt-PT", ["en", "de"])]
+    assert requests == [("Corte de água em Vila Exemplo amanhã.", "pt-PT", ["en", "de"])]
     assert actions.calls == [
         ("notify", "CRITICAL · water · Rádio A", EN),
         ("speak", "Anna", f"Achtung. Das Radio meldet: {DE}"),
@@ -60,18 +60,18 @@ def test_words_heard_in_the_voices_language_are_spoken_after_its_intro(tmp_path:
         on_alert=seen.append,
     )
     alerter.attach(lambda text, source, targets, callback: callback({}, "fake-mt"))
-    alerter.on_transcript(result("a", "Corte de água em Vila Nova amanhã.", 1000.0))
+    alerter.on_transcript(result("a", "Corte de água em Vila Exemplo amanhã.", 1000.0))
     settle(seen)
     # Untranslated, as they are already in its language, but never as if the radio spoke.
     assert actions.calls == [
-        ("speak", "Joana", "Atenção. A rádio diz: Corte de água em Vila Nova amanhã.")
+        ("speak", "Joana", "Atenção. A rádio diz: Corte de água em Vila Exemplo amanhã.")
     ]
 
 
 def test_translation_in_the_wrong_language_is_never_spoken(tmp_path: Path) -> None:
     # A translator answering in English when asked for another language (it happened in testing).
     alerter, actions, _, _, seen = make(tmp_path, {"en": EN, "de": EN})
-    alerter.on_transcript(result("a", "Corte de água em Vila Nova amanhã.", 1000.0))
+    alerter.on_transcript(result("a", "Corte de água em Vila Exemplo amanhã.", 1000.0))
     [alert] = settle(seen)
     assert ("speak", "Anna", "Achtung. Radio.") in actions.calls  # the fixed fallback phrase
     assert alert["summaries"] == {"en": EN}
@@ -80,13 +80,13 @@ def test_translation_in_the_wrong_language_is_never_spoken(tmp_path: Path) -> No
 def test_delivery_does_not_wait_forever_for_a_translation(tmp_path: Path) -> None:
     alerter, actions, _, _, seen = make(tmp_path, translations=None, wait=0.1)  # never answers
     t0 = time.time()
-    alerter.on_transcript(result("a", "Corte de água em Vila Nova amanhã.", 1000.0))
+    alerter.on_transcript(result("a", "Corte de água em Vila Exemplo amanhã.", 1000.0))
     settle(seen)
     assert time.time() - t0 < 2
     assert actions.calls[0] == (
         "notify",
         "CRITICAL · water · Rádio A",
-        "Corte de água em Vila Nova amanhã.",
+        "Corte de água em Vila Exemplo amanhã.",
     )
     assert actions.calls[1] == ("speak", "Anna", "Achtung. Radio.")
 
@@ -168,7 +168,7 @@ def test_an_alert_that_gets_more_serious_is_announced_again(tmp_path: Path) -> N
     alerter.on_transcript(result("a", "Corte de água em Lisboa.", 1000.0))
     settle(seen)
     clock.now += 60
-    alerter.on_transcript(result("a", "Corte de água também em Vila Nova.", 1060.0))
+    alerter.on_transcript(result("a", "Corte de água também em Vila Exemplo.", 1060.0))
     wait_for(lambda: latest(seen)["delivered_severity"] == "critical")
     assert [c[0] for c in actions.calls] == ["notify", "notify", "speak"]
     assert latest(seen)["mentions"] == 2
@@ -207,7 +207,7 @@ def test_min_mentions_holds_an_alert_at_low_until_it_is_repeated(tmp_path: Path)
 
 def test_a_local_place_confirms_at_the_first_mention(tmp_path: Path) -> None:
     alerter, actions, _, seen = held(tmp_path, n=3)
-    alerter.on_transcript(result("a", "Corte de água em Vila Nova.", 1000.0))
+    alerter.on_transcript(result("a", "Corte de água em Vila Exemplo.", 1000.0))
     alerter.drain()
     assert latest(seen)["severity"] == "critical"  # raised by the place, not held
     assert [c[0] for c in actions.calls] == ["notify", "speak"]
@@ -258,7 +258,7 @@ def test_a_line_said_days_before_it_came_is_kept_low_and_never_announced(tmp_pat
     """A followed machine that catches up after days away hands on what was said then: on
     record, but not news now. The same said now is announced as usual."""
     alerter, actions, clock, _, seen = make(tmp_path, {"en": EN, "de": DE})
-    said = "Corte de água em Vila Nova amanhã."
+    said = "Corte de água em Vila Exemplo amanhã."
     old = followed(said, time.time() - 5 * 86400)
     alerter.on_transcript(old)
     [alert] = settle(seen)
@@ -281,7 +281,7 @@ def test_a_followed_machine_whose_clock_runs_behind_is_judged_by_its_own_clock(
     line said now is announced, and one said days ago is still held at low."""
     alerter, actions, _, _, seen = make(tmp_path, {"en": EN, "de": DE})
     behind = 2 * 3600
-    line = followed("Corte de água em Vila Nova amanhã.", time.time() - behind - ago_s, -behind)
+    line = followed("Corte de água em Vila Exemplo amanhã.", time.time() - behind - ago_s, -behind)
     alerter.on_transcript(line)
     [alert] = settle(seen)
     assert alert["severity"] == ("critical" if announced else "low")
@@ -324,7 +324,7 @@ def test_low_alerts_wait_for_their_alert_languages_until_they_rise(tmp_path: Pat
     settle(seen, 2)
     assert requests == [] and actions.calls == []  # low: only logged, nothing translated
     clock.now += 60
-    alerter.on_transcript(wanting(result("b", "Sem água em Vila Nova.", 1060.0), "es"))
+    alerter.on_transcript(wanting(result("b", "Sem água em Vila Exemplo.", 1060.0), "es"))
     wait_for(lambda: "es" in latest(seen)["summaries"])
     assert (quote, "pt-PT", ["es"]) in requests  # the quote, now that the alert matters
 
@@ -332,7 +332,7 @@ def test_low_alerts_wait_for_their_alert_languages_until_they_rise(tmp_path: Pat
 def test_a_repeated_call_with_a_message_is_announced(tmp_path: Path) -> None:
     from wavescribe.asr.checks import check_transcript
 
-    text = "Atenção, atenção, atenção, atenção. Corte de água em Vila Nova."
+    text = "Atenção, atenção, atenção, atenção. Corte de água em Vila Exemplo."
     check = check_transcript(text, 6, "pt-PT")
     assert check.drop is None
     alerter, actions, _, _, seen = make(tmp_path, {"en": EN, "de": DE})
@@ -364,7 +364,7 @@ def test_a_dropped_loop_of_a_rule_term_is_kept_low_and_never_announced(tmp_path:
 def test_store_keeps_alerts_mentions_and_summaries(tmp_path: Path) -> None:
     store = Store(tmp_path / "w.db")
     alerter, _, _, _, seen = make(tmp_path, {"en": EN, "de": DE}, store=store)
-    r = result("a", "Corte de água em Vila Nova amanhã.", 1000.0)
+    r = result("a", "Corte de água em Vila Exemplo amanhã.", 1000.0)
     store.add_transcript(r)
     alerter.on_transcript(r)
     settle(seen)
@@ -380,11 +380,11 @@ def test_store_keeps_alerts_mentions_and_summaries(tmp_path: Path) -> None:
     [u] = store.recent("a")
     [hit] = u["hits"]
     assert hit["rule"] == "water" and hit["alert"] == a["id"]
-    assert [u["text"][s:e] for s, e in hit["spans"]] == ["Corte de água", "Vila Nova"]
+    assert [u["text"][s:e] for s, e in hit["spans"]] == ["Corte de água", "Vila Exemplo"]
 
     store.prune_text(max_age_s=0)  # the transcript goes; the alert and its quote stay
     [kept] = store.alerts()
-    assert kept["quote"] == "Corte de água em Vila Nova amanhã." and kept["segment_id"] is None
+    assert kept["quote"] == "Corte de água em Vila Exemplo amanhã." and kept["segment_id"] is None
 
 
 def test_cap_document_with_a_time_no_calendar_holds() -> None:
@@ -413,7 +413,7 @@ def test_cap_document(tmp_path: Path) -> None:
         "last_at": 1_790_000_060.0,
         "stations": ["a"],
         "language": "pt-PT",
-        "quote": "Corte de água em Vila Nova.",
+        "quote": "Corte de água em Vila Exemplo.",
         "terms": ["corte de água"],
         "mentions": 2,
         "summaries": {"en": EN},
@@ -459,7 +459,7 @@ def test_cap_document(tmp_path: Path) -> None:
 
 def test_one_sentence_tripping_several_rules_is_announced_once(tmp_path: Path) -> None:
     alerter, actions, _, _, seen = make(tmp_path, {"en": EN, "de": DE})
-    alerter.on_transcript(result("a", "Sabotagem: corte de água em Vila Nova.", 1000.0))
+    alerter.on_transcript(result("a", "Sabotagem: corte de água em Vila Exemplo.", 1000.0))
     settle(seen, 2)
     water, conflict = latest(seen, "water"), latest(seen, "conflict")
     assert [c[0] for c in actions.calls] == ["notify", "speak"]
@@ -481,7 +481,7 @@ def test_escalation_during_a_delivery_is_still_announced_once(tmp_path: Path) ->
     )  # conflict: low, medium near a local place
     alerter.on_transcript(result("a", "Sabotagem em Lisboa.", 1000.0))
     clock.now += 30
-    alerter.on_transcript(result("a", "Sabotagem e corte de água em Vila Nova.", 1030.0))
+    alerter.on_transcript(result("a", "Sabotagem e corte de água em Vila Exemplo.", 1030.0))
     gate.set()
     settle(seen, 2)
     time.sleep(0.2)
@@ -713,7 +713,7 @@ def test_the_sound_comes_from_the_setting_and_the_severity(
     from wavescribe.alerts.actions import Notice
 
     said = {
-        "critical": "Corte de água em Vila Nova amanhã.",
+        "critical": "Corte de água em Vila Exemplo amanhã.",
         "high": "Corte de água em Lisboa amanhã.",
         "medium": "Sabotagem na linha.",
     }
@@ -866,14 +866,14 @@ def test_listen_marks_trigger_words_and_prints_each_announcement_once(tmp_path, 
     printer = ResultPrinter(tty=False)
     alerter, _, _, _, seen = make(tmp_path, {"en": EN, "de": DE})
     alerter.on_alert = lambda event: (seen.append(event), printer.on_alert(event))
-    r = result("a", "Corte de água em Vila Nova amanhã.", 1000.0)
+    r = result("a", "Corte de água em Vila Exemplo amanhã.", 1000.0)
     alerter.on_transcript(r)
     settle(seen)
     printer(r)
     out = capsys.readouterr().out.splitlines()
     alerts = [line for line in out if " !! " in line]
     assert len(alerts) == 1 and "!! CRITICAL water a: Water will be cut" in alerts[0]
-    assert any("[Corte de água] em [Vila Nova] amanhã." in line for line in out)
+    assert any("[Corte de água] em [Vila Exemplo] amanhã." in line for line in out)
 
 
 class FailingStore:
@@ -910,7 +910,7 @@ def test_alerts_are_delivered_whatever_the_store_does(tmp_path: Path, failing: s
     assert alert["status"] == "delivered" and [c[0] for c in actions.calls] == ["notify"]
 
     clock.now += 60  # and the rule isn't stuck behind it: it still announces what gets worse
-    alerter.on_transcript(result("a", "Corte de água também em Vila Nova.", 1060.0))
+    alerter.on_transcript(result("a", "Corte de água também em Vila Exemplo.", 1060.0))
     alerter.drain()
     assert [c[0] for c in actions.calls] == ["notify", "notify", "speak"]
     assert latest(seen)["delivered_severity"] == "critical" and pushed == ["high", "critical"]
@@ -957,7 +957,7 @@ def test_an_alert_joined_by_radio_kept_only_days_stays_out_of_the_log(
         alerter.on_transcript(result("a", "Corte de água em Lisboa.", 1000.0))
         settle(seen)  # broadcast radio opened it: its words are logged
         clock.now += 60
-        r = result("b", "Corte de água também em Vila Nova.", 1060.0)
+        r = result("b", "Corte de água também em Vila Exemplo.", 1060.0)
         r.station = dataclasses.replace(r.station, privacy="amateur")  # text kept 7 days
         alerter.on_transcript(r)  # joins it, and makes it critical
         wait_for(lambda: latest(seen)["delivered_severity"] == "critical")
@@ -1044,7 +1044,7 @@ def test_an_alert_is_logged_as_information_not_as_a_warning(tmp_path: Path, capl
 def test_an_escalation_is_announced_and_marked_so(tmp_path: Path) -> None:
     alerter, actions, clock, seen, pushed, _ = quiet(tmp_path)
     mention_every(alerter, clock, 60, 120)
-    mention_every(alerter, clock, 60, 0, "Corte de água também em Vila Nova.")
+    mention_every(alerter, clock, 60, 0, "Corte de água também em Vila Exemplo.")
     assert pushed == ["new", "escalated"]
     assert [c[0] for c in actions.calls] == ["notify", "notify", "speak"]
     assert seen[-1]["change"] == "escalated" and seen[-1]["severity"] == "critical"

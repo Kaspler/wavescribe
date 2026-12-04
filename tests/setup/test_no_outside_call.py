@@ -34,11 +34,11 @@ MANAGE = (
     "/status",
     "/stations",
     "/radio",
-    "/radio/confirmations",
     "/radio/plan",
 )
 # What the page reads from /api/v1 (as the page on this machine, with no token).
 V1 = (
+    "/radio/confirmations",
     "/digest/schedule",
     "/utterances/days",
     "/digests",

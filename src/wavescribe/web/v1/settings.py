@@ -345,7 +345,15 @@ def _stop_fetch(call: Call) -> Any:
     path_params={"id": MODEL_ID},
     summary="What removing a model would free, and why it can't be removed now",
     response=_view("the removal"),
-    example={"bytes": 1200000000, "refusal": None},
+    example={
+        "model": "parakeet-tdt-0.6b-v3",
+        "on_disk": True,
+        "size": 1200000000,
+        "shared": 0,
+        "places": ["~/.cache/huggingface/hub/models--example--parakeet"],
+        "refusal": None,
+        "code": None,
+    },
     refusals=("not_found", "own_model"),
 )
 def _removal(call: Call) -> Any:
@@ -991,9 +999,9 @@ def _tokens(call: Call) -> Any:
     scope="admin",
     tag="tokens",
     status=201,
-    summary="Make a read, control or push token, never wider than the one asking; an admin "
-    "token, or one used from other machines, only for the person on the Wavescribe machine; "
-    "shown once",
+    summary="Make a read, control or push token, never wider than the one asking: an admin "
+    "token only by the person on the Wavescribe machine, one used from other machines by them "
+    "or by a token that is one itself; shown once",
     body=obj(
         (),
         additional=False,

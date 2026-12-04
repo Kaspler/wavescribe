@@ -71,7 +71,7 @@ test("the new words are where the old ones were", () => {
   const src = (f) => readFileSync(join(ROOT, f), "utf8");
   assert.match(src("radio/Panel.tsx"), />\s*Add as a station…\s*<\/Button>/);
   assert.match(src("radio/Panel.tsx"), /Your stations <span className="num rd-cnt">/);
-  assert.match(src("radio/Panel.tsx"), /`Your station · \$\{st!\.words\}`/);
+  assert.match(src("radio/Panel.tsx"), /`Your station · \$\{st\.words\}`/);
   assert.match(src("radio/List.tsx"), /<Section title="Your channels"/);
   assert.match(src("radio/CaughtList.tsx"), /<Tag tone="good">your station<\/Tag>/);
   assert.match(src("radio/PlanSheet.tsx"), />\s*Stations you can add from here\s*<\/h1>/);

@@ -35,9 +35,11 @@ package struct StartPatience: Sendable {
         if seconds >= Self.longestWaitSeconds { return true }
         if seconds < Self.firstWaitSeconds { return false }
         guard let work, let before, seconds > before.seconds else { return true }
-        let cpu = work.cpuNanoseconds > before.work.cpuNanoseconds
+        let cpu =
+            work.cpuNanoseconds > before.work.cpuNanoseconds
             ? Double(work.cpuNanoseconds - before.work.cpuNanoseconds) / 1e9 : 0
-        let written = work.bytesWritten > before.work.bytesWritten
+        let written =
+            work.bytesWritten > before.work.bytesWritten
             ? work.bytesWritten - before.work.bytesWritten : 0
         return cpu < (seconds - before.seconds) / 20 && written < 1_000_000
     }

@@ -56,11 +56,18 @@ class Unreachable(Exception):
 class Refused(Exception):
     """The server answered with an error status; ``message`` is its own reason."""
 
-    def __init__(self, status: int, message: str, code: str | None = None) -> None:
+    def __init__(
+        self,
+        status: int,
+        message: str,
+        code: str | None = None,
+        fields: dict[str, Any] | None = None,
+    ) -> None:
         super().__init__(f"{message} (HTTP {status})")
         self.status = status
         self.message = message
         self.code = code  # the server's ``code`` for it, when it gave one
+        self.fields = fields or {}  # the rest of its answer: a kind to confirm, say
 
 
 class Client:
@@ -108,8 +115,8 @@ class Client:
             raise Refused(e.status, str(e)) from None
         except urllib.error.HTTPError as e:
             moved = httpclient.redirected(e)
-            reason, code = (str(moved), None) if moved else _reason(e)
-            raise Refused(e.code, reason, code) from None
+            reason, code, fields = (str(moved), None, {}) if moved else _reason(e)
+            raise Refused(e.code, reason, code, fields) from None
         except (urllib.error.URLError, OSError, http.client.HTTPException) as e:
             why = getattr(e, "reason", None) or e
             why = getattr(why, "strerror", None) or str(why) or type(why).__name__
@@ -187,9 +194,9 @@ class Client:
         return version if isinstance(version, str) and version else None
 
 
-def _reason(e: urllib.error.HTTPError) -> tuple[str, str | None]:
-    """The server's own words for an error (the ``error`` of its JSON, else its text) and its
-    ``code``, when it gave one."""
+def _reason(e: urllib.error.HTTPError) -> tuple[str, str | None, dict[str, Any]]:
+    """The server's own words for an error (the ``error`` of its JSON, else its text), its
+    ``code``, when it gave one, and the rest of its JSON."""
     raw = e.read(4096)
     try:
         data = json.loads(raw)
@@ -197,8 +204,9 @@ def _reason(e: urllib.error.HTTPError) -> tuple[str, str | None]:
         data = None
     if isinstance(data, dict) and isinstance(data.get("error"), str):
         code = data.get("code")
-        return data["error"], code if isinstance(code, str) else None
-    return raw.decode("utf-8", errors="replace").strip()[:300] or str(e.reason), None
+        rest = {k: v for k, v in data.items() if k not in ("error", "code")}
+        return data["error"], code if isinstance(code, str) else None, rest
+    return raw.decode("utf-8", errors="replace").strip()[:300] or str(e.reason), None, {}
 
 
 class ResumeFile:

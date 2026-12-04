@@ -20,6 +20,12 @@ import Testing
         #expect(ServerExit(status: 3, signalled: false, asked: .nothing) == .homeInUse)
     }
 
+    @Test(arguments: [Int32(126), 127])
+    func aCommandThatCannotRunItsPythonIsADamagedApp(status: Int32) {
+        #expect(ServerExit(status: status, signalled: false, asked: .nothing) == .damaged)
+        #expect(ServerExit(status: status, signalled: false, asked: .restart) == .damaged)
+    }
+
     @Test(arguments: [Int32(1), 6, 137, 255])
     func anyOtherCodeRestartsTheServer(status: Int32) {
         #expect(ServerExit(status: status, signalled: false, asked: .nothing) == .restart)

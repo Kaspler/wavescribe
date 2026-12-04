@@ -484,7 +484,8 @@ def test_antennas_are_a_control_tokens_and_settings_an_admin_tokens_own_logged_c
         status, data, _ = call(node, "POST", "/radio/policy/utility", admin, body=body)
         assert status == 200 and data["policies"]["utility"]["text_days"] == 1, data
         assert bandplan.POLICIES["utility"].text_days == 1
-        assert call(node, "POST", "/radio/policy/broadcast", admin, body=body)[0] == 409
+        status, err, _ = call(node, "POST", "/radio/policy/broadcast", admin, body=body)
+        assert (status, err["code"]) == (400, "bad_request")  # never a rule of its own
         assert call(node, "DELETE", "/radio/policy", admin)[0] == 200
         assert bandplan.POLICIES["utility"].text_days == 3
         status, data, _ = call(node, "POST", "/radio/region", admin, body={"region": "cept"})

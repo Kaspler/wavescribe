@@ -75,7 +75,8 @@ final class ShellLog: @unchecked Sendable {
         let text = String(decoding: handle.readDataToEndOfFile(), as: UTF8.self)
         let lines = text.split(separator: "\n", omittingEmptySubsequences: true)
         // Only this run's lines: the app writes a marker before each start.
-        let run = lines.lastIndex { $0.hasPrefix(runMarker) }.map { lines[($0 + 1)...] } ?? lines[...]
+        let run =
+            lines.lastIndex { $0.hasPrefix(runMarker) }.map { lines[($0 + 1)...] } ?? lines[...]
         return run.suffix(count).map(String.init)
     }
 

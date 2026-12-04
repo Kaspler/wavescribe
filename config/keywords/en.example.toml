@@ -26,5 +26,5 @@ infrastructure_attack = ["cyberattack", "cyber attack", "sabotage", "undersea ca
 
 [places]
 # Your town, district and river valley (these are fictional). Avoid places that are also
-# common words: a town called Reading would match "reading".
+# common words: one would match wherever that word is said.
 local = ["Exampleton", "Example Valley"]

@@ -227,7 +227,7 @@ takes [the options for what runs](#options-for-what-runs).
 
 | Option | What it does |
 |---|---|
-| `gain` | tuner gain in dB (default 20) |
+| `gain` | tuner gain in dB (default 20; through an upconverter, below 28.8 MHz, the band's figure where that is lower, unless a gain is given) |
 | `ppm` | the dongle's crystal error in parts per million (default 0) |
 | `center` | where the dongle tunes, in MHz (default: a little below the station, 0.3 MHz for broadcast FM and 0.25 MHz otherwise, since every dongle has a spike at its centre) |
 | `rate` | samples per second (default 2400000) |
@@ -386,7 +386,7 @@ These options mean the same wherever a `radio` command takes them:
 |---|---|
 | `--config FILE` | the stations file (default `config/stations.toml`; a home without one has only the stations added on the page) |
 | `--region REGION` | the band plan's region: `cept` (Europe), `1`, `2`, `3` (the ITU regions) or `jp` (default: `[radio] region` in the stations file, else from this machine's locale) |
-| `--gain DB` | tuner gain in dB (default: the receiver's own; for a dongle named by its serial, 30) |
+| `--gain DB` | tuner gain in dB, above 0 (default: the receiver's own, 30 for a dongle named by its serial; through an upconverter, below 28.8 MHz, the band's figure where that is lower) |
 | `--ppm PPM` | the dongle's crystal error in parts per million (default: the receiver's own; for a dongle named by its serial, 0) |
 
 ### `wavescribe radio bands`
@@ -463,6 +463,7 @@ page; nothing plays here. It prints where it plays and, for a borrowed receiver,
 |---|---|
 | `--receiver ID` | only this receiver |
 | `--mode MODE` | `wfm`, `nfm` or `am` (default: the band plan's) |
+| `--squelch LEVEL` | `open` (hiss and all), `auto`, or a fixed level in dBFS such as -40 (default: the band's: open on medium wave, shortwave broadcasting, single-sideband and digital bands, else auto) |
 | `--take` | take a receiver even if that stops what it runs, until listening stops |
 | `--stop-look` | end a look around or scan that has the only receiver that can hear it |
 | `--acknowledge` | confirm that you may listen to this kind of radio where you are, as for `radio tune` |
@@ -1031,11 +1032,13 @@ Every step to do again; the choices (goals, country, languages) stay.
 ## `wavescribe terms`
 
 Prints the terms of use ([TERMS.md](TERMS.md)), with their version and whether that version is
-accepted. Until they are accepted nothing receives, downloads, processes or sends, and before
-any version was accepted nothing goes online either (the station directory online, the model
-hub, a stream's or a playlist's address, another Wavescribe): a command that would asks first
-in a terminal ("Have you read the terms of use, and do you accept them? [y/N]", after the three
-lines the page shows), and with no terminal to ask in it stops and says what to do.
+accepted; where an older version was accepted, it also says what changed, as the page does.
+Until they are accepted nothing receives, downloads, processes or sends, and before any version
+was accepted nothing goes online either (the station directory online, the model hub, a
+stream's or a playlist's address, another Wavescribe): a command that would asks first in a
+terminal ("Have you read the terms of use, and do you accept them? [y/N]", after what changed,
+where an older version was accepted, and the three lines the page shows), and with no terminal
+to ask in it stops and says what to do.
 `WAVESCRIBE_ACCEPT_TERMS=1` in the environment accepts the current version for an unattended
 install, recorded as such. Open whatever stays on this Mac: `serve`, the page, the guides,
 `doctor`, the station directory as last saved here, and the settings.

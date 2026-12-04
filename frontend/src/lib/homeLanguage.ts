@@ -64,6 +64,10 @@ export function followLine(names: readonly string[]): string | null {
   return `${names[0]}, ${names[1]} and ${names.length - 2} more follow this.`;
 }
 
+/** The action that makes a station with languages of its own follow yours again: its button on
+ * the station's card, and the name the lines that send a person there give it. */
+export const USE_YOURS = "Use your languages";
+
 /** Only a home never asked asks: None is an answer, kept as one. */
 export const asks = (h: Home | null): boolean => h?.state === "unset";
 
@@ -322,7 +326,7 @@ export interface ReachStation {
  * stations with languages of their own, which changing yours leaves as they are. Only a station
  * the server says doesn't follow (`follows_home` false) is named: an older server that doesn't
  * say names none. With nothing chosen yet there is nothing to follow, so none is named either. */
-export function reachOf(
+export function translateReachOf(
   stations: ReachStation[] | null | undefined,
   h: Home | null,
 ): { rows: { lang: string; n: number }[]; total: number; own: { id: string; name: string }[] } {

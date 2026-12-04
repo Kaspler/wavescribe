@@ -321,6 +321,28 @@ test("the ear playing, but not in this window: Play here, or Stop", () => {
   );
 });
 
+test("digital radio plays like any other, the kind's note said in the bar", async () => {
+  // the server's table's note for digital radio
+  const { K } = await import("./kindTable.mjs");
+  const note = K.defaults.digital.offers.hear.note;
+  const v = barView(
+    input({ sound: playingEar, ear: ear({ privacy: "digital", band: null }), hearNote: note }),
+  );
+  assert.equal(v.kind, "ear");
+  assert.equal(v.hearNote, note);
+  assert.ok(v.say.endsWith(note));
+  assert.equal(barView(input({ sound: playingEar, ear: EAR })).hearNote, null);
+  // the note is the server's table's, for the kind that plays (as the bar reads it): none for a
+  // kind without one, and off the band plan as the kind of what no plan lists
+  const { hearNote } = await import("../src/radio/offers.ts");
+  const { rulesWith } = await import("./kindTable.mjs");
+  const rules = rulesWith();
+  assert.equal(hearNote(rules, "digital"), note);
+  assert.equal(hearNote(rules, "broadcast"), null);
+  assert.equal(hearNote(rules, null), hearNote(rules, "private"));
+  assert.equal(hearNote(null, "digital"), null);
+});
+
 test("it says each state once: a new level or squelch changes nothing it says", () => {
   const a = barView(input({ sound: playingEar, ear: ear({ signal_db: -40 }) }));
   const b = barView(

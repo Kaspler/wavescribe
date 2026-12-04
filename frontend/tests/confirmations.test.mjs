@@ -2,7 +2,6 @@
 // confirmation, what taking one back stopped, and the rules that don't bend (the server's sentence
 // word for word, never ticked for the person, one tick everywhere). Made-up kinds and sentences.
 import assert from "node:assert/strict";
-import { readFileSync } from "node:fs";
 import { test } from "node:test";
 import {
   askFor,
@@ -15,8 +14,7 @@ import {
   takeBackHere,
 } from "../src/manage/confirmWords.ts";
 import { asksOf } from "../src/journey/words.ts";
-
-const src = (f) => readFileSync(new URL(`../src/${f}`, import.meta.url), "utf8");
+import { elements, hasClass, inside, page, render, text } from "./render.mjs";
 
 test("a refusal's ask: its kind, act and sentence as the server sent them", () => {
   assert.deepEqual(
@@ -132,71 +130,86 @@ test("the journey offers a kind's tick only for a goal chosen, and never private
   );
 });
 
-test("the sentence is the server's, never ticked for the person, with one tick everywhere", () => {
-  const confirm = src("manage/Confirm.tsx");
-  assert.match(
-    confirm,
-    /import \{ Button, NeedTick, toast \} from "\.\.\/components\/ui"/,
-    "the one shared tick, not another",
-  );
-  assert.doesNotMatch(confirm, /told=/, "in Settings ticking is the act itself");
-  assert.doesNotMatch(
-    src("manage/confirm.css"),
-    /need-tick|\.check\b/,
-    "the tick's box is styled once, in ui.css",
-  );
-  assert.match(confirm, /\{ask\.says\}/);
-  assert.doesNotMatch(confirm, /defaultChecked|checked=\{true\}/);
-  for (const f of [
-    "manage/Confirm.tsx",
-    "manage/Radio.tsx",
-    "manage/Status.tsx",
-    "journey/Journey.tsx",
-    "manage/confirmWords.ts",
-  ]) {
-    assert.doesNotMatch(
-      src(f),
-      /I may (listen|keep|let)|take responsibility/,
-      `${f} words a sentence of its own`,
-    );
-  }
-  // the journey's tick shows only what was given; nothing is confirmed by leaving the page
-  const j = src("journey/Journey.tsx");
-  assert.match(j, /given=\{confs\?\.kinds\?\.\[ask\.kind\]\?\.acts\?\.listen \?\? null\}/);
-  assert.match(j, /Or leave it: Wavescribe asks the first time you listen\./);
-  assert.doesNotMatch(j, /asks you the first time you listen to radio that isn't/, "the old fact");
-  // one way to confirm: Settings' tick and Keep's make the same call, and take back the same way
-  const v1Confirm = /v1\(\s*"POST",\s*"\/api\/v1\/radio\/confirmations\/\{kind\}\/\{act\}"/;
-  assert.match(confirm, v1Confirm);
-  assert.match(confirm, /v1\("DELETE", "\/api\/v1\/radio\/confirmations\/\{kind\}\/\{act\}"/);
-  assert.match(src("shell/KeepDialog.tsx"), v1Confirm);
-  assert.doesNotMatch(confirm, /(post|del|get)\b[^(]*\(\s*[`"]\/radio\//, "no page route left");
-  // a station a change of region kept stricter is confirmed through the API's own call for it
-  const stations = src("manage/Stations.tsx");
-  assert.match(
-    stations,
-    /v1\("POST", "\/api\/v1\/stations\/\{id\}\/confirm", \{\s*params: \{ id: s\.id \},\s*body: \{ follow_region: s\.privacy_region \},/,
-  );
-  assert.doesNotMatch(stations, /acknowledge: true/, "no acknowledge sent in a station's change");
+test("the tick is the shared one beside the server's sentence word for word, never ticked for the person", async () => {
+  const { ConfirmTick } = await page("manage/Confirm.tsx");
+  const ask = { kind: "k1", act: "listen", says: "S1, in the server's own words." };
+  const open = render(ConfirmTick, { ask });
+  const [box] = elements(open, "input");
+  assert.equal(box.type, "checkbox");
+  assert.equal("checked" in box, false, "never ticked for the person");
+  assert.deepEqual(inside(open, "label").map(text), [ask.says], "the server's words, only those");
+  const tick = elements(open, "div").find((d) => hasClass(d, "need-tick"));
+  assert.ok(tick, "the one tick every place uses (components/ui NeedTick)");
+  assert.equal("data-need" in tick, false, "in Settings ticking is the act itself, never missing");
+  const given = render(ConfirmTick, { ask, given: { at: 1764417600, by: "page" } });
+  assert.equal("checked" in elements(given, "input")[0], true, "ticked once given");
 });
 
-test("What's kept: no words-in-alerts switch; a refusal asks in place; what waits and what was given are shown", () => {
-  const r = src("manage/Radio.tsx");
-  assert.doesNotMatch(r, /quote_in_alerts|Words in alerts/);
-  assert.match(
-    r,
-    /\{asksFirst\(confs, cls\) && <Tag tone="muted">asks first<\/Tag>\}/,
-    "the tag comes from the confirmations view",
+test("a confirmation given is taken back where it was given: here, or only in the stations file", async () => {
+  const { ConfirmedLine } = await page("manage/Confirm.tsx");
+  const line = (act, given) => render(ConfirmedLine, { kind: "k1", act, given, onChanged() {} });
+  const here = elements(line("listen", { at: 1764417600, by: "page" }), "button");
+  assert.equal(here.length, 1, "Take back, in place");
+  assert.equal("aria-expanded" in here[0], false, "once: it removes nothing kept");
+  const [twice] = elements(line("keep_more", { at: 1764417600, by: "page" }), "button");
+  assert.equal(twice["aria-expanded"], "false", "keep-more asks a second press first");
+  assert.deepEqual(elements(line("listen", { at: null, by: "stations file" }), "button"), []);
+});
+
+test("what waits for a confirmation is the server's line, with its choices", async () => {
+  const { WaitingLines } = await page("manage/Confirm.tsx");
+  const lines = [
+    { kind: "k1", act: "keep_more", line: "L1, as the server says it.", back_to_days: 3 },
+    { kind: "k2", act: "listen", line: "L2, as the server says it." },
+  ];
+  const html = render(WaitingLines, { lines, confs: { kinds: {}, waiting: lines }, then() {} });
+  assert.deepEqual(inside(html, "p").map(text), [lines[0].line, lines[1].line]);
+  const choices = inside(html, "li").map((li) => elements(li, "button"));
+  assert.deepEqual(
+    choices.map((b) => b.length),
+    [2, 1],
+    "Confirm…, and back to the default days where the server offers it",
   );
-  assert.doesNotMatch(r, /needs_ack/, "never from the policies' old field");
-  assert.match(r, /askOf\(e\.data\)/);
-  assert.match(r, /<ConfirmTick ask=\{pending\.ask\} then=\{\(\) => set\(pending\.changes\)\} \/>/);
-  assert.match(r, /<WaitingLines lines=\{waiting\}/);
-  assert.match(r, /<ConfirmedLine\s+/);
-  assert.match(
-    src("manage/Status.tsx"),
-    /s\.radio_waiting\?\.length > 0[\s\S]{0,300}<WaitingLines lines=\{s\.radio_waiting\}/,
+  assert.deepEqual(
+    choices.map(([opener]) => opener["aria-expanded"]),
+    ["false", "false"],
+    "Confirm… opens the sentence to tick, closed until pressed",
   );
+});
+
+test("one way to confirm: the kind's own call, taken back the same way, and a station's for its region", async (t) => {
+  const sent = [];
+  const fetchWas = globalThis.fetch;
+  t.after(() => {
+    globalThis.fetch = fetchWas;
+  });
+  globalThis.fetch = async (url, init) => {
+    sent.push([init.method, url, init.body ?? null]);
+    return new Response("{}", { status: 200 });
+  };
+  const { confirmKind, confirmStation, takeBack } = await import("../src/lib/confirmations.ts");
+  await confirmKind("k1", "listen");
+  await takeBack("k1", "keep_more");
+  await confirmStation("s1", "utility");
+  assert.deepEqual(sent, [
+    ["POST", "/api/v1/radio/confirmations/k1/listen", null],
+    ["DELETE", "/api/v1/radio/confirmations/k1/keep_more", null],
+    ["POST", "/api/v1/stations/s1/confirm", '{"follow_region":"utility"}'],
+  ]);
+  assert.equal("acknowledge" in JSON.parse(sent[2][2]), false, "no acknowledge in a station's");
+  // Radio's own (a band's guide, the plan sheet) make the same calls for listening
+  const { confirmListen, withdrawListen } = await import("../src/radio/data.ts");
+  sent.length = 0;
+  await confirmListen("k2");
+  assert.deepEqual(await withdrawListen("k2"), {
+    name: "k2",
+    withdrawn: true,
+    stopped: { stations: [], ear: false, tuned: [] },
+  });
+  assert.deepEqual(sent, [
+    ["POST", "/api/v1/radio/confirmations/k2/listen", null],
+    ["DELETE", "/api/v1/radio/confirmations/k2/listen", null],
+  ]);
 });
 
 test("asks first: only while listening to the kind asks and isn't confirmed, as the confirmations view says", () => {

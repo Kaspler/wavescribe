@@ -267,6 +267,80 @@ def test_a_program_here_claims_answers_and_the_server_falls_back(tmp_path: Path)
         store.close()
 
 
+def test_the_answers_and_the_hello_have_their_v1_routes(tmp_path: Path) -> None:
+    server, hub, store = feed_server(tmp_path)
+    actions = FakeActions()
+    hub.notifier = Notifier(actions, page_url=page)
+    answer = "/api/v1/notify/{}/{}"
+    try:
+        stream = NotifyStream(server)
+        wait_for(lambda: hub.notifier.who == "app")
+        t, got = notify_in_background(hub.notifier)
+        ev = stream.next()
+        status, raw = post(server, answer.format(ev["id"], "shown"))
+        assert (status, json.loads(raw)) == (200, {"shown_by": "app"})
+        t.join(5)
+        assert got == ["app"] and actions.calls == []
+        status, raw = post(server, answer.format(ev["id"], "shown"))
+        assert (status, json.loads(raw)["code"], json.loads(raw)["shown_by"]) == (
+            409,
+            "late",
+            "app",
+        )
+        status, raw = post(server, answer.format("0b5f6a5e-0000-4000-8000-000000000000", "shown"))
+        assert (status, json.loads(raw)["code"]) == (404, "not_found")
+        assert post(server, answer.format(ev["id"], "maybe"))[0] == 404  # no such answer
+
+        t, got = notify_in_background(hub.notifier)
+        ev = stream.next()
+        status, raw = post(server, answer.format(ev["id"], "failed"), {"why": "denied"})
+        assert (status, json.loads(raw)) == (200, {"shown_by": "server"})
+        t.join(5)
+        assert got == ["server"] and len(actions.calls) == 1  # posted here at once
+
+        # This machine's, with the header, as taking the notifications over is
+        for h in ({"X-Wavescribe": ""}, {"X-Forwarded-For": "203.0.113.5"}):
+            status, raw = post(server, answer.format(ev["id"], "shown"), headers=h)
+            assert (status, json.loads(raw)["code"]) == (403, "notify_here_only")
+            status, raw = post(server, "/api/v1/notify/test", headers=h)
+            assert (status, json.loads(raw)["code"]) == (403, "notify_here_only")
+
+        conn = http.client.HTTPConnection(*server.server_address, timeout=15)
+        conn.request("GET", "/api/v1/hello")  # no header, no token: a program polls it
+        resp = conn.getresponse()
+        hello = json.loads(resp.read())
+        conn.close()
+        assert resp.status == 200 and hello["app"] == "wavescribe" and hello["notifier"] == "app"
+        assert "pid" in hello and "home" in hello  # this machine's own
+        stream.close()
+        hub.notifier = None  # a run that shows no notifications
+        for path in ("/api/v1/notify/test", answer.format(ev["id"], "shown")):
+            status, raw = post(server, path)
+            assert (status, json.loads(raw)["code"]) == (409, "no_notifier")
+    finally:
+        server.shutdown()
+        store.close()
+
+
+def test_the_v1_hello_keeps_this_machines_own_from_another(tmp_path: Path) -> None:
+    from tests.support.app import Running, make_app
+
+    node = Running(make_app(tmp_path))
+    own = ("pid", "home", "notifier")
+    try:
+        status, here = node.call("GET", "/api/v1/hello", headers={})
+        assert status == 200 and all(k in here for k in own)
+        proxied = {"X-Forwarded-For": "203.0.113.5"}
+        for status, hello in (
+            node.call("GET", "/api/v1/hello", headers=proxied),
+            node.call("GET", "/api/v1/hello", elsewhere=True),
+        ):
+            assert status == 200 and hello["app"] == "wavescribe"
+            assert [k for k in own if k in hello] == [], hello
+    finally:
+        node.close()
+
+
 def test_only_this_machine_with_the_header_may_claim(tmp_path: Path) -> None:
     server, hub, store = feed_server(tmp_path)
     hub.notifier = Notifier(FakeActions())
@@ -320,7 +394,7 @@ def test_a_test_notification_goes_to_the_program_too(tmp_path: Path) -> None:
         stream = NotifyStream(node.server)
         wait_for(lambda: node.app.notifier.who == "app")
         answer: list = []
-        t = threading.Thread(target=lambda: answer.append(node.call("POST", "/api/notify/test")))
+        t = threading.Thread(target=lambda: answer.append(node.call("POST", "/api/v1/notify/test")))
         t.start()
         ev = stream.next()
         got = (ev["kind"], ev["sound"], ev["alert_id"], ev["page_url"])
@@ -528,7 +602,7 @@ def test_a_stream_here_says_turned_off_and_closing_it_brings_wavescribe_back(
         assert off.next("status")["notifier"] == "none"
         assert node.call("GET", "/api/hello")[1]["notifier"] == "none"
         assert node.call("GET", "/api/manage/status")[1]["notifier"] == "none"  # Health says so
-        status, body = node.call("POST", "/api/notify/test")
+        status, body = node.call("POST", "/api/v1/notify/test")
         assert status == 200
         assert body == {
             "shown_by": "nobody",
@@ -538,7 +612,7 @@ def test_a_stream_here_says_turned_off_and_closing_it_brings_wavescribe_back(
         off.close()
         wait_for(lambda: node.app.notifier.who == "server")
         assert node.call("GET", "/api/manage/status")[1]["notifier"] == "server"
-        assert node.call("POST", "/api/notify/test")[1] == {"shown_by": "server"}
+        assert node.call("POST", "/api/v1/notify/test")[1] == {"shown_by": "server"}
         assert len(actions.calls) == 1
     finally:
         node.close()
@@ -637,7 +711,7 @@ def test_alerts_test_says_when_a_notification_could_only_be_written_to_the_log(
     node = Running(make_app(tmp_path))
     try:
         node.app.notifier.actions = LogOnlyActions()
-        status, body = node.call("POST", "/api/notify/test")
+        status, body = node.call("POST", "/api/v1/notify/test")
         assert status == 200
         assert body == {"shown_by": "server", "logged_only": True, "why": LOGGED_ONLY}
         monkeypatch.setattr("wavescribe.agent.home_cli.own_url", lambda: node.url)

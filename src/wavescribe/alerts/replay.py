@@ -10,22 +10,28 @@ from __future__ import annotations
 
 import collections
 import types
-from collections.abc import Iterable
+from collections.abc import Callable, Iterable
 from dataclasses import dataclass, field
 from typing import Any
 
 from wavescribe.alerts import AlertConfig, Alerter
+from wavescribe.alerts.actions import Notice
 from wavescribe.rules import SEVERITIES
 
 
 class _Silent:
     """Actions that do nothing: a replay must never reach a person."""
 
-    def notify(self, title: str, body: str, *, sound: str | None = None, notice=None) -> None:
+    def notify(
+        self, title: str, body: str, *, sound: str | None = None, notice: Notice | None = None
+    ) -> None:
         pass
 
     def speak(self, voice: str, text: str) -> None:
         pass
+
+    def speak_until(self, voice: str, text: str, stopped: Callable[[], bool]) -> bool:
+        return True
 
     def voices(self) -> set[str] | None:
         return None
@@ -60,7 +66,7 @@ class Report:
         return (self.last_at - self.first_at) / 3600
 
     def by_severity(self) -> dict[str, int]:
-        out = dict.fromkeys(reversed(SEVERITIES), 0)
+        out: dict[str, int] = dict.fromkeys(reversed(SEVERITIES), 0)
         for (sev, _), n in self.announced.items():
             out[sev] += n
         return out

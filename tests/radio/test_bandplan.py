@@ -200,10 +200,15 @@ def test_what_each_class_may_do() -> None:
 
 def test_out_of_range_frequencies_say_which_way() -> None:
     from wavescribe.dsp import check_tunable
+    from wavescribe.radio.bandplan import R82XX, V4
 
-    with pytest.raises(ValueError, match="medium wave and shortwave aren't received"):
-        check_tunable(1_000_000)
-    with pytest.raises(ValueError, match="1766 MHz, no higher") as above:
+    check_tunable(1_000_000)  # medium wave: some receiver reaches it
+    check_tunable(1_000_000, V4)
+    with pytest.raises(ValueError, match="below 24 MHz needs a receiver that reaches shortwave"):
+        check_tunable(1_000_000, R82XX)
+    with pytest.raises(ValueError, match=r"no receiver tunes below 0\.5 MHz: long wave isn't"):
+        check_tunable(300_000)
+    with pytest.raises(ValueError, match="no receiver tunes above 2200 MHz") as above:
         check_tunable(2_400_000_000)
     assert "medium wave" not in str(above.value)
 
@@ -211,9 +216,9 @@ def test_out_of_range_frequencies_say_which_way() -> None:
 @pytest.mark.parametrize(
     ("given", "said"),
     [
-        ("1e303", "the receiver tunes 24 to 1766 MHz, no higher"),  # was an OverflowError
-        ("9999", "the receiver tunes 24 to 1766 MHz, no higher"),
-        ("5", "the receiver tunes 24 to 1766 MHz; medium wave and shortwave aren't received"),
+        ("1e303", "no receiver tunes above 2200 MHz"),  # was an OverflowError
+        ("9999", "9999 looks like kHz; frequencies are in MHz: 9.999"),
+        ("0.3", "no receiver tunes below 0.5 MHz: long wave isn't received"),
         ("99999", "99999 looks like kHz; frequencies are in MHz: 99.999"),
         ("x", "'x' isn't one: give a frequency in MHz, e.g. 99.5 or 446.00625"),
     ],
@@ -232,7 +237,7 @@ def test_radio_bands_marks_what_the_receiver_cannot_reach(capsys) -> None:
 
     assert main(["radio", "bands", "--region", "1"]) == 0
     rows = {r.split()[0]: r for r in capsys.readouterr().out.splitlines() if r[:1] != "#"}
-    assert rows["mw"].endswith("(outside the receiver's range)")
+    assert rows["mw"].endswith("(outside what the receivers reach)")
     assert "outside" not in rows["fm"]
 
 
@@ -317,3 +322,80 @@ def test_a_range_is_told_only_when_every_kind_anywhere_in_it_is_given() -> None:
         worst = STRICTNESS.index(strictest_over(lo, hi, "cept")[0])
         assert may_tell_range(set(STRICTNESS[: worst + 1]), lo, hi, "cept"), (lo, hi)
         assert not may_tell_range(set(STRICTNESS[:worst]), lo, hi, "cept"), (lo, hi)
+
+
+def test_medium_wave_and_shortwave_are_on_their_regions_rasters_and_the_rest_of_hf_says_ssb() -> (
+    None
+):
+    mw1, mw2 = bandplan.lookup(1_000_000, "cept"), bandplan.lookup(1_000_000, "2")
+    assert mw1 is not None and mw2 is not None
+    assert (mw1.id, mw1.step_hz, mw1.snap(1_002_000)) == ("mw", 9_000, 999_000)
+    assert (mw2.id, mw2.step_hz, mw2.snap(1_002_000)) == ("mw-americas", 10_000, 1_000_000)
+    assert mw1.gain_db == mw2.gain_db == 19.7  # as measured: a starting point
+    sw = bandplan.lookup(6_070_000, "cept")
+    assert sw is not None and (sw.id, sw.mode, sw.privacy, sw.group) == (
+        "sw-49m",
+        "am",
+        "broadcast",
+        "broadcast",
+    )
+    assert (sw.step_hz, sw.channel_hz, sw.gain_db, sw.note) == (5_000, 9_000, 8.7, None)
+    # Every shortwave band, of any kind, starts where 49 m does.
+    gains = {
+        b: bandplan.region_band(b, "cept").gain_db  # type: ignore[union-attr]  # each has a CEPT row
+        for b in ("sw-41m", "sw-31m", "sw-25m", "sw-13m", "80m", "40m", "20m", "marine-hf-8")
+    }
+    assert set(gains.values()) == {sw.gain_db}
+    assert bandplan.lookup(7_300_000, "2").id == "sw-41m-americas"  # 40 m is wider there
+    assert bandplan.lookup(7_150_000, "2").id == "40m-americas"
+    for hz, kind in ((14_200_000, "amateur"), (8_300_000, "utility"), (5_600_000, "utility")):
+        b = bandplan.lookup(hz, "cept")
+        assert b is not None and b.privacy == kind and b.voice == "ssb", hz
+        assert b.note is not None and b.note.startswith("Voices here are sent in a way")
+    cb = bandplan.lookup(27_185_000, "cept")
+    assert cb is not None and cb.note is None  # CB keeps its own words
+
+
+def test_below_30_mhz_the_gain_is_capped_by_the_bands_unless_given() -> None:
+    capped = bandplan.GAIN_CAPPED
+    sw = bandplan.region_band("sw-49m", "cept")
+    mw = bandplan.region_band("mw", "cept")
+    assert sw is not None and mw is not None and sw.gain_db and mw.gain_db
+    hf = bandplan.HF_SWITCH_HZ  # through an upconverter
+    assert bandplan.gain_at(30, 5_900_000, 6_200_000, None, hf) == (sw.gain_db, capped)
+    assert bandplan.gain_at(30, 600_000, 1_400_000, None, hf) == (mw.gain_db, capped)
+    assert bandplan.gain_at(5, 5_900_000, 6_200_000, None, hf) == (5, None)  # lower already
+    assert bandplan.gain_at(30, 5_900_000, 6_200_000, 20, hf) == (20, None)  # given there
+    # Above, or a sweep reaching above, the receiver's own.
+    assert bandplan.gain_at(30, 88_000_000, 108_000_000, 20, hf) == (30, None)
+    assert bandplan.gain_at(30, 24_000_000, 1_766_000_000, None, hf) == (30, None)
+
+
+def test_the_gain_is_capped_only_through_an_upconverter() -> None:
+    """The bands' figures were measured on a V4's upconverter: a receiver without one keeps its
+    own gain on CB, and so does a V4 tuned from 28.8 MHz up."""
+    from types import SimpleNamespace
+
+    from wavescribe.sources import sdr
+
+    def tuned(serial: str, mhz: float) -> SimpleNamespace:
+        return SimpleNamespace(
+            serial=serial,
+            center_hz=round(mhz * 1e6),
+            sample_rate=1_024_000,
+            gain_db=40.0,
+            hf_gain_db=None,
+        )
+
+    sdr.note_tuner("PLAIN01", "Found Rafael Micro R820T tuner")
+    for said in ("Found Rafael Micro R828D tuner", "RTL-SDR Blog V4 Detected"):
+        sdr.note_tuner("BLOGV41", said)
+    for mhz in (25.0, 26.9, 27.2, 28.0):
+        assert bandplan.device_gain(tuned("PLAIN01", mhz)) == (40.0, None), mhz
+        assert not bandplan.takes_hf(tuned("PLAIN01", mhz))
+    assert bandplan.device_gain(tuned("NOTSAID", 27.2)) == (40.0, None)  # not known: none
+    assert bandplan.device_gain(tuned("BLOGV41", 27.2))[1] == bandplan.GAIN_CAPPED
+    assert bandplan.device_gain(tuned("BLOGV41", 29.3)) == (40.0, None)  # its direct path
+    assert bandplan.takes_hf(tuned("BLOGV41", 6.0)) and not bandplan.takes_hf(
+        tuned("BLOGV41", 29.3)
+    )

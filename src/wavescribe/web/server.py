@@ -1137,7 +1137,8 @@ class Handler(BaseHTTPRequestHandler):
         # other side stops reading.
         over_limit = self.server.over_limit(self.request)
         # This request's own, which setup() reads through self (typeshed calls it a ClassVar).
-        self.timeout = REFUSAL_TIMEOUT_S if over_limit else REQUEST_TIMEOUT_S  # pyright: ignore[reportAttributeAccessIssue]
+        timeout = REFUSAL_TIMEOUT_S if over_limit else REQUEST_TIMEOUT_S
+        self.timeout = timeout  # pyright: ignore[reportAttributeAccessIssue]  # this request's own
         super().setup()
         # That timeout is per read, so a client sending a byte now and then would keep its
         # thread for as long as it liked: reading a request also ends at a deadline.
@@ -1376,28 +1377,18 @@ class Handler(BaseHTTPRequestHandler):
         if url.path.startswith("/api/notify/"):  # alerts/notify.py
             self._notify(url.path)
             return
-        if url.path in ("/api/pause", "/api/resume"):  # the body is ignored
-            app = self.server.hub.app
-            if app is None:
-                self.send_json({"error": "nothing to pause here"}, HTTPStatus.CONFLICT)
-                return
-            self.send_json(app.pause() if url.path == "/api/pause" else app.resume())
-            return
         self.send_body(HTTPStatus.NOT_FOUND, b"not found", "text/plain")
 
     def _notify(self, path: str) -> None:
         """A program on this machine that took the notifications over says what became of one:
         ``/api/notify/<id>/shown`` (204), or ``…/failed`` with ``{"why": …}`` (204, and it is
         posted here at once); 409 when it was settled already, 404 for an id never sent.
-        ``/api/notify/test`` sends a test notification, as a high alert sounds."""
+        A test notification is ``POST /api/v1/notify/test``."""
         from wavescribe.alerts.notify import Late, Unknown
 
         notifier = self.server.hub.notifier
         if notifier is None:
             self.send_json({"error": "this run shows no notifications"}, HTTPStatus.CONFLICT)
-            return
-        if path == "/api/notify/test":
-            self.send_json(test_notification(self.server.hub))
             return
         found = re.fullmatch(r"/api/notify/([0-9a-f-]{36})/(shown|failed)", path)
         if found is None:
@@ -1633,7 +1624,7 @@ class Handler(BaseHTTPRequestHandler):
         for start in range(0, len(body), WRITE_SLICE):
             self.wfile.write(body[start : start + WRITE_SLICE])
 
-    def send_json(self, data: Any, status: HTTPStatus = HTTPStatus.OK) -> None:
+    def send_json(self, data: object, status: HTTPStatus = HTTPStatus.OK) -> None:
         body = to_json(data).encode()
         self.send_body(status, body, "application/json; charset=utf-8")
 

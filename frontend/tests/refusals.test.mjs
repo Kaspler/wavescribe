@@ -223,7 +223,7 @@ test("every request: the answer, or a refusal carrying the server's code, status
   reply = () => new Response(JSON.stringify({ stations: [] }), { status: 200 });
   assert.deepEqual(await get("/stations"), { stations: [] });
   await post("/stations/one/start", { listen_only: true });
-  await request("POST", "/api/pause");
+  await request("POST", "/api/v1/pause");
   assert.deepEqual(
     sent.map((s) => [
       s.method,
@@ -235,7 +235,7 @@ test("every request: the answer, or a refusal carrying the server's code, status
     [
       ["GET", "/api/manage/stations", "1", undefined, undefined],
       ["POST", "/api/manage/stations/one/start", "1", "application/json", '{"listen_only":true}'],
-      ["POST", "/api/pause", "1", undefined, undefined],
+      ["POST", "/api/v1/pause", "1", undefined, undefined],
     ],
   );
 

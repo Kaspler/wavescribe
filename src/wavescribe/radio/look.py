@@ -809,7 +809,7 @@ class Look(Job):
         if self.rds:  # imported here: the receiver's numerics load only once a look names FM
             from wavescribe.radio.receiver import IqLines
 
-            lines = IqLines(scanner.NAMING_RATE, d.gain_db, clock=self._clock)
+            lines = IqLines(scanner.NAMING_RATE, bandplan.device_gain(d)[0], clock=self._clock)
         with self._lock:
             if lines is not None:
                 self.lines[d.id] = lines
@@ -818,7 +818,14 @@ class Look(Job):
                 d.serial,
                 [p.run],
                 self.region,
-                gain_db=d.gain_db,
+                # its own, capped through its upconverter (``bandplan.gain_at``)
+                gain_db=bandplan.gain_at(
+                    d.gain_db,
+                    p.run.lo_hz,
+                    p.run.hi_hz,
+                    d.hf_gain_db,
+                    bandplan.switch_of(d.serial),
+                )[0],
                 ppm=d.ppm,
                 rds=self.rds,
                 spurs=self.svc.catalog.spurs(d.serial),

@@ -5,6 +5,20 @@ import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { registerHooks } from "node:module";
 import { test } from "node:test";
+import {
+  atList,
+  buttons,
+  earWith,
+  elements,
+  heardAt,
+  inside,
+  page,
+  playing,
+  render,
+  selected,
+  SW,
+  text,
+} from "./radioDrawn.mjs";
 
 registerHooks({
   resolve(spec, ctx, next) {
@@ -77,13 +91,14 @@ test("how strongly it comes in: the server's word and the dB; a meter's share up
   assert.equal(T.meterShare(null), 0);
 });
 
+const R820T = [24, 1766];
 test("← → step by the band's raster or channels, ten with Shift, and stop at its ends", () => {
   assert.equal(T.firstStep(FM, "wfm"), 100);
-  assert.equal(T.arrowStep(92.4, 1, 100, FM, "wfm"), 92.5);
-  assert.equal(T.arrowStep(92.4, -10, 100, FM, "wfm"), 91.4);
-  assert.equal(T.arrowStep(108, 1, 100, FM, "wfm"), null);
-  assert.equal(T.firstStep(PMR, "nfm"), "channels");
-  assert.equal(T.arrowStep(446.00625, 1, "channels", PMR, "nfm"), 446.01875);
+  assert.equal(T.arrowStep(92.4, 1, 100, FM, "wfm", R820T), 92.5);
+  assert.equal(T.arrowStep(92.4, -10, 100, FM, "wfm", R820T), 91.4);
+  assert.equal(T.arrowStep(108, 1, 100, FM, "wfm", R820T), null);
+  assert.equal(T.firstStep(PMR, "nfm", R820T), "channels");
+  assert.equal(T.arrowStep(446.00625, 1, "channels", PMR, "nfm", R820T), 446.01875);
   // heard another way than the band's, the mode's own raster
   assert.equal(T.firstStep(FM, "nfm"), 12.5);
   assert.deepEqual(
@@ -92,6 +107,36 @@ test("← → step by the band's raster or channels, ten with Shift, and stop at
   );
   assert.equal(T.stepOf("channels"), "channels");
   assert.equal(T.stepOf("12.5"), 12.5);
+  // outside every band, the arrows go as far as the receiver it plays on reaches: down to 0.5 MHz
+  // on one with an upconverter, 24 on one without; shortwave steps where it is, never jumping to 24
+  const rxs = [
+    { id: "a", tunes_mhz: [[24, 1766]] },
+    { id: "b", tunes_mhz: [[0.5, 1766]] },
+  ];
+  const V4 = T.stepReach(rxs, "b");
+  assert.deepEqual(V4, [0.5, 1766]);
+  assert.deepEqual(T.stepReach(rxs, "a"), [24, 1766]);
+  assert.equal(T.arrowStep(6.1, 1, 5, null, "am", V4), 6.105);
+  assert.equal(T.arrowStep(6.1, -1, 5, null, "am", V4), 6.095);
+  assert.equal(T.arrowStep(0.5, -1, 5, null, "am", V4), null);
+  assert.equal(T.arrowStep(24, -1, 5, null, "am", T.stepReach(rxs, "a")), null);
+  assert.equal(T.arrowStep(24.1, -1, 5, null, "am", T.stepReach(rxs, "a")), 24.095);
+  // no receiver known for it: as low as any here reaches; none at all: the common reach
+  assert.deepEqual(T.stepReach(rxs, null), [0.5, 1766]);
+  assert.deepEqual(T.stepReach(rxs, "gone"), [0.5, 1766]);
+  assert.deepEqual(T.stepReach([], null), [24, 1766]);
+  // where it already is below the reach it is told, it stays there: never pushed up to 24
+  assert.equal(T.arrowStep(6.1, 1, 5, null, "am", [24, 1766]), 6.105);
+  // the bar and the Radio screen give each the reach of the receiver it plays on
+  const src = (f) => readFileSync(new URL(`../src/${f}`, import.meta.url), "utf8");
+  assert.match(
+    src("radio/Screen.tsx"),
+    /reach: stepReach\(v\?\.receivers \?\? \[\], ear\.m\.ear\?\.receiver\)/,
+  );
+  assert.match(
+    src("components/NowPlaying.tsx"),
+    /stepReach\(info\?\.receivers \?\? \[\], e\.receiver\)/,
+  );
 });
 
 test("the ear is asked only what was chosen: no squelch or width unless set", async () => {
@@ -108,14 +153,45 @@ test("the ear is asked only what was chosen: no squelch or width unless set", as
     squelch_db: -50,
     channel_khz: 12.5,
   });
+  // null is the automatic squelch, chosen: sent; left out, the band's own
   await c.hear({ mhz: 446.00625, mode: "nfm", acknowledge: false, squelch_db: null });
   assert.deepEqual(asked, [
     { mhz: 446.00625, mode: "nfm", acknowledge: false },
     { mhz: 446.00625, mode: "nfm", acknowledge: false, squelch_db: -50, channel_khz: 12.5 },
-    { mhz: 446.00625, mode: "nfm", acknowledge: false },
+    { mhz: 446.00625, mode: "nfm", acknowledge: false, squelch_db: null },
   ]);
   assert.equal(earOf({ mhz: 446.00625, squelch_db: -50 }).squelch_db, -50);
   assert.equal(earOf({ mhz: 446.00625 }).squelch_db, null);
+});
+
+test("the squelch is sent only once chosen, for that listen: a step takes it along", async () => {
+  const { chooseSquelch, chosenSquelch, squelchAsk, squelchStep } =
+    await import("../src/radio/ear.ts");
+  chooseSquelch(null);
+  // nothing chosen: Details sends nothing, the band's own (an open one plays at its lowest level)
+  assert.deepEqual(squelchAsk(6.123, "am"), {});
+  assert.deepEqual(squelchAsk(6.123, "am", { mode: "am" }), {});
+  // Automatic, picked in Details (the slider's left end), is sent as null, never left out
+  assert.deepEqual(squelchAsk(6.123, "am", { squelch_db: T.squelchAt(T.SQUELCH_DB.auto) }), {
+    squelch_db: null,
+  });
+  const sent = [];
+  const c = earClient(async (m, p, b) => (sent.push(b), { ear: { mhz: b.mhz } }));
+  await c.hear({ mhz: 6.123, mode: "am", acknowledge: false, ...squelchAsk(6.123, "am") });
+  assert.deepEqual(sent, [{ mhz: 6.123, mode: "am", acknowledge: false, squelch_db: null }]);
+  // a level chosen goes with each later ask from Details there, as the kind it was chosen for
+  assert.deepEqual(squelchAsk(6.123, "am", { squelch_db: -60 }), { squelch_db: -60 });
+  assert.deepEqual(squelchAsk(6.123, "am", { channel_khz: 5 }), { squelch_db: -60 });
+  assert.deepEqual(chosenSquelch(6.123, "nfm"), {});
+  assert.deepEqual(chosenSquelch(6.2, "am"), {});
+  // a step (Details' arrows, the bar's) goes on with it; another kind of signal doesn't
+  assert.deepEqual(squelchStep(6.123, 6.155, "am"), { squelch_db: -60 });
+  assert.deepEqual(chosenSquelch(6.123, "am"), {});
+  assert.deepEqual(squelchStep(6.155, 6.2, "nfm"), {});
+  // broadcast FM has none
+  chooseSquelch({ mhz: 98.1, mode: "wfm", db: -60 });
+  assert.deepEqual(squelchStep(98.1, 98.2, "wfm"), {});
+  chooseSquelch(null);
 });
 
 test("retune: while the ear's sound plays here it is only asked again, the sound going on; else it is Hear it", async () => {
@@ -166,14 +242,117 @@ test("retune: while the ear's sound plays here it is only asked again, the sound
   assert.deepEqual([m.ear.mhz, m.ear.mode, m.asking], [446.01875, "am", null]);
 });
 
-test("the page: the fold only while it plays here, its level followed only while open, never a sound of its own", () => {
+test("squelch closed: the server's sentence under Hear it and in the bar, one press opens it", async () => {
+  const words = "Quiet: nothing here is strong enough to open the squelch.";
+  const closed = playing(6.123, {
+    squelch_db: -40,
+    squelch_open: false,
+    squelch_words: words,
+    squelch_lowest_db: -99,
+  });
+  const heard = [heardAt(6.123)],
+    on = earWith(closed);
+  for (const m of [selected({ t: "freq", mhz: 6.123 }, heard, on), atList(6.123, heard, on)]) {
+    assert.deepEqual(inside(m, "p", "rd-squelch").map(text), [words]);
+    assert.ok(buttons(m).includes("Open the squelch"));
+  }
+  // open, or a server that doesn't say: nothing of it
+  const open = earWith(playing(6.123, { squelch_open: true }));
+  const m = selected({ t: "freq", mhz: 6.123 }, heard, open);
+  assert.deepEqual(inside(m, "p", "rd-squelch"), []);
+  assert.ok(!buttons(m).includes("Open the squelch"));
+  // the press: the lowest fixed level, heard on as it plays, and chosen for this listen
+  const { chooseSquelch, chosenSquelch, earOf, openSquelch } = await import("../src/radio/ear.ts");
+  const asked = [];
+  const e = earOf(closed);
+  await openSquelch(async (r) => (asked.push(r), null), e, "6123 kHz");
+  assert.deepEqual(asked, [
+    { mhz: 6.123, mode: "am", acknowledge: false, squelch_db: -99, label: "6123 kHz" },
+  ]);
+  assert.deepEqual(chosenSquelch(6.123, "am"), { squelch_db: -99 });
+  chooseSquelch(null);
+  // the bar says the same, with the same press
+  const { barView, opensAt } = await import("../src/components/playingBar.ts");
+  const bi = {
+    sound: { playing: "ear", label: "6123 kHz", replay: false, muted: false, waiting: null },
+    earSource: "ear",
+    ear: e,
+    stationName: () => null,
+    bandName: () => "Shortwave 49 m",
+    fmt: (f) => f.toFixed(3),
+    open: true,
+    kept: null,
+    refusal: null,
+    here: true,
+    steps: { down: null, up: null },
+  };
+  const bar = barView(bi);
+  assert.equal(bar.squelch, words);
+  assert.ok(bar.say.endsWith(words));
+  assert.equal(barView({ ...bi, ear: earOf(playing(6.123)) }).squelch, null);
+  assert.equal(opensAt(bar, e), -99);
+});
+
+test("squelch closed with no level named: its sentence, and no press", async () => {
+  const words = "Quiet: nothing here is strong enough to open the squelch.";
+  const closed = playing(6.123, { squelch_open: false, squelch_words: words });
+  const heard = [heardAt(6.123)],
+    on = earWith(closed);
+  for (const m of [selected({ t: "freq", mhz: 6.123 }, heard, on), atList(6.123, heard, on)]) {
+    assert.deepEqual(inside(m, "p", "rd-squelch").map(text), [words]);
+    assert.ok(!buttons(m).includes("Open the squelch"));
+  }
+  const { earOf, openSquelch, chosenSquelch } = await import("../src/radio/ear.ts");
+  const { barView, opensAt } = await import("../src/components/playingBar.ts");
+  const e = earOf(closed);
+  const bar = barView({
+    sound: { playing: "ear", label: "6123 kHz", replay: false, muted: false, waiting: null },
+    earSource: "ear",
+    ear: e,
+    stationName: () => null,
+    bandName: () => "Shortwave 49 m",
+    fmt: (f) => f.toFixed(3),
+    open: true,
+    kept: null,
+    refusal: null,
+    here: true,
+    steps: { down: null, up: null },
+  });
+  assert.deepEqual([bar.squelch, opensAt(bar, e)], [words, null]);
+  // asked anyway, it asks nothing and chooses nothing: no level made up here
+  const asked = [];
+  await openSquelch(async (r) => (asked.push(r), null), e, "6123 kHz");
+  assert.deepEqual([asked, chosenSquelch(6.123, "am")], [[], {}]);
+});
+
+test("the page: the fold only while it plays here, its level followed only while open, never a sound of its own", async () => {
   const panel = src("Panel.tsx"),
     list = src("List.tsx"),
     fold = src("HearDetails.tsx"),
     screen = src("Screen.tsx");
+  // the fold in Selected and At only while the frequency plays here
+  const { KEEP_PLAYING } = await import("../src/radio/keepMark.ts");
+  const heard = [heardAt(6.123)],
+    on = earWith(playing(6.123));
+  const drawn = [selected({ t: "freq", mhz: 6.123 }, heard, on), atList(6.123, heard, on)];
+  for (const m of drawn) {
+    assert.equal(elements(m, "details").filter((d) => d.class === "rd-tune").length, 1);
+    assert.ok(m.indexOf('class="rd-hear"') < m.indexOf('<details class="rd-tune"'));
+  }
+  // Keep's line belongs to Keep: under what plays, above the fold, and says the sound goes on
+  // (At's; Selected leaves it to Keep itself while it plays)
+  const [, at] = drawn;
+  const i = at.indexOf('class="rd-hear"'),
+    j = at.indexOf(`<p class="rd-hint">${KEEP_PLAYING}</p>`),
+    k = at.indexOf('<details class="rd-tune"');
+  assert.ok(i > 0 && i < j && j < k, "Keep's line between what plays and the fold");
+  assert.match(panel, /playing: hv\?\.state === "playing"/);
+  for (const m of [selected({ t: "freq", mhz: 6.123 }, heard), atList(6.123, heard)])
+    assert.deepEqual(
+      elements(m, "details").filter((d) => d.class === "rd-tune"),
+      [],
+    );
   // Hear it wherever hearHere offers it, after a sweep too (beside Keep, as a secondary button)
-  assert.match(panel, /\{hv\?\.state === "playing" && p\.ear\.m\.ear && \(\s*<TuneFold\s+/);
-  assert.match(list, /\{hv\?\.state === "playing" && at\.ear\.m\.ear &&\s+\(?\s*<TuneFold\s+/);
   for (const s of [panel, list]) assert.doesNotMatch(s, /stay \? null : hv/);
   // the narrow list has no keys: no step there
   assert.doesNotMatch(list.match(/<TuneFold\s[^>]*>/)[0], /onStep/);
@@ -185,19 +364,13 @@ test("the page: the fold only while it plays here, its level followed only while
   // the level a sentence of its own; what the squelch does on its own line, kept while empty
   assert.match(fold, /<span>\{words \?\? "Not measured yet"\}\.<\/span>/);
   assert.match(fold, /\{hasSquelch\(now\.mode\) && <p className="rd-tune-sq">\{sq\}<\/p>\}/);
-  // Keep's line belongs to Keep: under what plays, above the fold
-  for (const s of [panel, list]) {
-    const i = s.indexOf("<HearLines"),
-      j = s.indexOf('<p className="rd-hint">{mark.note}', i),
-      k = s.indexOf("<TuneFold", i);
-    assert.ok(i > 0 && i < j && j < k, "Keep's line between what plays and the fold");
-  }
-  assert.match(panel, /playing: hv\?\.state === "playing"/);
   // a kept station plays as it is kept: no kind or squelch for it
-  assert.match(
-    fold,
-    /\{kept \? \(\s*<p className="rd-hint">It plays as your station is set up\.<\/p>/,
-  );
+  const { TuneFold } = await page("radio/HearDetails.tsx");
+  const tuned = (e) => render(TuneFold, { ear: on, e, band: SW, tick: null, label: "6123 kHz" });
+  const kept = tuned(playing(6.123, { kept: "st-1" }));
+  assert.deepEqual(inside(kept, "p", "rd-hint"), ["It plays as your station is set up."]);
+  assert.deepEqual(inside(kept, "label"), []);
+  assert.ok(text(tuned(playing(6.123))).includes("Kind of signal"));
   // ← → are the page's only outside a control that uses them, and only on a frequency selected
   assert.match(fold, /if \(!ownsArrows\(k\.target as Element\)\) return;/);
   assert.match(fold, /addEventListener\("keydown", h\)/);

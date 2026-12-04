@@ -10,11 +10,14 @@ from __future__ import annotations
 
 import argparse
 import sys
-from typing import Any
+from typing import TYPE_CHECKING, Any
 
 from wavescribe import platform
 from wavescribe.agent.home_cli import NotReached, ask, server
 from wavescribe.invocation import typed
+
+if TYPE_CHECKING:
+    from wavescribe.agent.client import Refused
 
 BASE = "/api/v1/setup"  # as the person on this machine
 
@@ -38,8 +41,28 @@ def _said(work: Any, args: argparse.Namespace) -> int:
         print(f"wavescribe: {e}", file=sys.stderr)
         return 1
     except Refused as e:
-        print(f"wavescribe: {e.message}", file=sys.stderr)
+        print(f"wavescribe: {_in_words(e, args)}", file=sys.stderr)
         return 1
+
+
+def _in_words(e: Refused, args: argparse.Namespace) -> str:
+    """A refusal as this command says it: where the server's sentence names a route or a
+    request's body, the command and what was typed instead."""
+    if e.code == "terms_step":
+        return (
+            "The terms of use are never marked done or skipped: read them with "
+            f"`{typed('terms')}`, then accept them with `{typed('terms accept')}`."
+        )
+    if e.code == "not_found" and getattr(args, "setup_command", None) == "step":
+        return f"There is no step {args.step!r}: `{typed('setup')}` lists them."
+    if e.code == "bad_request" and getattr(args, "country", None):
+        return (
+            f"There is no country {args.country!r}: choose one by its two-letter code, "
+            'such as "NZ".'
+        )
+    if e.code == "bad_request" and getattr(args, "on_air", None):
+        return "A language is a tag such as en, fr-CA or zh-Hant (35 characters at most)."
+    return str(e.message)
 
 
 # -- the journey ------------------------------------------------------------------------------

@@ -663,6 +663,38 @@ test("the look's heard nothing is said with the look's line only, not again unde
   assert.doesNotMatch(screen, /heard_nothing/);
 });
 
+test("a finished scan says what the server warns of what it swept, in its words, and medium wave's guide its finds_note: scans offer no stations there yet", async () => {
+  // bandplan.MW_FINDS, as a scan over medium wave gives it in its spectrum's warnings and the
+  // band gives it as finds_note
+  const said =
+    "Scans don't offer stations on medium wave yet: go to one by its kHz and press Add as a station.";
+  const line = "Medium wave: 4 signals in 31 s";
+  assert.equal(L.scanDone(line, { spectrum: { warnings: [said] } }), `${line}. ${said}`);
+  // no warnings, or none said: the line as it was
+  assert.equal(L.scanDone(line, { spectrum: { warnings: [] } }), line);
+  assert.equal(L.scanDone(line, { spectrum: null }), line);
+  assert.equal(L.scanDone(line, {}), line);
+  // the page keeps no sentence of its own for it, nor a list of where a look offers nothing
+  const B = await import("../src/manage/bands.ts");
+  assert.equal(B.MW_FINDS, undefined);
+  assert.equal(B.MW_IDS, undefined);
+  const src = (f) => readFileSync(new URL(`../src/${f}`, import.meta.url), "utf8");
+  for (const f of [
+    "radio/guide.ts",
+    "radio/look.ts",
+    "radio/LookAround.tsx",
+    "radio/BandGuide.tsx",
+  ])
+    assert.doesNotMatch(src(f), /doesn't offer stations/, f);
+  assert.match(src("manage/Radio.tsx"), /text = scanDone\(text, job\);/);
+  // the guide says the band's own finds_note, before any scan; null elsewhere
+  const G = await import("../src/radio/guide.ts");
+  const mw = { id: "mw", start_mhz: 0.531, stop_mhz: 1.602, privacy: "broadcast", tunable: true };
+  assert.equal(G.guideOf({ ...mw, finds_note: said }, {}, null, []).finds, said);
+  const sw = { ...mw, id: "sw-49m", start_mhz: 5.9, stop_mhz: 6.2, finds_note: null };
+  assert.equal(G.guideOf(sw, {}, null, []).finds, null);
+});
+
 test("the walk: one receiver window by window after the quick pass, its window gliding there, its picture live, each find's rungs, what is left", () => {
   // as dev 6's server says it (made-up places)
   const walk = {

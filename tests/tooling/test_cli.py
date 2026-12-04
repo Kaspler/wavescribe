@@ -1,4 +1,5 @@
 # SPDX-License-Identifier: Apache-2.0
+import json
 import subprocess
 import sys
 import tomllib
@@ -36,6 +37,20 @@ def test_a_test_build_says_its_own_version_not_the_releases() -> None:
     )
     out = subprocess.run([sys.executable, "-I", "-c", code], capture_output=True, text=True)
     assert out.stdout.split() == ["0.1.0a2+g1a2b3c4d", "0.1.0a2+g1a2b3c4d"], out.stderr
+
+
+def test_building_the_commands_loads_no_radio_numerics() -> None:
+    """Every command builds the whole parser first, `--help` and `--version` too: scipy, which
+    only receiving radio needs, isn't loaded for it (it alone took about 140 ms of each start).
+    In a fresh interpreter, since other tests load scipy."""
+    code = (
+        "import sys\n"
+        "from wavescribe.cli import build_parser\n"
+        "build_parser()\n"
+        "print(sorted(m for m in sys.modules if m.split('.')[0] == 'scipy'))\n"
+    )
+    out = subprocess.run([sys.executable, "-c", code], capture_output=True, text=True, check=True)
+    assert out.stdout.strip().splitlines()[-1] == "[]"
 
 
 def test_no_command_prints_help(capsys: pytest.CaptureFixture[str]) -> None:
@@ -195,6 +210,21 @@ def test_radio_rds_starts_rtl_sdr_with_the_receivers_settings(
     assert "# 0 groups" in capsys.readouterr().err  # the stand-in's station sends no RDS
     assert main(["radio", "rds", *args, "--ppm", "-3"]) == 0
     assert "-g 20 -p -3 -n" in spawns.read_text().splitlines()[-1]
+
+
+def test_radio_rds_prints_the_stations_name_type_and_radiotext(
+    receiver, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    args, _spawns = receiver
+    station = {"kind": "wfm", "mhz": 99.0, "ps": "VALLEY", "pi": "0x1234", "pty": 10, "ta": 0}
+    station["rt"] = "Water cut tomorrow"
+    monkeypatch.setenv("FAKE_RTL_WORLD", json.dumps({"transmitters": [station]}))
+    assert main(["radio", "rds", "a", "99.0", "--seconds", "4", *args[-2:]]) == 0
+    out, err = capsys.readouterr()
+    # a line each time something changes, after its time; the last has it all, and no TA
+    last = out.splitlines()[-1].split()[1:]
+    assert " ".join(last) == "PI 1234 VALLEY Pop music Water cut tomorrow", out
+    assert ", 0 bad blocks" in err and "# 0 groups" not in err
 
 
 @pytest.mark.parametrize(

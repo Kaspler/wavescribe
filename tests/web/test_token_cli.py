@@ -49,7 +49,9 @@ def test_behind_a_proxy_only_the_key_makes_a_request_this_machines(
         status, refused = node.call("GET", "/api/manage/stations", headers=proxied)
         assert status == 403 and "through a proxy" in refused["error"]
         assert "LAN" not in refused["error"] and "wavescribe token" in refused["error"]
-        status, refused = node.call("POST", "/api/pause", {}, headers=proxied)
+        status, refused = node.call(
+            "POST", "/api/notify/0b5f6a5e-0000-4000-8000-000000000000/shown", {}, headers=proxied
+        )
         assert status == 403 and "through a proxy" in refused["error"]
         assert node.call("GET", "/api/v1/tokens", headers=proxied)[0] == 401
         assert node.call("GET", "/api/v1/tokens", headers={**proxied, KEY_HEADER: key})[0] == 200
@@ -172,6 +174,8 @@ def test_without_url_token_goes_to_the_serve_of_this_home(
         assert main(["token", "make", "--label", "found here"]) == 0
         assert capsys.readouterr().out.strip().startswith("wst_")
         assert [t["label"] for t in node.app.tokens_view()] == ["found here"]
+        assert main(["token", "make", *["--scope", "read"] * 5]) == 0  # each scope once
+        assert capsys.readouterr().out.strip().startswith("wst_")
     finally:
         node.close()
 

@@ -226,3 +226,109 @@ test("the antenna pages draw the server's levels and work none out themselves", 
   );
   assert.match(src("radio/setup/api.ts"), /antenna_kinds/);
 });
+
+test("the setup's scale runs from the receiver's own bottom: 0.5 MHz with an upconverter, 24 without", async () => {
+  const { SCALE, along, marksOn, scaleOf } = await import("../src/radio/setup/model.ts");
+  assert.deepEqual(scaleOf([[0.5, 1766]]), [0.5, 1766]);
+  assert.deepEqual(scaleOf([[24, 1766]]), [24, 1766]);
+  assert.deepEqual(
+    scaleOf([
+      [24, 1100],
+      [1250, 1766],
+      [0.5, 1766],
+    ]),
+    [0.5, 1766],
+    "every receiver's",
+  );
+  assert.deepEqual(scaleOf(null), SCALE, "nothing said: a tuner without an upconverter");
+  assert.deepEqual(scaleOf([]), [24, 1766]);
+  assert.equal(along(0.5, [0.5, 1766]), 0);
+  assert.equal(along(1766, [0.5, 1766]), 1);
+  assert.equal(along(6, [24, 1766]), 0, "below the scale sits at its bottom");
+  assert.ok(along(6, [0.5, 1766]) > 0.25, "shortwave has room of its own");
+  assert.deepEqual(marksOn([0.5, 1766]), [1, 10, 30, 100, 500, 1500]);
+  assert.deepEqual(marksOn([24, 1766]), [30, 100, 500, 1500]);
+  // each screen gives the strip and the column the scale of the receiver it shows
+  const at = (f) => readFileSync(new URL(`../src/radio/setup/${f}`, import.meta.url), "utf8");
+  assert.equal(at("OneByOne.tsx").split("scale={scaleOf(me.tunes_mhz)}").length - 1, 2);
+  assert.match(at("Picker.tsx"), /const scale = scaleOf\(me\?\.tunes_mhz\);/);
+  assert.equal(at("Picker.tsx").split("scale={scale}").length - 1, 2);
+  assert.equal(at("MySetup.tsx").split("scale={scaleOf(cur?.tunes_mhz)}").length - 1, 2);
+  assert.match(
+    at("Yours.tsx"),
+    /scale=\{scaleOf\(setup\.receivers\.flatMap\(\(r\) => r\.tunes_mhz\)\)\}/,
+  );
+  const col = at("Column.tsx");
+  assert.match(col, /\{bottomNote\(scale\[0\]\)\}/);
+  assert.doesNotMatch(col, /24 to 1766|bottomNote\(24\)/);
+});
+
+test("a receiver's tuner line says whether it reaches medium wave and shortwave, from the server's tuner_reach", async () => {
+  const { tunerWords, setupFrom } = await import("../src/radio/setup/model.ts");
+  const R820T = { tuner: "R820T", known: true, hf: false, paths_mhz: [[24, 1766]] };
+  const V4 = {
+    tuner: "R828D",
+    known: true,
+    hf: true,
+    paths_mhz: [
+      [0.5, 28.8],
+      [28.8, 1766],
+    ],
+  };
+  const rx = (tuner_reach, tunes_mhz = [[24, 1766]]) => ({ tuner_reach, tunes_mhz });
+  assert.equal(
+    tunerWords(rx(V4, [[0.5, 1766]])),
+    "R828D tuner: 0.5–1766 MHz, medium wave and shortwave too",
+  );
+  assert.equal(tunerWords(rx(R820T)), "R820T tuner: 24–1766 MHz, not medium wave or shortwave");
+  // hf is the server's word, whatever the span says
+  assert.equal(
+    tunerWords(rx({ ...V4, hf: false }, [[0.5, 1766]])),
+    "R828D tuner: 0.5–1766 MHz, not medium wave or shortwave",
+  );
+  // not yet known (taken as an R820T until the stick has said), or unnamed
+  assert.equal(
+    tunerWords(rx({ ...R820T, known: false })),
+    "Tunes about 24–1766 MHz; its tuner shows once it has run",
+  );
+  assert.equal(
+    tunerWords(rx({ ...R820T, tuner: null })),
+    "Tunes about 24–1766 MHz; its tuner shows once it has run",
+  );
+  assert.equal(
+    tunerWords(
+      rx({ tuner: "E4000", known: true, hf: false, paths_mhz: [] }, [
+        [52, 1100],
+        [1250, 2200],
+      ]),
+    ),
+    "E4000 tuner: 52–1100 and 1250–2200 MHz, not medium wave or shortwave",
+  );
+  // the receiver's setup carries it as the server sends it
+  assert.deepEqual(
+    setupFrom({ receivers: [{ id: "a", serial: "1", tuner_reach: V4 }] }).receivers[0].tuner_reach,
+    V4,
+  );
+  assert.match(
+    readFileSync(new URL("../src/radio/setup/MySetup.tsx", import.meta.url), "utf8"),
+    /\{tunerWords\(r\)\}/,
+  );
+});
+
+test("for a receiver that reaches shortwave, the picker says the long wire is the one to have", async () => {
+  const { hfAdvice, stripEnds } = await import("../src/radio/setup/model.ts");
+  assert.equal(
+    hfAdvice([0.5, 1766]),
+    "For medium wave and shortwave, a long wire strung outside is the one to have: the short antennas made for FM and above hear only the strongest stations there.",
+  );
+  assert.equal(hfAdvice([24, 1766]), null, "a receiver that doesn't reach them: nothing to advise");
+  assert.equal(stripEnds([0.5, 1766]), "from 0.5 MHz on the left to 1766 on the right");
+  assert.equal(stripEnds([24, 1766]), "from 24 MHz on the left to 1766 on the right");
+  const picker = readFileSync(new URL("../src/radio/setup/Picker.tsx", import.meta.url), "utf8");
+  assert.match(picker, /The strip under it is what is likely\s+with it, \{stripEnds\(scale\)\}\./);
+  assert.match(
+    picker,
+    /\{hfAdvice\(scale\) && <p className="m-hint ant-hf">\{hfAdvice\(scale\)\}<\/p>\}/,
+  );
+  assert.doesNotMatch(picker, /from 24 MHz on the left/);
+});

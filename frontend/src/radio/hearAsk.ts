@@ -5,7 +5,7 @@
 // scan holding the one that reaches it. Anything else is said in the listening bar. Nothing here
 // draws: HearAskDialog.tsx shows the panel, components/barSaid.ts the bar's words.
 import { emit } from "../lib/store";
-import { type EarRefusal, type HearAsk, PAUSED_WORDS } from "./ear";
+import { type EarRefusal, type HearAsk, NO_EAR, PAUSED_WORDS } from "./ear";
 import { heldOf, LOAN, type Looking, lookingWords, type TakeChoice, type WouldStop } from "./loan";
 
 /** What the person chose in the panel. */
@@ -102,7 +102,7 @@ export function clickSays(o: {
   fact: string | null;
   f: string;
 }): string | null {
-  if (o.missing) return "This Wavescribe can't play a frequency yet.";
+  if (o.missing) return NO_EAR;
   if (o.paused) return PAUSED_WORDS;
   if (o.fact) return `${o.f} MHz: ${o.fact}`;
   return null;
@@ -125,7 +125,7 @@ export function refusedWords(
   const held = r.code === LOAN.held && r.data ? heldOf(r.code, r.data) : null;
   if (held)
     return `${f} MHz: Receiver ${held.receiver.toUpperCase()} is ${(held.holder && HOLDERS[held.holder]) || "used by another program"} just now.`;
-  if (r.code === "no_ear") return "This Wavescribe can't play a frequency yet.";
+  if (r.code === "no_ear") return NO_EAR;
   return r.message || `${f} MHz can't be heard just now.`;
 }
 

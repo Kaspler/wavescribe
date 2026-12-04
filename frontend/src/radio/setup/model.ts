@@ -105,14 +105,19 @@ export interface Antenna {
   reach?: ReachRow[];
   texts?: Texts;
 }
+/** Its tuner as the server knows it (`tuner_reach`): named, known (else taken as an R820T) and
+ * whether it reaches medium wave and shortwave. */
+export interface TunerReach {
+  tuner: string | null;
+  known: boolean;
+  hf: boolean;
+}
 export interface RxSetup {
   id: string;
   serial: string;
   antenna: string | null;
-  tuner: string | null;
-  /** False until the stick has been opened once: its range is then the common one, unchecked. */
-  tuner_checked: boolean;
   tunes_mhz: Range[];
+  tuner_reach: TunerReach;
   /** With an antenna: each band within what its tuner tunes, and the antenna's lines. */
   reach: ReachRow[] | null;
   texts: Texts | null;
@@ -133,10 +138,52 @@ export interface Setup {
   bands: BandLike[];
 }
 
-/** The lowest and highest a receiver of this kind tunes; the scale runs between them. */
+/** The lowest and highest a receiver tunes where it doesn't say (a tuner without an upconverter). */
 export const SCALE: Range = [24, 1766];
 /** The points every strip marks, so a row of cards compares at a glance. */
 export const MARKS = [30, 100, 500, 1500];
+/** The marks below them, for a scale that reaches medium wave and shortwave. */
+const LOW_MARKS = [1, 10];
+
+/** The scale for what `tunes` reaches (a receiver's `tunes_mhz`, or every receiver's): from the
+ * lowest to the highest, 0.5 MHz for a receiver with an upconverter; SCALE where nothing says. */
+export function scaleOf(tunes: readonly (readonly number[])[] | null | undefined): Range {
+  let lo = Infinity,
+    hi = -Infinity;
+  for (const [a, b] of tunes || [])
+    if (a > 0 && b > a) [lo, hi] = [Math.min(lo, a), Math.max(hi, b)];
+  return lo < hi ? [lo, hi] : SCALE;
+}
+
+/** "R828D tuner: 0.5–1766 MHz, medium wave and shortwave too", or what's known before the stick
+ * has run once. */
+export function tunerWords(r: Pick<RxSetup, "tunes_mhz" | "tuner_reach">): string {
+  const span = r.tunes_mhz.map(([lo, hi]) => `${lo}–${hi}`).join(" and ");
+  const { tuner, known, hf } = r.tuner_reach;
+  if (!known || !tuner) return `Tunes about ${span} MHz; its tuner shows once it has run`;
+  return `${tuner} tuner: ${span} MHz, ${hf ? "medium wave and shortwave too" : "not medium wave or shortwave"}`;
+}
+
+/** A strip's ends, as the picker says them: "from 0.5 MHz on the left to 1766 on the right". */
+export const stripEnds = (s: Range) =>
+  `from ${+s[0].toFixed(3)} MHz on the left to ${+s[1].toFixed(3)} on the right`;
+
+/** For a receiver that reaches medium wave and shortwave, which antenna hears them; null for one
+ * that doesn't. */
+export const hfAdvice = (s: Range): string | null =>
+  s[0] < 24
+    ? "For medium wave and shortwave, a long wire strung outside is the one to have: the short antennas made for FM and above hear only the strongest stations there."
+    : null;
+
+/** Where `mhz` sits along `scale` (logarithmic), 0 to 1. */
+export function along(mhz: number, scale: Range = SCALE): number {
+  const [l0, l1] = [Math.log(scale[0]), Math.log(scale[1])];
+  return Math.min(1, Math.max(0, (Math.log(mhz) - l0) / (l1 - l0)));
+}
+
+/** The points a strip on `scale` marks: MARKS, and below them those it reaches. */
+export const marksOn = (scale: Range): number[] =>
+  [...LOW_MARKS, ...MARKS].filter((m) => m >= scale[0] && m <= scale[1]);
 
 export const PLACES: [Place, string][] = [
   ["indoors", "Indoors"],
@@ -190,9 +237,8 @@ export function setupFrom(
         id: r.id,
         serial: r.serial,
         antenna: x.antenna ?? null,
-        tuner: x.tuner ?? null,
-        tuner_checked: !!x.tuner_checked,
         tunes_mhz: x.tunes_mhz || [SCALE],
+        tuner_reach: x.tuner_reach!, // allowed: the server sends it for every receiver
         reach: x.reach ?? null,
         texts: x.texts ?? null,
       };

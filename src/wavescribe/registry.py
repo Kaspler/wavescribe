@@ -33,7 +33,7 @@ from contextlib import contextmanager
 from dataclasses import dataclass, replace
 from importlib import resources
 from pathlib import Path
-from typing import Any, BinaryIO
+from typing import IO, Any, BinaryIO
 
 from wavescribe import damaged, jsonsafe, modelfiles, partfiles
 from wavescribe.files import write_atomic
@@ -613,28 +613,33 @@ class ModelRegistry:
         is removed."""
         from huggingface_hub import HfApi, get_hf_file_metadata, hf_hub_url
         from huggingface_hub.file_download import http_get
+        from huggingface_hub.hf_api import RepoFile
         from huggingface_hub.utils import build_hf_headers, filter_repo_objects
 
         tree = HfApi().list_repo_tree(entry.location, revision=entry.revision, recursive=True)
-        big = [f for f in tree if getattr(f, "lfs", None) is not None and f.size >= BIG_FILE]
+        big = [
+            (f, f.lfs)
+            for f in tree
+            if isinstance(f, RepoFile) and f.lfs is not None and f.size >= BIG_FILE
+        ]
         patterns = download_patterns(entry)
-        big = list(filter_repo_objects(big, allow_patterns=patterns, key=lambda f: f.path))
+        big = list(filter_repo_objects(big, allow_patterns=patterns, key=lambda b: b[0].path))
         blobs = hub_cache() / repo_folder(entry) / "blobs"
-        wanted = {blobs / (f.lfs.sha256 + PART_SUFFIX) for f in big}
+        wanted = {blobs / (lfs.sha256 + PART_SUFFIX) for _, lfs in big}
         partfiles.remove(p for p in partfiles.found(blobs.parent) if p not in wanted)
-        for f in big:
-            if _whole(blobs / f.lfs.sha256, f.size):
+        for f, lfs in big:
+            if _whole(blobs / lfs.sha256, f.size):
                 continue
             url = hf_hub_url(entry.location, f.path, revision=entry.revision)
             meta = get_hf_file_metadata(url)
-            blob = blobs / (meta.etag or f.lfs.sha256)  # the name the library looks for
+            blob = blobs / (meta.etag or lfs.sha256)  # the name the library looks for
             if _whole(blob, f.size):
                 continue
             headers = build_hf_headers()
             if urllib.parse.urlsplit(meta.location).netloc != urllib.parse.urlsplit(url).netloc:
                 headers.pop("authorization", None)  # a signed address elsewhere: no token there
             blobs.mkdir(parents=True, exist_ok=True)
-            part = blobs / (f.lfs.sha256 + PART_SUFFIX)
+            part = blobs / (lfs.sha256 + PART_SUFFIX)
             with _held(entry, part) as out:
                 have = out.seek(0, os.SEEK_END)
                 if have > f.size:  # not this file's beginning: start again
@@ -648,7 +653,7 @@ class ModelRegistry:
                     expected_size=f.size,
                     displayed_filename=f.path,
                 )
-                _install(entry, out, part, blob, f.lfs.sha256, meta.location)
+                _install(entry, out, part, blob, lfs.sha256, meta.location)
 
 
 def fetch_pinned(
@@ -720,7 +725,7 @@ def _held(entry: ModelEntry, part: Path) -> Iterator[BinaryIO]:
         ) from None
 
 
-def _download(url: str, out: BinaryIO, *, schemes: tuple[str, ...] | None = None) -> None:
+def _download(url: str, out: IO[bytes], *, schemes: tuple[str, ...] | None = None) -> None:
     """Write what ``url`` holds to ``out``, after the bytes ``out`` has already: the download
     continues where an earlier one stopped (an HTTP range request). A server that sends the
     whole file instead has it written from the beginning. ``schemes``: see ``fetch_pinned``."""

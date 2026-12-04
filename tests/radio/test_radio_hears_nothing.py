@@ -25,7 +25,7 @@ from tests.support.radio import (  # noqa: F401 (sky: a fixture)
     stations,
     view,
 )
-from tests.support.receivers import plug  # noqa: F401
+from tests.support.receivers import plug  # noqa: F401 (a fixture)
 from tests.support.session import RATE, Dongle
 from tests.support.wait import ticking, wait_for
 from wavescribe.dsp.wfm import iq_from_u8

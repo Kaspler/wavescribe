@@ -389,7 +389,7 @@ def test_ci_checks_the_licences_of_everything_since_a_base_commit(repo):
 
 
 CLI = """
-def build_parser():
+def build_parser() -> None:
     sub = parser.add_subparsers(dest="command")
     models = sub.add_parser("models", help="list and download models")
     models_sub = models.add_subparsers(dest="models_command")
@@ -401,7 +401,7 @@ def build_parser():
     add_agent_parser(sub)
 """
 AGENT_CLI = """
-def add_parser(sub):
+def add_parser(sub: object) -> None:
     p = sub.add_parser("follow", help="the live feed")
     actions = p.add_subparsers(dest="action")
     actions.add_parser("once")
@@ -437,7 +437,7 @@ def test_every_command_needs_its_line_in_the_feature_list(repo):
 
     # A commit that adds a command without its line is blocked, with what to add.
     git(repo.root, "commit", "-qm", "commands")
-    token = 'def add_parser(sub):\n    sub.add_parser("token")\n'
+    token = 'def add_parser(sub: object) -> None:\n    sub.add_parser("token")\n'
     stage(repo, {"src/wavescribe/token_cli.py": token})
 
     def check():
@@ -549,6 +549,110 @@ def test_the_lists_of_older_faults_only_shrink(repo):
     assert len(problems) == 1 and cc.TYPE_BASELINE in problems[0]
     assert "grew from 2 to 3 type errors" in problems[0] and "pyright: ignore" in problems[0]
     assert cc.run_checks(repo) == problems
+
+
+def debt_list(imports: dict, reads: dict | None = None) -> str:
+    """scripts/debt_baseline.json listing these imports inside functions and page reads."""
+    counts = {"imports inside functions": imports, "page source read by tests": reads or {}}
+    return json.dumps(counts, indent=2) + "\n"
+
+
+APP = "src/wavescribe/app.py"
+ONE_IMPORT = "def run() -> None:\n    from wavescribe import store\n"
+TWO_IMPORTS = ONE_IMPORT + "    from wavescribe import pipeline\n"
+
+
+def test_a_commit_may_not_add_to_older_code_s_counted_faults(repo):
+    stage(repo, {cc.DEBT_LIST: debt_list({APP: 1}), APP: ONE_IMPORT})
+    assert cc.check_debt(repo) == []  # the list begins here
+    git(repo.root, "commit", "-qm", "list")
+
+    stage(repo, {APP: TWO_IMPORTS})
+    problems = cc.check_debt(repo)
+    assert len(problems) == 1 and f"{APP}, imports of Wavescribe's own" in problems[0]
+    assert ": 2, 1 listed (CONTRIBUTING.md, Layers and state)" in problems[0]
+    assert cc.run_checks(repo) == problems
+
+    stage(repo, {cc.DEBT_LIST: debt_list({APP: 2})})  # raised beside the code that needs it
+    problems = cc.check_debt(repo)
+    assert len(problems) == 1 and f"for {APP} (imports inside functions)" in problems[0]
+    assert "debt: baseline after" in problems[0]
+    git(repo.root, "reset", "-q", "--hard")
+
+    stage(repo, {APP: "def run() -> None:\n    pass\n", cc.DEBT_LIST: debt_list({})})
+    assert cc.check_debt(repo) == []  # fewer, and the list lowered with them
+
+
+def test_older_code_s_counts_rise_alone_after_a_merge_and_move_on_rename(repo):
+    stage(repo, {cc.DEBT_LIST: debt_list({APP: 1}), APP: ONE_IMPORT})
+    git(repo.root, "commit", "-qm", "list")
+    write(repo.root, APP, TWO_IMPORTS)
+    git(repo.root, "commit", "-qam", "older code merged")  # no hook here, as with a pick
+
+    stage(repo, {cc.DEBT_LIST: debt_list({APP: 2})})
+    assert cc.check_debt(repo) == []  # the list raised in a commit of its own
+    git(repo.root, "commit", "-qm", "debt: baseline after the merge")
+
+    counted = json.loads(debt_list({APP: 2}))
+    counted["private names in tests"] = {"tests/test_app.py": 2}  # not in debt_list
+    stage(repo, {cc.DEBT_LIST: json.dumps(counted), "README.md": "x\n"})
+    assert cc.check_debt(repo) == []  # a rule the list didn't have begins here
+    git(repo.root, "reset", "-q", "--hard")
+
+    rename(repo, APP, "src/wavescribe/core.py")
+    problems = cc.check_debt(repo)  # CI would find no line for it
+    assert len(problems) == 1 and "under its old name" in problems[0]
+    assert f"{APP} (now src/wavescribe/core.py)" in problems[0]
+    stage(repo, {cc.DEBT_LIST: debt_list({"src/wavescribe/core.py": 2})})
+    assert cc.check_debt(repo) == []  # and the list may follow it
+
+
+def test_code_moved_to_another_file_takes_its_count_along(repo):
+    stage(repo, {cc.DEBT_LIST: debt_list({APP: 2}), APP: TWO_IMPORTS})
+    git(repo.root, "commit", "-qm", "list")
+    new = "src/wavescribe/runner.py"
+
+    stage(repo, {APP: "from wavescribe import pipeline\n" + ONE_IMPORT, new: ONE_IMPORT})
+    problems = cc.check_debt(repo)  # moved, but the list still says where it was
+    assert len(problems) == 1 and f"{new}, imports of" in problems[0]
+    assert "moved here from another file" in problems[0] and "--write" in problems[0]
+
+    stage(repo, {cc.DEBT_LIST: debt_list({APP: 1, new: 1})})
+    assert cc.check_debt(repo) == []  # the list carries both lines
+
+    stage(repo, {cc.DEBT_LIST: debt_list({APP: 1, new: 2})})
+    assert "for src/wavescribe/runner.py" in cc.check_debt(repo)[0]  # more than moved
+
+
+def test_a_line_left_high_pays_for_no_new_fault_elsewhere(repo):
+    stage(repo, {cc.DEBT_LIST: debt_list({APP: 2}), APP: TWO_IMPORTS})
+    git(repo.root, "commit", "-qm", "list")
+    write(repo.root, APP, "def run() -> None:\n    pass\n")
+    git(repo.root, "commit", "-qam", "both fixed, the list left at 2")
+
+    new = "src/wavescribe/runner.py"
+    stage(repo, {new: TWO_IMPORTS, cc.DEBT_LIST: debt_list({new: 2})})
+    problems = cc.check_debt(repo)  # app.py's old line lowered to pay for two new ones
+    assert len(problems) == 1 and f"for {new} (imports inside functions)" in problems[0]
+
+
+def test_a_test_may_not_start_reading_another_page_file(repo):
+    page_test = "frontend/tests/list.test.mjs"
+    reads = 'import { readFileSync } from "node:fs";\nreadFileSync("../src/radio/List.tsx");\n'
+    stage(
+        repo,
+        {
+            "frontend/src/radio/List.tsx": "export {};\n",
+            "frontend/src/radio/Map.tsx": "export {};\n",
+            page_test: reads,
+            cc.DEBT_LIST: debt_list({}, {page_test: ["radio/List.tsx"]}),
+        },
+    )
+    git(repo.root, "commit", "-qm", "list")
+    stage(repo, {page_test: reads + 'readFileSync("../src/radio/Map.tsx");\n'})
+    problems = cc.check_debt(repo)
+    assert len(problems) == 1 and f"{page_test}, page files whose text it reads" in problems[0]
+    assert "also radio/Map.tsx (CONTRIBUTING.md, Tests)" in problems[0]
 
 
 def ruff_ignores(*lines):

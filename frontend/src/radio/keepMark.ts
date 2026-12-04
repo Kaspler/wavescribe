@@ -14,6 +14,10 @@ export interface MarkFacts {
   cls: string;
   /** Its band's name, as the page writes it; null off every known band (then nothing is kept). */
   band: string | null;
+  /** Its band's note, in the server's words, where voice is single sideband; null for none. */
+  voice?: string | null;
+  /** Its band's note on leaving the language to be detected, in the server's words; null for none. */
+  auto?: string | null;
   /** The name known there: a heard name, a noted one; null for none. */
   name?: string | null;
   /** The receiver whose window covers it now, a free one, one that may move there. */
@@ -55,6 +59,8 @@ export function keepMark(f: MarkFacts): KeepMark | null {
     asks: rule.tick,
     kept: keepText(f.cls, "band", f.policies, f.retention),
     note: f.playing && plan.cover ? KEEP_PLAYING : plan.hint,
+    ...(f.voice ? { voice: f.voice } : {}),
+    ...(f.auto ? { auto: f.auto } : {}),
   };
 }
 

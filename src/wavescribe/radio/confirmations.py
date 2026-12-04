@@ -174,7 +174,7 @@ def why(kind: str, act: str) -> str:
 
 
 def route(kind: str, act: str) -> str:
-    return f"POST /api/manage/radio/confirmations/{kind}/{act}"
+    return f"POST /api/v1/radio/confirmations/{kind}/{act}"
 
 
 def needs(kind: str, act: str) -> None:

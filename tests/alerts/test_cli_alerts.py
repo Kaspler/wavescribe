@@ -11,6 +11,7 @@ import pytest
 from tests.support.kept import alert_on
 from tests.support.pipeline import result
 from wavescribe.cli import main
+from wavescribe.platform import mac
 from wavescribe.store import Store
 
 
@@ -153,3 +154,32 @@ def test_alerts_cap_names_the_station_as_the_server_does(project: Path, capsys) 
     said = {el.tag.split("}")[1]: el.text for el in info}
     assert said["senderName"].endswith(": Rádio A")
     assert said["headline"] == "water: Rádio A"
+
+
+def test_replay_raises_nothing_and_changes_nothing_kept(
+    project: Path, monkeypatch: pytest.MonkeyPatch, capsys
+) -> None:
+    """``alerts replay`` reads everything kept and says what the rules would raise: no alert is
+    stored, none is notified or spoken, and what was kept stays as it was."""
+
+    def acted(*_a, **_k):
+        raise AssertionError("a replay notified, spoke or played")
+
+    for name in ("notify", "play", "speak", "speak_until"):
+        monkeypatch.setattr(mac, name, acted)
+    db = project / "data" / "wavescribe.db"
+    db.parent.mkdir()
+    store = Store(db)
+    for t in (1000.0, 1100.0):
+        store.add_transcript(result("a", "Corte de água amanhã", t, lang="pt-PT"))
+    before = store.counts()
+    store.close()
+    assert main(["alerts", "replay"]) == 0
+    out = capsys.readouterr().out
+    assert "alerts: 1 medium\n" in out and " hits 2 " in out  # a story said twice: one alert
+    store = Store(db)
+    try:
+        assert store.alerts() == []
+        assert store.counts() == before
+    finally:
+        store.close()

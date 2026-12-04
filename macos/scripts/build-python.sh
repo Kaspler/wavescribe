@@ -105,43 +105,11 @@ if bad:
 EOF
 
 say "trimming"
-# Installers, the Tk GUI toolkit and the C headers: Wavescribe uses none of them at runtime.
+# What Wavescribe never runs: the installers, Tk, the headers, test suites, LGPL and GPL native
+# code it doesn't need, whole packages other packages require only for their own command lines
+# or for parts Wavescribe doesn't use, other models' code (each rule and what it saved in the
+# log). slim-python.py is the one place the Python is trimmed.
 SP="${PY_DIR}/lib/python3.12"
-rm -rf "${SP}/site-packages/pip" "${SP}"/site-packages/pip-*.dist-info "${SP}/ensurepip" \
-    "${SP}/tkinter" "${SP}/idlelib" "${SP}/turtledemo" "${SP}/turtle.py" \
-    "${SP}"/lib-dynload/_tkinter.* "${PY_DIR}"/lib/tcl* "${PY_DIR}"/lib/tk* \
-    "${PY_DIR}"/lib/itcl* "${PY_DIR}"/lib/thread* "${PY_DIR}"/lib/libtcl* "${PY_DIR}"/lib/libtk* \
-    "${PY_DIR}/include" "${PY_DIR}/share"
-# The packages' own test suites.
-find "${SP}/site-packages" -type d -name tests -prune -exec rm -rf {} +
-# LGPL or GPL native code that Wavescribe doesn't need: soundfile (libsndfile; transformers and
-# librosa check whether it is installed), and scipy.odr with the GCC runtime libraries only it
-# loads.
-"${PY}" - "${SP}/site-packages" soundfile <<'EOF'
-import importlib.metadata as md, shutil, sys
-from pathlib import Path
-site = Path(sys.argv[1])
-for name in sys.argv[2:]:
-    files = md.distribution(name).files or []
-    for f in files:
-        path = site / f
-        if path.is_file() or path.is_symlink():
-            path.unlink()
-    # The folders those files were in, once no file is left in them.
-    for top in {site / f.parts[0] for f in files if len(f.parts) > 1}:
-        if top.is_dir() and not any(p.is_file() for p in top.rglob("*")):
-            shutil.rmtree(top)
-EOF
-rm -rf "${SP}/site-packages/scipy/odr" "${SP}"/site-packages/scipy/.dylibs/libgfortran.* \
-    "${SP}"/site-packages/scipy/.dylibs/libquadmath.* "${SP}"/site-packages/scipy/.dylibs/libgcc_s.*
-if find "${SP}/site-packages" \( -name '*.so' -o -name '*.dylib' \) -print0 | xargs -0 otool -L |
-    grep -qE 'libgfortran|libquadmath|libgcc_s|libsndfile'; then
-    die "a library still links code that was left out"
-fi
-
-# What Wavescribe never runs: whole packages other packages require only for their own command
-# lines or for parts Wavescribe doesn't use, tools, headers, other models' code (each rule and
-# what it saved in the log).
 "${PY}" -I -B "${MACOS_DIR}/scripts/slim-python.py" "${PY_DIR}" || die "trimming failed"
 
 # LGPL code that runs inside Wavescribe's process ships with its exact source: python-soxr with

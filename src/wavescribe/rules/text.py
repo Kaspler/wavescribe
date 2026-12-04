@@ -19,6 +19,7 @@ language: ``\\b`` is a word boundary, which scripts without spaces don't have be
 from __future__ import annotations
 
 import functools
+import importlib
 import re
 import unicodedata
 from collections.abc import Iterator
@@ -27,11 +28,15 @@ from typing import Any
 
 from wavescribe.languages import language_name, primary_subtag
 
-try:  # the parser behind re.compile; used only to spot nested repeats
-    from re import _constants as _sre_constants
-    from re import _parser as _sre_parser
+# The parser behind re.compile, used only to spot nested repeats. Private modules with no type
+# stubs, hence Any.
+_sre_constants: Any  # allowed: private, without stubs (above)
+_sre_parser: Any  # allowed: as _sre_constants
+try:
+    _sre_constants = importlib.import_module("re._constants")
+    _sre_parser = importlib.import_module("re._parser")
 except ImportError:  # pragma: no cover - a Python that moved it: compile still checks syntax
-    _sre_parser = _sre_constants = None  # type: ignore[assignment]
+    _sre_parser = _sre_constants = None
 
 
 def _mark_class() -> str:

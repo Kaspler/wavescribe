@@ -125,6 +125,131 @@ def _status(call: Call) -> Any:
 
 @route(
     "GET",
+    "/hello",
+    name="get_hello",
+    scope=None,
+    tag="status",
+    summary="Where this Wavescribe is and how it stands, for a program that started it or "
+    "watches it; no token needed",
+    response=obj(
+        ["app", "version", "host", "port", "url", "started", "state", "stations", "listening"],
+        app=s(const="wavescribe"),
+        version=s(),
+        pid=i("its process; only to this machine"),
+        host=s(),
+        port=i(),
+        url=s("its page, at this machine's loopback address"),
+        home=s("its home folder; only to this machine"),
+        started=s("when this run started (ISO 8601)"),
+        paused=b(),
+        stations=i("how many stations there are: 0 in a new home"),
+        listening=i("how many of them run now"),
+        ready=b("the models are loaded"),
+        state=s(enum=["listening", "paused", "loading", "problem"]),
+        problem=nullable(s()),
+        downloads=obj(description="the model downloads now"),
+        mac_app=b("the Mac app started it"),
+        notifier=s(
+            "who shows notifications: app, server, or none while the program says they are "
+            "turned off; only to this machine"
+        ),
+    ),
+    example={
+        "app": "wavescribe",
+        "version": "0.1.0a1",
+        "host": "127.0.0.1",
+        "port": 8765,
+        "url": "http://127.0.0.1:8765/",
+        "started": "2026-11-29T08:00:00+00:00",
+        "state": "listening",
+        "stations": 3,
+        "listening": 2,
+    },
+)
+def _hello(call: Call) -> Any:  # allowed: JSON, as each route here answers
+    """The ready file's fields and how things stand (web/server.py ``Hub.hello``), as a program
+    polls it while it waits for a start: to another machine, without the process, the home, who
+    shows notifications, or why a download failed."""
+    return call.hub.hello(call.h.exports(), call.h.server.server_address)
+
+
+@route(
+    "POST",
+    "/notify/test",
+    name="test_notification",
+    scope=None,
+    tag="status",
+    summary="Send a test notification, sounding as a high alert does, the way a real one "
+    "would be shown",
+    response=obj(
+        ["shown_by"],
+        shown_by=s(enum=["app", "server", "nobody"]),
+        logged_only=b("this machine can't show notifications: it was only written to the log"),
+        why=s("why it isn't on screen, with logged_only, or while they are turned off"),
+    ),
+    example={"shown_by": "app"},
+    refusals=("notify_here_only", "no_notifier"),
+)
+def _test_notification(call: Call) -> Any:  # allowed: as _hello
+    """Only from this machine with the page's header, not through a proxy unless the request
+    carries this machine's control key, as a notification's answer is (403
+    ``notify_here_only``); 409 ``no_notifier`` where this run shows none."""
+    from wavescribe.web.server import test_notification
+
+    _notifier(call)
+    return test_notification(call.hub)
+
+
+def _notifier(call: Call) -> Any:  # allowed: as _hello
+    """This run's notifier, for a program on this machine with the page's header."""
+    from wavescribe.web import feed
+
+    if not feed.notify_allowed(call.h):
+        raise Refused(403, "notify_here_only", feed.NOTIFY_HERE_ONLY)
+    if call.hub.notifier is None:
+        raise Refused(409, "no_notifier", "This run shows no notifications.")
+    return call.hub.notifier
+
+
+@route(
+    "POST",
+    "/notify/{id}/{answer}",
+    name="answer_notification",
+    scope=None,
+    tag="status",
+    path_params={
+        "id": {"type": "string", "pattern": "^[0-9a-f-]+$", "maxLength": 36},
+        "answer": {"type": "string", "enum": ["shown", "failed"]},
+    },
+    summary="What became of a notification a program on this machine took over: shown, or "
+    "failed with why (then Wavescribe posts it itself)",
+    body=obj((), additional=False, why=s("why it couldn't be shown", maxLength=500)),
+    response=obj(["shown_by"], shown_by=s(enum=["app", "server"])),
+    example={"shown_by": "app"},
+    refusals=("notify_here_only", "not_found", "late", "no_notifier"),
+)
+def _answer_notification(call: Call) -> Any:  # allowed: as _hello
+    """Only from this machine with the page's header, not through a proxy unless the request
+    carries this machine's control key, as the live feed hands the notifications over
+    (docs/FEED.md): else 403 ``notify_here_only``. An id never
+    sent is 404 ``not_found``; one settled already is 409 ``late``, with who showed it."""
+    from wavescribe.alerts.notify import Late, Unknown
+
+    notifier = _notifier(call)
+    shown = call.path["answer"] == "shown"
+    why = None if shown else str((call.body or {}).get("why") or "")
+    try:
+        return {"shown_by": notifier.answer(call.path["id"], shown, why)}
+    except Unknown:
+        raise Refused(404, "not_found", "No notification with that id was sent here.") from None
+    except Late as e:
+        raise Refused(
+            409, "late", f"Too late: it was shown by the {e.by}.", shown_by=e.by
+        ) from None
+
+
+@route(
+    "GET",
     "/health",
     name="get_health",
     core=True,
@@ -197,7 +322,10 @@ STATION_FIELDS: dict[str, dict[str, Any]] = {
     "channel_khz": n("a narrowband channel's width in kHz"),
     "squelch_db": n("a narrowband channel's squelch level in dBFS; left out, it is automatic"),
     "deemphasis_us": n("broadcast FM's de-emphasis: 50 (most of the world) or 75 (the Americas)"),
-    "mw_khz": n("a medium-wave frequency in kHz, kept with the station; nothing here receives it"),
+    "mw_khz": n(
+        "a medium-wave frequency in kHz, kept with the station as a note; to hear it there, add "
+        "a station at that frequency (mhz, am) on a receiver that reaches medium wave"
+    ),
     "languages": arr(s(), description="with language auto: the languages it may be; empty: any"),
     "pin": b("stay on its receiver: a move that would leave it unwritten is refused"),
     "privacy_floor": s(
@@ -230,6 +358,16 @@ def _or_null(field: dict[str, Any]) -> dict[str, Any]:
 CHANGE_FIELDS: dict[str, dict[str, Any]] = {
     k: _or_null(v) for k, v in STATION_FIELDS.items() if k in CHANGES
 }
+# A find's, a mark's or a heard entry's (``offers.hear_note``).
+HEAR_NOTE = nullable(
+    s("the sentence beside its Hear it: a wide signal that isn't FM radio; null elsewhere")
+)
+VOICE_NOTE = nullable(
+    s(
+        "what a listener there should know first: voices sent as single sideband, which "
+        "can't be turned into speech yet, so a garbled hiss, not words"
+    )
+)
 STATION = obj(
     ["id", "name", "running", "kind"],
     id=ID,
@@ -247,6 +385,8 @@ STATION = obj(
     asr_model=nullable(s()),
     mt_model=nullable(s()),
     waiting_why=nullable(s("why a radio station kept on doesn't run now")),
+    band=nullable(s("a radio station's band of the region's plan, by id")),
+    note=VOICE_NOTE,
 )
 STATION_EXAMPLE = {
     "id": "news",
@@ -273,6 +413,10 @@ WRITER = nullable(
         id=s(),
         center_mhz=n("left out where the kind of radio there may not be given to this token"),
         moved=b("it changed place for this"),
+        gain_db=n("only when it took the gain the station was heard at by hand: that gain"),
+        gain_words=s(
+            "with gain_db: what it says, naming the other stations that run at that gain too"
+        ),
         description="the receiver writing it now; null while it waits",
     )
 )
@@ -396,7 +540,17 @@ def _waits(call: Call, run: Any) -> Any:
     ),
     response=ADDED,
     example=STATION_EXAMPLE,
-    refusals=("acknowledge", "retune", "out_of_band", "scope", "not_given", "stopping", *STARTS),
+    refusals=(
+        "acknowledge",
+        "language",
+        "retune",
+        "not_reached",
+        "out_of_band",
+        "scope",
+        "not_given",
+        "stopping",
+        *STARTS,
+    ),
 )
 def _add(call: Call) -> Any:
     """A kind of radio not confirmed for listening is refused (code ``acknowledge``, with the

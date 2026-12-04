@@ -1474,6 +1474,10 @@ def test_the_command_works_through_the_running_wavescribe_by_each_method(
         assert code == 0 and out["key"] == {"where": "file", "ends": "WXYZ"}
         code, out = jobs("key", "assistant", "--forget")
         assert code == 0 and out["key"] is None
+        monkeypatch.setattr(sys, "stdin", io.StringIO("\n"))  # nothing typed: said, not sent
+        args = parser.parse_args(["jobs", "--url", url, "key", "assistant"])
+        assert args.func(args) == 1
+        assert capsys.readouterr().err == "wavescribe: No key was given, so nothing was changed.\n"
         code, out = jobs("online", "amateur", "on")
         assert code == 1 and out is None  # waits for the kind's send_out: refused, said why
         node.app.radio.confirm("amateur", "send_out", "cli")
@@ -1481,6 +1485,54 @@ def test_the_command_works_through_the_running_wavescribe_by_each_method(
         assert code == 0 and out["classes"]["amateur"]["online"]
         code, out = jobs("show")
         assert code == 0 and out["jobs"]["assistant"]["model"] == "m"
+    finally:
+        node.close()
+
+
+def test_jobs_below_admin_says_what_it_wasnt_shown_never_a_false_fact(
+    tmp_path: Path, monkeypatch, capsys
+) -> None:
+    """A token without admin isn't given a job's address, its key or why it fails: the
+    command says so, and never prints what it wasn't given as a fact (None, no key)."""
+    import argparse
+
+    from tests.support.app import Running, make_app
+    from wavescribe.agent import TOKEN_ENV
+    from wavescribe.outside.cli import NOT_SHOWN, add_parser
+
+    node = Running(make_app(tmp_path))
+    parser = argparse.ArgumentParser()
+    add_parser(parser.add_subparsers())
+    url = f"http://127.0.0.1:{node.server.server_address[1]}"
+
+    def jobs(*argv: str) -> tuple[int, str, str]:
+        args = parser.parse_args(["jobs", "--url", url, *argv])
+        code = args.func(args)
+        said = capsys.readouterr()
+        return code, said.out, said.err
+
+    try:
+        read, control, admin = (
+            node.app.create_token("t", [s])["token"] for s in ("read", "control", "admin")
+        )
+        source = {"source": "program", "address": "http://127.0.0.1:9/v1", "model": "m"}
+        assert v1(node, "POST", "/jobs/assistant", admin, source)[0] == 200
+        assert v1(node, "POST", "/jobs/assistant/key", admin, {"key": KEY})[0] == 200
+        monkeypatch.setenv(TOKEN_ENV, read)  # in the environment, as an agent's may be
+        code, out, _ = jobs("show")
+        assert code == 0 and NOT_SHOWN in out, out
+        assert "None" not in out and "no key" not in out and "127.0.0.1:9" not in out
+        assert "assistant: m in a model program on this " in out  # where, in words
+        monkeypatch.setenv(TOKEN_ENV, control)
+        code, out, _ = jobs("test", "assistant")
+        assert code == 1 and "this token doesn't show why" in out, out
+        assert "no built-in model" not in out
+        monkeypatch.setenv(TOKEN_ENV, admin)  # the whole of it, to an admin
+        code, out, _ = jobs("show")
+        assert code == 0 and "at http://127.0.0.1:9/v1" in out and "ending WXYZ" in out
+        assert NOT_SHOWN not in out
+        code, out, _ = jobs("test", "assistant")
+        assert code == 1 and "It doesn't answer: " in out and "show why" not in out
     finally:
         node.close()
 
@@ -1820,7 +1872,7 @@ def test_a_send_out_taken_back_mid_queue_sends_nothing_of_that_kind(
         app.assistant._stations = lambda: [ham, station("fm")]
         source = online_settings(fake.base)["jobs"]["assistant"]
         assert v1(node, "POST", "/jobs/assistant", admin, source)[0] == 200
-        assert node.call("POST", "/api/manage/radio/confirmations/amateur/send_out")[0] == 200
+        assert node.call("POST", "/api/v1/radio/confirmations/amateur/send_out")[0] == 200
         assert v1(node, "POST", "/online/amateur", admin, {"on": True})[0] == 200
         with_ham = app.assistant.gate()
         assert with_ham.exports.stations == {"ham", "fm"}
@@ -1842,7 +1894,7 @@ def test_a_send_out_taken_back_mid_queue_sends_nothing_of_that_kind(
             digest["done"].set()
 
         app.assistant.request_llm(made_with_ham, "digest")
-        status, out = node.call("DELETE", "/api/manage/radio/confirmations/amateur/send_out")
+        status, out = node.call("DELETE", "/api/v1/radio/confirmations/amateur/send_out")
         assert status == 200 and out["withdrawn"] and out["stopped"] == {"leaving": True}
         assert app.assistant.gate().epoch > with_ham.epoch  # counted as a change
         release.set()

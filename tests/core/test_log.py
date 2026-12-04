@@ -138,3 +138,44 @@ def test_a_terminal_line_gives_back_every_fields_value_whole() -> None:
     assert fields_of(line) == {k: str(v) for k, v in values.items()}
     words = line.split()
     assert "status=200" in words and "acts=terms,region" in words
+
+
+ONE_THEN_THE_NEXT = """
+import logging
+
+from wavescribe.log import setup_logging
+
+
+def test_one_runs_the_programs_logging(capsys):
+    setup_logging(None)
+    logging.getLogger("wavescribe.one").warning("said in the first")
+    assert "said in the first" in capsys.readouterr().err
+
+
+def test_the_next_logs_into_its_own_capture(capsys, caplog):
+    logging.getLogger("wavescribe.next").warning("said in the next")
+    assert "Logging error" not in capsys.readouterr().err
+    assert [r.getMessage() for r in caplog.records] == ["said in the next"]
+"""
+
+
+def test_a_test_that_sets_up_logging_leaves_none_of_it_to_the_next(tmp_path: Path) -> None:
+    """`listen` and `serve` set up the program's logging: a console handler on the stderr
+    captured for that test, and the "wavescribe" logger kept from the root. The next test on the
+    same worker then logged into a capture already closed ("--- Logging error ---"), and caplog
+    saw nothing. Two tests, one after the other in one process, with the tests' shared
+    fixtures."""
+    (tmp_path / "test_two.py").write_text(ONE_THEN_THE_NEXT, encoding="utf-8")
+    root = Path(__file__).parents[2]
+    env = {**os.environ, "PYTHONPATH": os.pathsep.join([str(root), str(root / "src")])}
+    run = [sys.executable, "-m", "pytest", "-p", "tests.conftest", "-p", "no:cacheprovider"]
+    done = subprocess.run(
+        [*run, "-q", "--rootdir", str(tmp_path), str(tmp_path / "test_two.py")],
+        capture_output=True,
+        text=True,
+        env=env,
+        cwd=tmp_path,
+        timeout=120,
+    )
+    assert done.returncode == 0, done.stdout + done.stderr
+    assert "2 passed" in done.stdout

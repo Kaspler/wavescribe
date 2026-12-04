@@ -1,10 +1,15 @@
 # SPDX-License-Identifier: Apache-2.0
+import json
+import subprocess
+import sys
 from pathlib import Path
 
 import pytest
 
 from tests.support.fetch import Setup
 from tests.support.fetch import setup as setup  # a fixture
+from tests.support.serve import serve_env
+from wavescribe.home import PATH_VARS
 from wavescribe.registry import ModelEntry, ModelError, ModelRegistry, parse_entry
 
 
@@ -263,6 +268,121 @@ def test_bring_your_own_models_come_from_the_private_file(tmp_path: Path) -> Non
     local.write_text(local.read_text().replace("my-ep-whisper", "parakeet-tdt-0.6b-v3"))
     with pytest.raises(ModelError, match="already in the registry"):
         ModelRegistry.load(tmp_path / "models", local=local)
+
+
+def models(tmp_path: Path, home: Path, *argv: str) -> subprocess.CompletedProcess[str]:
+    """``wavescribe models ...`` run as a program in ``home``, away from the checkout's config/
+    and from this machine's model folders."""
+    env = {k: v for k, v in serve_env().items() if k not in PATH_VARS}
+    env["HF_HOME"] = str(tmp_path / "hf")
+    cmd = [sys.executable, "-m", "wavescribe", "models", *argv, "--home", str(home)]
+    return subprocess.run(cmd, capture_output=True, text=True, env=env, cwd=tmp_path, timeout=120)
+
+
+def listed(tmp_path: Path, home: Path) -> dict[str, dict]:
+    """``models list --json``: each model by its id."""
+    done = models(tmp_path, home, "list", "--json")
+    assert done.returncode == 0, done.stderr
+    return {r["id"]: r for r in map(json.loads, done.stdout.splitlines())}
+
+
+OWN = """[[model]]
+id = "my-own-asr"
+capability = "asr"
+languages = ["fr-FR"]
+source = "local:{weights}"
+backend = "mlx-audio"
+license = "unknown"
+"""
+
+
+def test_the_command_lists_a_model_of_the_homes_own_as_its_own(tmp_path: Path) -> None:
+    """`wavescribe models list --json`, run as a program in a home whose
+    config/models.local.toml adds a model: listed as the person's own, installed while its
+    folder is there."""
+    home, weights = tmp_path / "h", tmp_path / "weights"
+    (home / "config").mkdir(parents=True)
+    (home / "config" / "models.local.toml").write_text(OWN.format(weights=weights))
+    got = listed(tmp_path, home)["my-own-asr"]
+    assert (got["tier"], got["capability"], got["languages"]) == ("byo", "asr", ["fr-FR"])
+    assert (got["installed"], got["accepted"]) == (False, True)  # its folder isn't there yet
+    weights.mkdir()
+    assert listed(tmp_path, home)["my-own-asr"]["installed"] is True
+
+
+def test_the_credits_name_each_installed_model_and_its_licence(tmp_path: Path) -> None:
+    """`wavescribe models credits`: attribution for what is installed in the home, only that."""
+    home, weights = tmp_path / "h", tmp_path / "weights"
+    (home / "config").mkdir(parents=True)
+    own = OWN.format(weights=weights) + 'attribution = "My own French model, made here."\n'
+    (home / "config" / "models.local.toml").write_text(own)
+    weights.mkdir()
+    vad = home / "models" / "silero-vad-v6" / "silero_vad.onnx"  # as a download leaves it
+    vad.parent.mkdir(parents=True)
+    vad.write_bytes(b"")
+    done = models(tmp_path, home, "credits")
+    assert (done.returncode, done.stderr) == (0, ""), done.stderr
+    text = done.stdout
+    assert text.startswith("# Third-party models\n")
+    named = [line.split("**")[1] for line in text.splitlines() if line.startswith("- **")]
+    assert named == ["silero-vad-v6", "my-own-asr"]  # nothing else is installed
+    assert "- **silero-vad-v6** (vad): Silero VAD v6.2.3 by Silero Team (MIT).  \n" in text
+    assert "  Licence: MIT <" in text
+    assert "- **my-own-asr** (asr): My own French model, made here.  \n  Licence: unknown" in text
+
+
+TERMS = """[[model]]
+id = "{id}"
+capability = "asr"
+backend = "mlx-audio"
+source = "hf:example/{id}"
+revision = "0123456789abcdef0123456789abcdef01234567"
+upstream = "https://huggingface.co/example/{id}"
+license = "{license}"
+license_url = "https://example.org/{id}/terms"
+tier = "{tier}"
+languages = ["fr-FR"]
+"""
+
+
+def test_a_model_with_terms_is_accepted_only_with_its_own_licence(tmp_path: Path) -> None:
+    """`wavescribe models accept`, run as a program, on models added from a search: an opt-in
+    one with its licence named, a non-commercial one only with --non-commercial too."""
+    home = tmp_path / "h"
+    (home / "config").mkdir(parents=True)
+    (home / "config" / "models.catalog.toml").write_text(
+        TERMS.format(id="opt-asr", license="LicenseRef-Gemma", tier="opt-in")
+        + "\n"
+        + TERMS.format(id="nc-asr", license="CC-BY-NC-4.0", tier="restricted")
+    )
+    rows = listed(tmp_path, home)
+    assert (rows["opt-asr"]["accepted"], rows["nc-asr"]["accepted"]) == (False, False)
+
+    done = models(tmp_path, home, "accept", "opt-asr", "--license", "MIT")
+    assert done.returncode == 2 and done.stderr.startswith("wavescribe: "), done.stderr
+    done = models(tmp_path, home, "accept", "nc-asr", "--license", "CC-BY-NC-4.0")
+    assert done.returncode == 2 and done.stderr.startswith("wavescribe: "), done.stderr
+    rows = listed(tmp_path, home)
+    assert (rows["opt-asr"]["accepted"], rows["nc-asr"]["accepted"]) == (False, False)
+
+    done = models(tmp_path, home, "accept", "opt-asr", "--license", "LicenseRef-Gemma")
+    assert done.returncode == 0, done.stderr
+    assert done.stdout.splitlines() == [
+        "opt-asr: LicenseRef-Gemma (https://example.org/opt-asr/terms)",
+        "accepted (recorded in data/licenses-accepted.json)",
+    ]
+    nc = ("accept", "nc-asr", "--license", "CC-BY-NC-4.0", "--non-commercial")
+    assert models(tmp_path, home, *nc).returncode == 0
+    rows = listed(tmp_path, home)
+    assert (rows["opt-asr"]["accepted"], rows["nc-asr"]["accepted"]) == (True, True)
+    ledger = json.loads((home / "data" / "licenses-accepted.json").read_text())
+    assert ledger["opt-asr"]["license"] == "LicenseRef-Gemma"
+    assert ledger["nc-asr"]["non_commercial"] is True
+    done = models(tmp_path, home, "accept", "silero-vad-v6", "--license", "MIT")
+    assert (done.returncode, done.stdout) == (
+        0,
+        "silero-vad-v6 is tier default: nothing to accept\n",
+    )
 
 
 def test_a_failed_download_leaves_nothing_behind(tmp_path: Path, monkeypatch) -> None:

@@ -30,7 +30,7 @@ from pathlib import Path
 from typing import Any
 
 from wavescribe.radio import reach as model
-from wavescribe.radio.bandplan import Band, Tuner, mhz_text, region_bands
+from wavescribe.radio.bandplan import Band, Tuner, mhz_text, reach_view, region_bands
 from wavescribe.radio.reach import (
     HEIGHT_LINE,
     NEAR,
@@ -815,6 +815,7 @@ def receiver_view(
         "tuner": tuner.name if checked else None,
         "tuner_checked": checked,
         "tunes_mhz": tunes,
+        "tuner_reach": reach_view(tuner),
         "gains_db": list(tuner.gains_db),
         "reach_mhz": None if antenna is None else reach(tunes, *antenna.ranges()),
         "reach": rows,

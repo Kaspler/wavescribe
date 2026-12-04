@@ -1,8 +1,8 @@
 // The dial: the antenna line and the time axis on top; one lane per receiver, each joined by its
-// funnel to its window on the ruler; the ruler from 24 MHz at the bottom to 1766 MHz at the top
-// with the bands, the receivers' handles, what you hear and a dot for each mark the detector made;
-// beside it the reach light (one receiver's, in its colour; the others as thin marks) and the band
-// names, fading with it.
+// funnel to its window on the ruler; the ruler from the receivers' lowest reach at the bottom to
+// their highest at the top with the bands, the receivers' handles, what you hear and a dot for each
+// mark the detector made; beside it the reach light (one receiver's, in its colour; the others as
+// thin marks) and the band names, fading with it.
 // The ruler zooms (− whole +, the keys + − 0, Ctrl and the wheel, a pinch) and, zoomed in,
 // scrolls (the wheel over it or over a lane, or dragging either): that changes the view only.
 // Clicking only shows (on the right); dragging a handle, or the keys on a focused window, move a
@@ -16,13 +16,13 @@ import { toast } from "../components/ui";
 import { bandLabel, type Band } from "../manage/bands";
 import { bandAt, bandOfWindow, onDial } from "../manage/dial";
 import type { FallState, RadioReceiver } from "./data";
-import { heardEver } from "../lib/kinds";
 import { S } from "../lib/live";
 import { isMenuKey } from "../lib/menu";
 import { useSize } from "./hooks";
 import { Lane, type LaneLent } from "./Lane";
 import type { WalkFind } from "./look";
-import { kindTitle, type LaneName, type Mark, type MarkLook, rulerDots } from "./marks";
+import type { LaneName } from "./laneNames";
+import { kindTitle, type Mark, type MarkLook, rulerDots } from "./marks";
 import { markState } from "./pointWords";
 import { type Light, lightLabel, nameLevel, reachSays } from "./reach";
 import { litStyle, rowOf, segments } from "./setup/light";
@@ -43,7 +43,10 @@ import {
   rulerTicks,
   type Span,
   timeLabels,
+  underShortwave,
+  unnamed,
   type View,
+  viewOver,
   viewShowing,
   viewSpan,
   viewWords,
@@ -170,9 +173,6 @@ export interface DialProps {
 }
 
 const D = DESK;
-/** A band whose kind of radio a fact rules out hearing (no decoder): drawn outlined and its name
- * quieter, as the server's table says (offers.ts). */
-const unheard = (b: Pick<Band, "privacy">) => !heardEver(S.kindRules, b.privacy);
 /** The reach light's column beside the scale: its own light (10 px), then a thin mark (3 px) for
  * each other antenna, then room before the band names' leaders. */
 const railOf = (others: number) => Math.max(32, 24 + 4 * others);
@@ -655,12 +655,33 @@ export function Dial(p: DialProps) {
 
   // the band names in view, never overlapping, each as near the part of its band in view as the
   // others allow; between the ruler's two end notes while they all fit there, else the whole height
-  const tight = shownBands.length * 27 > H - 8;
-  const labs = shownBands.map((b) => {
+  // on the whole scale, below 30 MHz: medium wave, and shortwave as one name, which comes closer
+  // to show its metre bands; at 2 times those, and the rest of HF from 4 times (scale.ts unnamed)
+  const z = vw?.z ?? 1;
+  const dim = (b: Band) => unnamed(b.id, z, selBand);
+  const named = shownBands.filter((b) => !dim(b));
+  const sws = shownBands.filter((b) => underShortwave(b.id, z));
+  const swAll: Band | null = sws.length
+    ? {
+        ...sws[0],
+        id: "shortwave",
+        start_mhz: Math.min(...sws.map((b) => b.start_mhz)),
+        stop_mhz: Math.max(...sws.map((b) => b.stop_mhz)),
+      }
+    : null;
+  const labBands = swAll ? [...named, swAll] : named;
+  const tight = labBands.length * 27 > H - 8;
+  const labs = labBands.map((b) => {
     const full = selBand === b.id,
       a = Math.max(b.start_mhz, vlo),
       z = Math.min(b.stop_mhz, vhi);
-    return { b, full, ideal: (r.y(z) + r.y(a)) / 2, h: (tight ? 19 : 24) + (full ? 15 : 0) };
+    return {
+      b,
+      full,
+      group: b === swAll,
+      ideal: (r.y(z) + r.y(a)) / 2,
+      h: (tight ? 19 : 24) + (full ? 15 : 0),
+    };
   });
   const gap = tight ? 2 : 3,
     need = labs.reduce((t, L) => t + L.h + gap, 0);
@@ -1017,7 +1038,7 @@ export function Dial(p: DialProps) {
                 return (
                   <span
                     key={b.id}
-                    className={`rd-bar${nested(b) ? " l1" : ""}${unheard(b) ? " unheard" : ""}${p.counts[b.id] ? " heard" : ""}${selBand === b.id ? " sel" : ""}`}
+                    className={`rd-bar${nested(b) ? " l1" : ""}${dim(b) ? " dim" : ""}${p.counts[b.id] ? " heard" : ""}${selBand === b.id ? " sel" : ""}`}
                     style={{ top: t - (h <= 2 ? 1 : 0), height: h }}
                   />
                 );
@@ -1263,6 +1284,27 @@ export function Dial(p: DialProps) {
             </span>
           )}
           {labs.map((L, i) => {
+            // shortwave as one: its metre bands, closer in
+            if (L.group)
+              return (
+                <div
+                  key={L.b.id}
+                  role="listitem"
+                  className="rd-blab-li"
+                  style={{ top: labTops[i] }}
+                >
+                  <button
+                    type="button"
+                    className="rd-blab rd-blab-group"
+                    onClick={() => setTold(viewOver(ENDS, L.b.start_mhz, L.b.stop_mhz))}
+                    title={`Shortwave, ${bandRange(L.b)}. Click to come closer to its bands.`}
+                  >
+                    <span className="n">
+                      <span className="nt">Shortwave</span>
+                    </span>
+                  </button>
+                </div>
+              );
             const b = L.b,
               n = p.counts[b.id] || 0,
               k = p.kept[b.id] || 0,
@@ -1274,7 +1316,7 @@ export function Dial(p: DialProps) {
                 <div key={b.id} role="listitem" className="rd-blab-li" style={{ top: labTops[i] }}>
                   <button
                     type="button"
-                    className={`rd-blab${on ? " sel" : ""}${unheard(b) ? " unheard" : ""}`}
+                    className={`rd-blab${on ? " sel" : ""}`}
                     aria-pressed={on}
                     aria-controls={on ? "rd-guide" : undefined}
                     onClick={() => p.onSel(on ? null : { t: "band", id: b.id })}
@@ -1301,7 +1343,7 @@ export function Dial(p: DialProps) {
               <div key={b.id} role="listitem" className="rd-blab-li" style={{ top: labTops[i] }}>
                 <button
                   type="button"
-                  className={`rd-blab${selBand === b.id ? " sel" : ""}${unheard(b) ? " unheard" : ""}${lv < 0.35 ? " far" : ""}`}
+                  className={`rd-blab${selBand === b.id ? " sel" : ""}${lv < 0.35 ? " far" : ""}`}
                   style={{ "--lv": lv.toFixed(2) } as React.CSSProperties}
                   aria-pressed={selBand === b.id}
                   onClick={() => p.onSel({ t: "band", id: b.id })}

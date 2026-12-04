@@ -29,7 +29,7 @@ from wavescribe.radio.reach import QUARTER_WAVE
 FIXED = {
     "rubber": ([[136, 174], [400, 470]], [[65, 136]]),
     "fm": ([[87.5, 108]], [[60, 250]]),
-    "wire": ([[24, 30]], []),
+    "wire": ([[24, 30]], []),  # made for 0.5 to 30: the view is cut to the scale
     "loop": ([[24, 30]], []),
     "yagi": ([[470, 694]], [[694, 790]]),
     "lpda": ([], [[400, 1766]]),  # until its printed range is said
@@ -124,7 +124,8 @@ def test_the_kinds_carry_the_catalogue_ranges_pictures_and_groups() -> None:
         "yes",
         "no",
     )
-    assert k["wire"].note.startswith("Made for shortwave") and k["glass-868"].note is None
+    assert k["wire"].note.startswith("It needs a receiver that tunes below 24 MHz")
+    assert k["glass-868"].note is None
     assert k["lpda"].view(BANDS)["labelled_mhz"] == [[470, 790], [400, 1000], [850, 6500]]
 
 

@@ -37,4 +37,5 @@ export const stepped = (
   n: number,
   band: (Parameters<typeof firstStep>[0] & Pick<Band, "id">) | null | undefined,
   mode: string,
-): number | null => arrowStep(mhz, n, stepNow(band, mode), band, mode);
+  reach: readonly [number, number],
+): number | null => arrowStep(mhz, n, stepNow(band, mode), band, mode, reach);

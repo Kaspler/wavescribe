@@ -9,14 +9,17 @@ import logging
 import os
 import sys
 import urllib.parse
-from typing import Any
+from typing import TYPE_CHECKING, Any
 
 from wavescribe.agent import DEFAULT_URL, TOKEN_ENV
 from wavescribe.home import given_path
 from wavescribe.invocation import typed
 
+if TYPE_CHECKING:
+    from wavescribe.agent.client import Client
 
-def client_of(args: argparse.Namespace) -> Any:
+
+def client_of(args: argparse.Namespace) -> Client:
     """The client a command reaches a running Wavescribe with: its ``--url`` (else this home's
     own serve) and ``--token`` (else the one in the environment)."""
     from wavescribe.agent.client import Client

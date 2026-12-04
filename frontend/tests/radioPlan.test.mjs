@@ -229,12 +229,49 @@ test("whatever the server proposes, a find whose adding a fact rules out has no 
   const sheet = src("radio/PlanSheet.tsx");
   assert.match(
     sheet,
-    /const line = tickable \? s\.line : \(?first0\.line \?\? addOffer\(f, policies\)\.fact\)?;/,
+    /: tickable\s*\? s\.line\s*: \(?first0\.line \?\? addOffer\(f, policies\)\.fact\)?;/,
   );
   assert.match(sheet, /setTicked\(sheetRows\(a, policies\)\.ticked\);/);
   assert.match(sheet, /const rows = sheetRows\(first, policies\)/);
   // the page writes no lead of its own: the server's words are the first line
   assert.doesNotMatch(sheet, /From everything heard|no look around ran/);
+});
+
+test("a signal on medium wave or shortwave to hear first has no tick box, wherever the server put it, and says the server's note", async () => {
+  const { chosenTicks } = await import("../src/radio/plan.ts");
+  const note = "A signal at 6123 kHz. Listen to find out whether it carries speech.";
+  const sig = (id, mhz) =>
+    find(id, mhz, {
+      band: "sw-49m",
+      group: "broadcast",
+      mode: "am",
+      listen_first: true,
+      note,
+      sidebands: true,
+    });
+  // the server never proposes one; a stale or other server might list one anywhere
+  const raw = answer({
+    now: ["a1", "s1"],
+    choose: [{ find: "s2", instead_of: [], ticked: false, words: "Fits too." }],
+  });
+  raw.found.finds.push(sig("s1", 6.123), sig("s2", 6.155));
+  const a = planOf(raw);
+  assert.equal(a.found.finds.find((f) => f.id === "s1").note, note);
+  assert.equal(a.found.finds.find((f) => f.id === "a1").note, null);
+  const r = sheetRows(a);
+  assert.deepEqual(r.listen, ["s1", "s2"]);
+  for (const id of ["s1", "s2"]) {
+    assert.ok(![...r.now, ...r.choose, ...r.not, ...r.ticked].includes(id), id);
+  }
+  assert.deepEqual(r.ticked, ["a1"]);
+  // chosen in Found, it is still never ticked for the person
+  assert.deepEqual(chosenTicks(a, ["a1", "s1", "s2"]), ["a1"]);
+  // a note without listen_first is no note
+  const plain = planOf({
+    ...answer(),
+    found: { ...answer().found, finds: [find("a1", 92.4, { note })] },
+  });
+  assert.equal(plain.found.finds[0].note, null);
 });
 
 test("a row says what the latest plan says of it: its receiver, its line, or its trouble when ticked", () => {
@@ -410,10 +447,4 @@ test("the sheet: its own address, opened from a press, the server's words, the p
   assert.doesNotMatch(sheet, /\.hear\(|playSource|new Audio|\.play\(|encrypt/i);
   // it sends only through the plan's two calls
   assert.doesNotMatch(sheet, /fetch\(|\bapi\(|moveReceiver|startLook/);
-  // the page's one call that confirms listening, never sent without the person's tick
-  const data = src("radio/data.ts");
-  assert.match(
-    data,
-    /await v1\("POST", "\/api\/v1\/radio\/confirmations\/\{kind\}\/\{act\}", listenTo\(kind\)\);/,
-  );
 });

@@ -27,5 +27,5 @@ infrastructure_attack = ["ciberataque", "ataque informático", "sabotaje", "cabl
 
 [places]
 # Your town, district and river valley (these are fictional). Avoid places that are also
-# common words: a town called Mira would match "mira" ("look").
+# common words: one would match wherever that word is said.
 local = ["Villa Ejemplo", "Valle del Ejemplo"]

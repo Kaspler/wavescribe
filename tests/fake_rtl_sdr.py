@@ -23,7 +23,10 @@ Environment:
     FAKE_RTL_PACE      if set, a world comes no faster than a dongle's samples would
     FAKE_RTL_TUNERS    "serial=words,...": the tuner librtlsdr names when it opens that dongle,
                        as in "Found <words> tuner" ("Elonics E4000"; "-" for no such line);
-                       others say "Found Rafael Micro R828D tuner", as an RTL-SDR Blog V4 does
+                       others say "Found Rafael Micro R828D tuner", as an RTL-SDR Blog V4 does,
+                       and then "RTL-SDR Blog V4 Detected" after an R828D, "RTL-SDR Blog V4 Lite
+                       Detected" after an R820T (the upconverter, below 28.8 MHz),
+                       unless FAKE_RTL_PLAIN names the serial ("a,b")
     FAKE_RTL_PLUG      a folder with a file per serial (-d) saying what that dongle does now,
                        checked at the start and at every block: "missing" (unplugged: it isn't
                        found, or the run ends as an unplugged dongle's does), "busy" (another
@@ -107,6 +110,11 @@ def main() -> int:
     tuner = tuners.get(args.d or "", "Rafael Micro R828D")
     if tuner != "-":
         print(f"Found {tuner} tuner", file=sys.stderr)
+    plain = os.environ.get("FAKE_RTL_PLAIN", "").split(",")
+    if tuner.endswith(("R828D", "R820T")) and (args.d or "") not in plain:
+        # As librtlsdr says it: a V4 has an R828D, a V4 Lite an R820T.
+        model = "V4" if tuner.endswith("R828D") else "V4 Lite"
+        print(f"RTL-SDR Blog {model} Detected", file=sys.stderr)
     print(f"Tuned to {round(args.f)} Hz.", file=sys.stderr)
 
     limit = int(os.environ.get("FAKE_RTL_MAX_BYTES", "0")) or (2 * args.n if args.n else None)

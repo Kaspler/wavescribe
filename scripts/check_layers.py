@@ -116,6 +116,7 @@ PLACES = {
     "radio.marks": "domain",
     "radio.found": "domain",
     "radio.reach": "domain",
+    "radio.tuners": "domain",
     "radio.antennas": "domain",
     "radio.watch": "domain",
 }

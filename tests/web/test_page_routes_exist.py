@@ -402,7 +402,7 @@ def requests_in(tree: ast.Module) -> Iterator[tuple[ast.AST, str | None, str]]:
             isinstance(c, ast.Compare)
             and all(isinstance(op, ast.Eq) for op in c.ops)
             and any(_none_status(side) for side in (c.left, *c.comparators))
-            for c in ast.walk(check.test)  # type: ignore[attr-defined]
+            for c in ast.walk(check.test)  # type: ignore[attr-defined]  # up() gave an ast.Assert
         )
 
     def method(m: ast.AST | None, bound: dict[str, ast.AST]) -> str | None:
@@ -425,7 +425,7 @@ def requests_in(tree: ast.Module) -> Iterator[tuple[ast.AST, str | None, str]]:
             continue
         prefix, var = found
         fn = up(node, (ast.FunctionDef, ast.AsyncFunctionDef))
-        rows = _rows(tree, var, up(node, ast.For), fn)  # type: ignore[arg-type]
+        rows = _rows(tree, var, up(node, ast.For), fn)  # type: ignore[arg-type]  # up() gives the kind asked
         if not rows:  # the rest can't be worked out: the prefix and one part of any value
             yield node, method(_method(request), {}), prefix + PART
             continue

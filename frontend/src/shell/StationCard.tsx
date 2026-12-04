@@ -125,7 +125,7 @@ export function CardFacts({
 /** "Spanish → English, Dutch · follows your languages" or "· its own languages": what it speaks,
  * what it is written in, and whether Translate into reaches it. `follows` null: not said (another
  * machine's station, or an older server), so nothing is added. */
-function langLine(st: Station, follows: boolean | null): string {
+export function langLine(st: Station, follows: boolean | null): string {
   const into = (st.translate_to || []).filter((t) => !sameLang(t, st.language)).map(langNameEn);
   const pair = into.length ? `${spoken(st)} → ${into.join(", ")}` : `${spoken(st)}, not translated`;
   return follows === true

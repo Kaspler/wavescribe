@@ -38,12 +38,13 @@ from wavescribe.radio.scan import SPECTRUM_POINTS, Signal
 from wavescribe.web.v1.radio import scan_event
 
 ONE, TWO = 446.00625, 446.01875  # walkie-talkie channels in receiver b's window
-WHERE = {"mhz", "signal_db", "squelch_open", "rds", "over_floor_db", "hears", "nearest_mark"}
+WHERE = {"mhz", "signal_db", "squelch_open", "squelch_words", "rds", "over_floor_db", "hears"}
+WHERE |= {"nearest_mark"}
 TALKING = {"holding_mhz", "hits", "levels"}
 # All a token is given of the ear on a kind of radio it may not be given, and of its scan: a
 # field added to the ear's view stays out until it is named here and in web/v1/radio.py.
 EAR_GIVEN = {"mode", "squelch_db", "kept", "privacy", "band", "started", "stopped", "receiver"}
-EAR_GIVEN |= {"scan", "skipped", "retention", "loan"}
+EAR_GIVEN |= {"scan", "skipped", "skipped_digital", "retention", "loan", "squelch_lowest_db"}
 SCAN_GIVEN = {"freqs_mhz", "locked_out_mhz", "mode", "threshold_db", "hold_s", "seconds"}
 SETUP_SCREEN = {"dongles", "listing", "usb_seen", "usb_held"}
 HAM, NEAR = 145.5, 146.05  # in receiver B's window (145.0): amateur radio, then private

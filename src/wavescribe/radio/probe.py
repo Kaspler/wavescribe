@@ -11,17 +11,25 @@ alone (YAMNet, the file kept stations use, already on this Mac) and is then let 
 at a time on a receiver, ``GAP_S`` after the last one at least; a place is listened to at most
 ``TRIES`` times before it waits ``AGAIN_S``.
 
+A probe listens to broadcast and amateur radio, and to utility and private radio once the
+person has confirmed they may listen to that kind (``ladder.may_probe``); never to digital
+radio. Where it heard speech and a speech model that tells languages apart is already running
+for the stations (a Whisper), it may say which language the find sounds like: a guess, said
+as "sounds like", never as the station's language (radio/marking.py ``_identify``). The log
+names that language only on broadcast radio; on any other kind it says a guess was made,
+or that it was unsure.
+
 What a probe never does:
 
-- keep anything: no audio is written, no text is stored, no utterance is made, nothing goes to
-  the feed or leaves this Mac. What it learnt (``Learnt``) is held in memory for this run, and
-  whether it heard speech or music is kept with the mark there (``Mark.sound``), as the mark's
-  kind of radio keeps marks;
+- keep words or sound: no audio is written, no text is stored, no utterance is made, nothing
+  goes to the feed or leaves this Mac. What it learnt (``Learnt``) is held in memory for this
+  run, and whether it heard speech or music, with the language it sounded like, is kept with
+  the mark there (``Mark.sound``), as the mark's kind of radio keeps marks;
 - play anything;
 - run on digital radio, or on a kind of radio that asks first before the person has
   confirmed they may listen to it (``ladder.may_probe``);
-- recognise words or guess a language: no recogniser runs, and no model but the gate's is
-  loaded for it;
+- load a model but the gate's (the file the stations use, already on this Mac); a language
+  is told only by a speech model already running, never loaded for it;
 - take a receiver: it runs only on one that is on already and free (writing no station, not
   tuned by hand, not under the ear, not held by a look around or a scan, listening not paused:
   ``RadioService.free_for_look``). It never opens, moves or holds one, and it stops as soon as
@@ -452,13 +460,13 @@ class Prober:
                 got.languages = dict(probs)
             said = (got.speech, got.music, ladder.sounds_like(got.languages))
         best = max(probs, key=probs.__getitem__)
-        event(
-            log,
-            "probe_language",
-            **_where(target.privacy, target.freq_hz),
-            language=best if p >= ladder.SOUNDS_P else "unsure",
-            p=round(p, 2),
-        )
+        sure = p >= ladder.SOUNDS_P
+        where = _where(target.privacy, target.freq_hz)
+        if target.privacy == "broadcast":
+            language = best if sure else "unsure"
+            event(log, "probe_language", **where, language=language, p=round(p, 2))
+        else:  # on any other kind only that a guess was made, never which language
+            event(log, "probe_language", **where, guess="made" if sure else "unsure", p=round(p, 2))
         self._tell(target, said)
 
 

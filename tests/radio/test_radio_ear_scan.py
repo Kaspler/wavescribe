@@ -15,8 +15,17 @@ from pathlib import Path
 import pytest
 
 from tests.support.app import Running
-from tests.support.ear import listen, now, play, riding, sound
-from tests.support.radio import (  # noqa: F401
+from tests.support.ear import (
+    keeping_sound,
+    kept_by_the_ear,
+    listen,
+    now,
+    play,
+    riding,
+    sound,
+    station_keeps,
+)
+from tests.support.radio import (  # noqa: F401 (fixtures)
     SKY,
     A,
     power,
@@ -24,15 +33,18 @@ from tests.support.radio import (  # noqa: F401
     sky,
     stations,
 )
-from tests.support.receivers import plug, unplug, usb  # noqa: F401
+from tests.support.receivers import plug, unplug, usb  # noqa: F401 (fixtures)
+from tests.support.v1 import call, token
 from tests.support.wait import wait_for
 from wavescribe.radio import ear as ears
+from wavescribe.radio import offers
 from wavescribe.sources import sdr
 
 URL = "/api/v1/radio/ear/scan"  # as the page asks it
 EAR = "/api/manage/ear/scan"  # ending it and skipping a channel, on the page's route
 C = {"id": "c", "serial": "SIM00003", "center_mhz": 446.0, "gain_db": 20}  # walkie-talkies
 ONE, TWO = 446.05625, 446.14375  # two channels in C's window, off its centre
+DAB, DAB_TOO = 225.648, 227.36  # two DAB blocks in band III: digital radio
 # They take turns, from each start of the stand-in: TWO talks 1.0 to 2.0 s into every 4.1 s,
 # ONE 3.1 to 4.1 s, each followed by a second of quiet.
 TALKERS = [
@@ -174,6 +186,28 @@ def test_it_goes_where_someone_talks_lets_go_after_the_hold_and_skips_what_it_is
         r.close()
 
 
+def test_hear_whoever_talks_keeps_nothing_even_where_its_kind_is_kept(tmp_path: Path) -> None:
+    r = walkies(tmp_path)
+    try:
+        # Private radio's words and sound may be kept: what the ear plays still is not.
+        admin = token(r, "admin")
+        assert call(r, "POST", "/radio/confirmations/private/keep_more", admin, {})[0] == 200
+        policy = {"text_days": 3, "audio": True}
+        assert call(r, "POST", "/radio/policy/private", admin, policy)[0] == 200
+        keeping_sound(r)
+        before = kept_by_the_ear(r)
+        q = listen(r)
+        scan(r, freqs_mhz=[ONE, TWO], hold_s=0.5, acknowledge=True)
+        wait_for(lambda: now(r)["scan"]["holding_mhz"] is not None, 20)  # someone talks
+        assert all(sound(q, 0.5))
+        r.call("DELETE", "/api/manage/ear")
+        wait_for(lambda: not in_use("SIM00003"))
+        wait_for(lambda: station_keeps(r, "valley"), 30)  # where it would show
+        assert kept_by_the_ear(r) == before
+    finally:
+        r.close()
+
+
 def test_channels_outside_the_window_are_skipped_and_none_inside_is_refused(
     tmp_path: Path,
 ) -> None:
@@ -210,6 +244,26 @@ def test_channels_outside_the_window_are_skipped_and_none_inside_is_refused(
             ({"freqs_mhz": [ONE], "device": "zz"}, 409, "no_receiver"),
         ):
             assert refused(r, status, **bad)["code"] == code, bad
+    finally:
+        r.close()
+
+
+def test_digital_channels_are_skipped_and_counted_and_none_else_refused(
+    tmp_path: Path,
+) -> None:
+    r = walkies(tmp_path)
+    try:
+        # Nobody is heard talking on digital radio: left out wherever it is, and counted.
+        got = scan(r, freqs_mhz=[ONE, TWO, DAB, DAB_TOO], acknowledge=True)
+        assert got["receiver"] == "c" and got["scan"]["freqs_mhz"] == [ONE, TWO]
+        assert (got["skipped"], got["skipped_digital"]) == (0, 2)
+        r.call("DELETE", "/api/manage/ear")
+        wait_for(lambda: not in_use("SIM00003"))
+        # Only digital channels: nothing to listen on, said as the fact it is.
+        err = refused(r, freqs_mhz=[DAB, DAB_TOO])
+        assert (err["code"], err["kind"]) == ("fact", "digital"), err
+        assert offers.DIGITAL_NOTE in err["error"]
+        assert not in_use("SIM00003") and now(r) is None
     finally:
         r.close()
 

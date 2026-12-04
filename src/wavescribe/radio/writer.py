@@ -18,7 +18,7 @@ from collections.abc import Iterable, Mapping, Sequence
 from dataclasses import dataclass, field, replace
 
 from wavescribe.dsp import DEFAULT_CHANNEL_HZ, NARROW_MARGIN_HZ, in_band, off_centre
-from wavescribe.radio.bandplan import TUNER_RANGE_HZ
+from wavescribe.radio.bandplan import R82XX, one_path
 
 # Why a kept channel isn't written, in the order they are given: the first that holds.
 OFF = "off"  # switched off
@@ -79,8 +79,9 @@ class Receiver:
     connected: bool = True
     held_by: str | None = None  # another program that has it open
     since: float = 0.0
-    tunes: tuple[tuple[int, int], ...] = (TUNER_RANGE_HZ,)
+    tunes: tuple[tuple[int, int], ...] = R82XX.ranges
     lent: bool = False
+    switch_hz: int | None = None  # its upconverter's switch: it hears one side at a time
 
     @property
     def free(self) -> bool:
@@ -116,10 +117,13 @@ def covers(r: Receiver, k: Kept) -> bool:
     channel inside, a channel's half-width from the edge (``radio.watch.outside``)."""
     if k.whole:
         reach = r.sample_rate / 2 - NARROW_MARGIN_HZ - k.width_hz / 2
-        return all(abs(f - r.center_hz) <= reach for f in k.freqs)
+        return all(abs(f - r.center_hz) <= reach for f in k.freqs) and one_path(
+            r.switch_hz, r.center_hz, *k.freqs
+        )
     return any(
         in_band(f, r.center_hz, r.sample_rate, k.mode)
         and off_centre(f, r.center_hz, k.mode, k.channel_hz)
+        and one_path(r.switch_hz, f, r.center_hz)
         for f in k.freqs
     )
 

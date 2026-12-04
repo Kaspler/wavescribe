@@ -35,6 +35,11 @@ const at = (
   act: KindAct,
 ): KindOffer => (cls ? offerOf(rules, cls, act) : null) ?? NONE;
 
+/** The server's note beside Hear it for a kind (digital radio: what it will sound like); null
+ * for none. Off the band plan, as the kind of what no plan lists. */
+export const hearNote = (rules: Rules | null | undefined, cls: string | null | undefined) =>
+  at(rules, cls ?? UNLISTED, "hear").note || null;
+
 /** How the page offers an act on a kind: `open`, offered now; `tick`, offered behind the kind's
  * tick, with the server's sentence for the confirmation it waits for and the kind's warning;
  * `fact`, not offered, its fact said in its place; `none`, not offered and nothing to say (a kind
