@@ -70,6 +70,7 @@ from wavescribe.radio.probe import Prober, Target
 
 if TYPE_CHECKING:
     from wavescribe.app import App
+    from wavescribe.config import Station
     from wavescribe.radio.receiver import ReceiverSession, Seen
     from wavescribe.radio.scan import Signal, Sweep
     from wavescribe.store import Store
@@ -226,6 +227,12 @@ class MarkKeeper:
         if receiver not in self._free:
             return None
         centre, rate = (lo_hz + hi_hz) / 2, int(hi_hz - lo_hz)
+        for asked in self.probes.asked_in(lo_hz, hi_hz, self._clock()):  # the person's, first
+            # As it may be heard now: a kind's listening confirmation taken back meanwhile.
+            again = self._target(asked.freq_hz, asked.fm, self._mark_at(asked))
+            if again is not None and in_band(asked.freq_hz, centre, rate, asked.mode):
+                self.probes.started(receiver, asked)
+                return asked
         picks = []
         for m in self.marks.between(lo_hz, hi_hz):
             wide = m.kind == WIDE
@@ -266,6 +273,34 @@ class MarkKeeper:
         self.probes.started(receiver, target)
         return target
 
+    def now(self) -> float:
+        """The time on the app's clock, as the moments asked for are timed (radio/moment.py)."""
+        return self._clock()
+
+    def kept_at(self, freq_hz: float, near: float) -> bool:
+        """Whether one of the person's stations is within ``near`` of ``freq_hz``."""
+        return any(abs(k - freq_hz) <= near for k in self._kept_at)
+
+    def moment_at(self, freq_hz: int) -> tuple[Mark | None, Target | None, list[str]]:
+        """What asking for a moment at ``freq_hz`` meets (radio/moment.py): the mark there, if
+        any (the nearest, wide where a wide one holds it); what a probe would listen to there,
+        read now (``_target``: None where it may not or can't); and the running receivers whose
+        windows take it in, for that target's mode."""
+        wide = self.marks.between(freq_hz - NEAR_WIDE_HZ, freq_hz + NEAR_WIDE_HZ, dismissed=True)
+        near = [x for x in wide if x.kind == WIDE or abs(x.freq_hz - freq_hz) <= NEAR_NARROW_HZ]
+        m = min(near, key=lambda x: abs(x.freq_hz - freq_hz), default=None)
+        band = bandplan.lookup(freq_hz, self.marks.region)
+        is_wide = m.kind == WIDE if m is not None else band is not None and band.mode == "wfm"
+        may = {cls: ladder.may_probe(cls) for cls in bandplan.POLICIES}
+        target = self._target(freq_hz, is_wide, m, may, self.probes.can_hear())
+        mode = target.mode if target is not None else "wfm" if is_wide else "am"
+        covering = [
+            rid
+            for rid, (lo, hi, _) in self._windows().items()
+            if in_band(freq_hz, (lo + hi) / 2, round(hi - lo) + 2 * NARROW_MARGIN_HZ, mode)
+        ]
+        return m, target, covering
+
     def _target(
         self,
         freq: int,
@@ -276,9 +311,10 @@ class MarkKeeper:
     ) -> Target | None:
         """What a probe would listen to at a find, or None where it may not or can't: digital
         radio, a kind that asks first and isn't confirmed (``ladder.may_probe``), a shape with
-        no sound in it, a wide signal outside broadcast FM, or a narrow one where speech and
-        music can't be told apart here. ``may`` and ``can_hear``: as an answer read them (the
-        dongles' threads take ``_refresh``'s)."""
+        no sound in it, a band whose voice is single sideband (heard as AM it is noise, taken
+        for speech: ``bandplan.SSB_NOTE``), a wide signal outside broadcast FM, or a narrow one
+        where speech and music can't be told apart here. ``may`` and ``can_hear``: as an
+        answer read them (the dongles' threads take ``_refresh``'s)."""
         may = self._may if may is None else may
         can_hear = self._can_hear if can_hear is None else can_hear
         cls = (
@@ -289,6 +325,8 @@ class MarkKeeper:
         if may.get(cls) is None or (m is not None and m.looks_like in UNHEARD):
             return None
         band = bandplan.lookup(freq, self.marks.region, WIDE_HZ if wide else None)
+        if band is not None and band.voice == "ssb":
+            return None
         if wide:
             fm = band is not None and band.mode == "wfm" and cls == "broadcast"
             return Target(freq, "wfm", privacy=cls) if fm else None
@@ -853,19 +891,7 @@ class MarkKeeper:
             (s for s, fs in facts["kept"] if any(abs(x - freq) <= near for x in fs)), None
         )
         listening = station is not None and station.id in facts["running"]
-        heard = None
-        if listening and station is not None:
-            talk, music = facts["sounds"].get(station.id, (None, None))
-            line = self._line(station.id, facts.get("kinds")) if cls != "digital" else None
-            tr = next(iter((line or {}).get("translations", {}).items()), (None, None))
-            heard = ladder.Heard(
-                speech=talk is not None,
-                music=music is not None,
-                language=station.language if station.language not in (None, "", "auto") else None,
-                line=(line or {}).get("text") or None,
-                translated=tr[1] if isinstance(tr[1], str) else None,
-                into=tr[0],
-            )
+        heard = self._station_heard(station, cls, facts) if listening and station else None
         rds = (entry or {}).get("rds") or {}
         covered = bool(covering)
         target = self._target(freq, wide, m, facts.get("may"), facts.get("can_hear"))
@@ -911,7 +937,7 @@ class MarkKeeper:
                 probe_wait = ladder.QUIET if learnt is not None and learnt.quiet else ladder.NEXT
         keep_words = None
         if covered and not listening and probe_wait is None:
-            keep_words = self._keep_words(wide, target, covering, busy, facts.get("can_hear"))
+            keep_words = self._keep_words(wide, target, covering, busy, facts.get("can_hear"), band)
         shape = m.shape if m is not None else None
         looks_like = m.looks_like if m is not None else None
         steady = (
@@ -927,7 +953,7 @@ class MarkKeeper:
                 or (entry or {}).get("name")
                 or (learnt.name if learnt is not None else None)
             )
-        return ladder.view(
+        lad = ladder.view(
             place=place,
             band_name=band.name if band is not None else None,
             looks_like=looks_like,
@@ -948,6 +974,23 @@ class MarkKeeper:
             your_name=(entry or {}).get("user_name"),  # the person's own: always theirs to see
             ignored=m.ignored if m is not None else False,
         )
+        lad["offer"] = ladder.offer(heard, kept=station is not None)  # what adding it offers
+        return lad
+
+    def _station_heard(self, station: Station, cls: str, facts: dict[str, Any]) -> ladder.Heard:
+        """What one of the person's stations running on a find gave: its gate's speech and
+        music, the language set on it (never a guess), and its latest line with a translation."""
+        talk, music = facts["sounds"].get(station.id, (None, None))
+        line = self._line(station.id, facts.get("kinds")) if cls != "digital" else None
+        tr = next(iter((line or {}).get("translations", {}).items()), (None, None))
+        return ladder.Heard(
+            speech=talk is not None,
+            music=music is not None,
+            language=station.language if station.language not in (None, "", "auto") else None,
+            line=(line or {}).get("text") or None,
+            translated=tr[1] if isinstance(tr[1], str) else None,
+            into=tr[0],
+        )
 
     @staticmethod
     def _keep_words(
@@ -956,9 +999,13 @@ class MarkKeeper:
         covering: Sequence[str],
         busy: dict[str, tuple[str, str]] | None,
         can_hear: bool | None,
+        band: bandplan.Band | None = None,
     ) -> str | None:
         """Why a covered find isn't listened to for a moment, and the ways out, in the person's
-        words (``ladder.NEEDS_KEEPING``); None: the ladder's own words."""
+        words (``ladder.NEEDS_KEEPING``); None: the ladder's own words. Where its ``band``'s
+        voice is single sideband, adding it wouldn't make it heard either: the band's note."""
+        if band is not None and band.voice == "ssb":
+            return bandplan.SSB_NOTE
         if target is None:
             if not wide and not can_hear:
                 return (

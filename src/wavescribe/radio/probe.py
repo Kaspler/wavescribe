@@ -9,7 +9,9 @@ already, with the demodulators a kept station uses (``dsp.wfm`` with the RDS dec
 is open) or has been fed ``WALL_S`` of IQ. Its audio goes to the speech/music gate's model
 alone (YAMNet, the file kept stations use, already on this Mac) and is then let go. One probe
 at a time on a receiver, ``GAP_S`` after the last one at least; a place is listened to at most
-``TRIES`` times before it waits ``AGAIN_S``.
+``TRIES`` times before it waits ``AGAIN_S``. The person may ask for one (radio/moment.py): the
+place asked (``Prober.ask``) comes first on a receiver whose window holds it, whenever it was
+last listened to, and its ``Moment`` says how that listen goes.
 
 A probe listens to broadcast and amateur radio, and to utility and private radio once the
 person has confirmed they may listen to that kind (``ladder.may_probe``); never to digital
@@ -45,7 +47,7 @@ import threading
 import time
 from bisect import bisect_left, bisect_right
 from collections.abc import Callable
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from pathlib import Path
 from typing import Any
 
@@ -73,6 +75,8 @@ MUSIC_SCORE = 0.3  # one whose music score is this high has music (the gate's ow
 QUEUE = 4  # probes waiting for the gate; more are dropped
 WEAK_DB = 10.0  # a find this weak that TRIES probes taught nothing is too weak here...
 RISE_DB = 6.0  # ...until it comes in this much stronger
+ASK_S = 120.0  # a moment asked for that hasn't been heard by then is missed
+MOMENTS = 64  # moments asked for that are remembered, the oldest let go first
 
 # The gate's scores of some audio: per window, speech and music (``YamnetGate.scores``).
 Scorer = Callable[[np.ndarray], tuple[np.ndarray, np.ndarray]]
@@ -166,6 +170,19 @@ class Learnt:
         return True
 
 
+@dataclass
+class Moment:
+    """A moment's listening the person asked for at one place (radio/moment.py): ``state``
+    ``waiting`` (for the receiver's next chance), ``listening``, ``heard`` (the gate has judged
+    it; ``Learnt`` says what) or ``missed`` (not heard within ``ASK_S``); ``telling``: a
+    language-telling model has its speech now. Times on the wall clock."""
+
+    target: Target
+    asked_at: float
+    state: str = "waiting"
+    telling: bool = False
+
+
 # (target, audio, done) -> whether it will tell the audio's language: ``Prober.identify``.
 Identify = Callable[["Target", np.ndarray, Callable[[dict[str, float]], None]], bool]
 
@@ -202,6 +219,7 @@ class Prober:
         # Probes refused at a place (``refused``), by frequency: (how many this round, the last)
         self._refusals: dict[int, tuple[int, float]] = {}
         self.now: dict[str, Target] = {}  # receiver -> what it listens to now
+        self._moments: dict[int, Moment] = {}  # asked for, by frequency, the oldest first
         self._q: queue.Queue[tuple[Learnt, Target, np.ndarray] | None] = queue.Queue(QUEUE)
         self._worker: threading.Thread | None = None
         self.probes = 0  # this run
@@ -216,6 +234,51 @@ class Prober:
         # audio, done) -> whether it will; ``done(probabilities)`` is called later, on the
         # speech model's thread (radio/marking.py: only with a model already loaded there).
         self.identify: Identify | None = None
+
+    def ask(self, target: Target, now: float) -> Moment:
+        """The person asks for a moment's listening at ``target``: it comes first on the next
+        receiver whose window holds it (``asked_in``), whenever the place was last heard."""
+        with self._lock:
+            self._moments.pop(target.freq_hz, None)
+            moment = self._moments[target.freq_hz] = Moment(target, now)
+            while len(self._moments) > MOMENTS:
+                del self._moments[next(iter(self._moments))]
+            return replace(moment)
+
+    def asked_in(self, lo_hz: float, hi_hz: float, now: float) -> list[Target]:
+        """The places asked for between ``lo_hz`` and ``hi_hz`` still waiting, the first asked
+        first."""
+        with self._lock:
+            return [
+                m.target
+                for m in self._moments.values()
+                if m.state == "waiting"
+                and now - m.asked_at < ASK_S
+                and lo_hz <= m.target.freq_hz <= hi_hz
+            ]
+
+    def moment(self, freq_hz: int, now: float) -> Moment | None:
+        """How the moment asked for at ``freq_hz`` goes, as of ``now`` (a copy), or None."""
+        with self._lock:
+            m = self._moments.get(freq_hz)
+            if m is None:
+                return None
+            late = now - m.asked_at >= ASK_S
+            if late and m.state in ("waiting", "listening"):
+                return replace(m, state="missed")
+            return replace(m, telling=m.telling and not late)
+
+    def _moment_is(self, target: Target, state: str, *, was: tuple[str, ...]) -> None:
+        """Under the lock: the moment asked at ``target`` goes to ``state`` from one of
+        ``was``."""
+        m = self._moments.get(target.freq_hz)
+        if m is not None and m.state in was:
+            m.state = state
+
+    def _moment_is_telling(self, target: Target, telling: bool) -> None:
+        m = self._moments.get(target.freq_hz)
+        if m is not None:
+            m.telling = telling
 
     def can_hear(self) -> bool:
         """Whether a probe can tell speech and music here (the gate's model is on this Mac)."""
@@ -318,6 +381,7 @@ class Prober:
         with self._lock:
             self.now[receiver] = target
             got = self._learnt.get(target.freq_hz)
+            self._moment_is(target, "listening", was=("waiting",))
         event(
             log,
             "probe_started",
@@ -333,6 +397,8 @@ class Prober:
         """A probe ended (``probe``) or was stopped (None: nothing learnt, nothing counted)."""
         with self._lock:
             self.now.pop(receiver, None)
+            if probe is None:  # asked for: at the receiver's next chance
+                self._moment_is(target, "waiting", was=("listening",))
         if probe is None:  # the receiver was needed, moved or fell behind
             event(
                 log,
@@ -377,12 +443,15 @@ class Prober:
         if len(heard) == 0 or not self.can_hear():
             with self._lock:
                 got.heard_s += len(heard) / AUDIO_RATE
+                self._moment_is(target, "heard", was=("listening",))  # nothing to judge
             return
         self._start()
         try:
             self._q.put_nowait((got, target, heard))
         except queue.Full:
             self.dropped += 1
+            with self._lock:
+                self._moment_is(target, "waiting", was=("listening",))
 
     def close(self) -> None:
         if self._worker is not None:
@@ -416,6 +485,8 @@ class Prober:
                 speech, music = self._scorer(audio)
             except Exception:
                 log.exception("the probe's gate failed")
+                with self._lock:
+                    self._moment_is(target, "missed", was=("listening",))
                 continue
             talk, tune = heard_in(speech, music)
             with self._lock:
@@ -432,15 +503,25 @@ class Prober:
                 gate_ms=round((time.perf_counter() - began) * 1e3),
             )
             self._tell(target, said)
-            if talk and self.identify is not None:
+            identify = self.identify
+            asks = talk and identify is not None
+            with self._lock:  # before the language is asked: it may come at once
+                m = self._moments.get(target.freq_hz)
+                if m is not None and m.state == "listening":
+                    m.state, m.telling = "heard", asks
+            telling = False
+            if asks and identify is not None:
                 try:
-                    self.identify(
+                    telling = identify(
                         target,
                         audio,
                         lambda probs, got=got, target=target: self._identified(got, target, probs),
                     )
                 except Exception:
                     log.exception("telling the language a probe heard failed")
+            if asks and not telling:
+                with self._lock:
+                    self._moment_is_telling(target, False)
 
     def _tell(self, target: Target, said: tuple[bool, bool, str | None]) -> None:
         if self.on_heard is not None and (said[0] or said[1]):
@@ -452,6 +533,8 @@ class Prober:
     def _identified(self, got: Learnt, target: Target, probs: dict[str, float]) -> None:
         """A language-telling model's answer for a probe's speech: kept where it is surer than
         the run's earlier answer there, logged with how sure, and told (``on_heard``)."""
+        with self._lock:
+            self._moment_is_telling(target, False)
         if not probs:
             return
         p = max(probs.values())

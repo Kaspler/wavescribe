@@ -50,6 +50,13 @@ export interface Ladder {
   short: string | null;
   /** What a free receiver staying on it would learn (Stay here's words); "shape" where unsaid. */
   stay_teaches: StayTeaches;
+  /** Once speech was heard and it isn't one of your stations: what adding it offers, never done
+   * by itself (the language it sounds like, or null to ask which, and the server's words). */
+  offer: Offer | null;
+}
+export interface Offer {
+  language: string | null;
+  words: string;
 }
 export type MarkState = "here" | "active" | "quiet" | "seen" | "ghost";
 
@@ -166,6 +173,13 @@ const WAITS = new Set<string>([
 ]);
 const TEACHES = new Set<string>(["name", "sound", "voice", "shape"]);
 
+/** What adding a find offers, as the server words it, or null where it says nothing. */
+export function offerOf(v: unknown): Offer | null {
+  if (!v || typeof v !== "object") return null;
+  const words = "words" in v ? text(v.words) : null;
+  return words ? { language: "language" in v ? text(v.language) : null, words } : null;
+}
+
 /** A ladder as the server sends it, or null where it can't be read: a rung without words of its
  * own (what it says, or why it waits) is left out, and so is a status without words. */
 export function ladderOf(v: unknown): Ladder | null {
@@ -212,6 +226,7 @@ export function ladderOf(v: unknown): Ladder | null {
       typeof o.stay_teaches === "string" && TEACHES.has(o.stay_teaches)
         ? (o.stay_teaches as StayTeaches)
         : "shape",
+    offer: offerOf(o.offer),
   };
 }
 

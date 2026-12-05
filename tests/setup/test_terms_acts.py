@@ -60,6 +60,7 @@ ACTS: list[tuple[str, str, str, dict | None]] = [
     ("scan by hand", "POST", "/api/v1/radio/hand/b/scan", {"freqs_mhz": [100.1]}),
     ("hear it", "POST", "/api/v1/radio/ear", {"mhz": 98.3}),
     ("scan with hear it", "POST", "/api/v1/radio/ear/scan", {"freqs_mhz": [98.3]}),
+    ("ask for a moment", "POST", "/api/v1/radio/moment", {"mhz": 98.3}),
 ]
 STATES: dict[str, Callable[[Running, Path], None]] = {}
 

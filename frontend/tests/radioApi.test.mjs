@@ -359,3 +359,63 @@ test("following the plan with no kind ticked confirms nothing", async (t) => {
   await data.followPlan({ finds: ["a1", "a2"], acknowledge: [], plan: "p1" });
   assert.deepEqual(sent, [["POST /api/v1/radio/plan", { finds: ["a1", "a2"], plan: "p1" }]]);
 });
+
+test("a moment's listening is asked, read, and refused in the server's words", async (t) => {
+  const heard = {
+    mhz: 6.1,
+    receiver: "a",
+    state: "heard",
+    words: "Speech; it sounds like French.",
+    speech: true,
+    music: false,
+    sounds_like: "fr",
+    telling: false,
+    offer: { language: "fr", words: "Sounds like French. Add it as a station in French?" },
+  };
+  let tries = 0;
+  const sent = server(t, {
+    "POST /api/v1/radio/moment": () =>
+      tries++ === 0
+        ? {
+            refused: {
+              error: "Listening to it asks you first.",
+              code: "acknowledge",
+              kind: "utility",
+              privacy: "utility",
+              says: "I may listen to business radio where I am.",
+            },
+          }
+        : { moment: { ...heard, state: "waiting", words: "Soon." } },
+    "POST /api/v1/radio/confirmations/utility/listen": { ok: true },
+    "GET /api/v1/radio/moment?mhz=6.1": { moment: heard },
+  });
+  const { askMoment, readMoment } = await import("../src/radio/momentAsk.ts");
+  // not ticked: the refusal, with the sentence to tick; nothing confirmed
+  const first = await askMoment(6.1, null);
+  assert.equal(first.refused.code, "acknowledge");
+  assert.equal(first.refused.says, "I may listen to business radio where I am.");
+  // ticked: its kind confirmed by its own call, then asked again
+  tries = 0;
+  const second = await askMoment(6.1, "utility");
+  assert.equal(second.moment.state, "waiting");
+  assert.deepEqual(
+    sent.map(([k]) => k),
+    [
+      "POST /api/v1/radio/moment",
+      "POST /api/v1/radio/moment",
+      "POST /api/v1/radio/confirmations/utility/listen",
+      "POST /api/v1/radio/moment",
+    ],
+  );
+  assert.deepEqual(sent[0][1], { mhz: 6.1 }, "the body is the frequency only");
+  const read = await readMoment(6.1);
+  assert.deepEqual([read.state, read.offer.language], ["heard", "fr"]);
+});
+
+test("a moment waiting for the terms says nothing there; the one panel asks", async (t) => {
+  server(t, {
+    "POST /api/v1/radio/moment": { refused: { error: "Accept the terms.", code: "terms" } },
+  });
+  const { askMoment } = await import("../src/radio/momentAsk.ts");
+  assert.deepEqual(await askMoment(6.1, null), { terms: true });
+});

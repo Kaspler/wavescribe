@@ -1,15 +1,38 @@
 # SPDX-License-Identifier: Apache-2.0
 """RDS groups built from scratch, as a station sends them, and the multiplex signal that carries
-them: for the RDS tests and the stand-in rtl_sdr's stations (tests/fake_world.py)."""
+them: for the RDS tests and the stand-in rtl_sdr's stations (tests/fake_world.py).
+
+With numpy alone, neither scipy nor the receiver's code: the stand-in starts with this, and a real
+rtl_sdr sends its first samples a moment after it starts. Its own encoder also checks the
+receiver's decoder against a second reading of the standard."""
 
 from collections.abc import Callable
 
 import numpy as np
-from scipy.signal import firwin, lfilter
-
-from wavescribe.dsp.rds import encode_block
 
 Group = tuple[int, int, int, int]  # the 16-bit words of blocks A to D
+
+POLY = 0x5B9  # the block code's generator: x^10 + x^8 + x^7 + x^5 + x^4 + x^3 + 1
+OFFSETS = {"A": 0x0FC, "B": 0x198, "C": 0x168, "C'": 0x350, "D": 0x1B4}  # added to each checkword
+
+
+def encode_block(data: int, offset: str) -> int:
+    """A 16-bit word and its checkword: the remainder of the word times x^10 divided by the
+    generator, plus the offset word of its place in the group."""
+    rest = data << 10
+    for bit in range(25, 9, -1):
+        if rest >> bit & 1:
+            rest ^= POLY << (bit - 10)
+    return data << 10 | (rest ^ OFFSETS[offset])
+
+
+def lowpass_taps(numtaps: int, cutoff_hz: float, fs: float) -> np.ndarray:
+    """A windowed-sinc low-pass (Hamming window), unity gain at DC: the filter scipy's
+    ``firwin`` designs for the same arguments."""
+    c = 2 * cutoff_hz / fs
+    m = np.arange(numtaps) - (numtaps - 1) / 2
+    h = c * np.sinc(c * m) * np.hamming(numtaps)
+    return h / h.sum()
 
 
 def name_groups(
@@ -159,7 +182,7 @@ def mpx(
     k = np.minimum(pos.astype(int), len(sent) - 1)
     first_half = (pos - np.floor(pos)) < 0.5
     sym = np.where(np.array(sent)[k] == 1, 1.0, -1.0) * np.where(first_half, 1.0, -1.0)
-    shaped = lfilter(firwin(301, 2400, fs=MPX_RATE), 1.0, sym)
+    shaped = np.convolve(sym, lowpass_taps(301, 2400, MPX_RATE))[:n]  # a causal FIR, as sent
     sub = np.cos(2 * np.pi * (57_000 + freq_error_hz) * t + phase)
     rng = np.random.default_rng(seed)
     return (

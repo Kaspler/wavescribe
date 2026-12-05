@@ -7,7 +7,9 @@ from collections.abc import Callable
 
 import numpy as np
 import pytest
+from scipy.signal import firwin
 
+from tests import rds_groups
 from tests.rds_groups import (
     MPX_RATE,
     Group,
@@ -63,6 +65,18 @@ def test_checkwords_round_trip() -> None:
     for offset, word in (("A", 0x0FC), ("B", 0x198), ("C", 0x168), ("D", 0x1B4)):
         assert syndrome(encode_block(0x1234, offset)) == word
     assert syndrome(encode_block(0x1234, "A") ^ (1 << 7)) != 0x0FC  # one flipped bit is caught
+
+
+def test_the_stations_encoder_is_the_receivers_and_shaping_is_firwins() -> None:
+    """The stand-in's stations build their blocks and shape their symbols without the
+    receiver's code or scipy (tests/rds_groups.py): the same checkwords, the same filter."""
+    for offset in ("A", "B", "C", "C'", "D"):
+        for data in (0, 1, 0x1234, 0xFFFF, *range(0, 1 << 16, 977)):
+            assert rds_groups.encode_block(data, offset) == encode_block(data, offset)
+    for taps, cutoff, fs in ((151, 2_400, 240_000.0), (301, 2_400, MPX_RATE)):
+        np.testing.assert_allclose(
+            rds_groups.lowpass_taps(taps, cutoff, fs), firwin(taps, cutoff, fs=fs), atol=1e-15
+        )
 
 
 def test_the_looked_up_remainder_finds_the_same_blocks_as_the_division(

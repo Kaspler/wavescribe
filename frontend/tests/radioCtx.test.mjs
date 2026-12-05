@@ -205,7 +205,7 @@ test("the buttons the menus repeat say so, with their own words", () => {
   // other attributes (a title) may stand between the button's menu words and its onClick
   assert.match(
     panel,
-    /data-act="keep"\s+data-menu="Add as a station…"[^>]*?onClick=\{\(\) => \(mark \? keepThrough\(p, facts\)/,
+    /data-act="keep"\s+data-menu="Add as a station…"[^>]*?onClick=\{\(\) => \(mark \? keepThrough\(p, facts[,)]/,
   );
   assert.match(
     panel,

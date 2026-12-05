@@ -230,6 +230,9 @@ def test_scanning_a_busy_receiver_pauses_its_stations(radio: Running, monkeypatc
     )
     assert status == 200 and out["scan"]["paused"] == [st["name"]]
     wait_for(lambda: radio.call("GET", "/api/v1/radio/scan")[1]["scan"]["phase"] == "done")
+    # "done" is when the scan lets the receiver go; what it paused starts again just after,
+    # as nothing starts on a receiver a scan still holds.
+    wait_for(lambda: len(calls) == 2)
     assert calls == [("stop", st["id"]), ("start", st["id"])]  # and back on after the scan
 
     # While a scan is on the receiver, tuning it is refused.

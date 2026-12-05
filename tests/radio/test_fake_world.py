@@ -6,7 +6,9 @@ they would on the air."""
 from __future__ import annotations
 
 import json
+import os
 import stat
+import subprocess
 import sys
 import time
 import urllib.request
@@ -34,6 +36,7 @@ FM = {
         {"kind": "wfm", "mhz": 98.3, "tone_hz": 400},
     ]
 }
+FAKE_SDR = Path(fake_world.__file__).with_name("fake_rtl_sdr.py")
 PMR = 446_000_000
 CHANNELS = [446_006_250 + 12_500 * i for i in range(8)]
 
@@ -74,8 +77,7 @@ def test_a_receiver_hears_what_lies_in_its_window_and_nothing_else() -> None:
 @pytest.fixture
 def fake_rtl(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Path:
     exe = tmp_path / "rtl_sdr"
-    fake = Path(fake_world.__file__).with_name("fake_rtl_sdr.py")
-    exe.write_text(f'#!/bin/sh\nexec "{sys.executable}" "{fake}" "$@"\n')
+    exe.write_text(f'#!/bin/sh\nexec "{sys.executable}" "{FAKE_SDR}" "$@"\n')
     exe.chmod(exe.stat().st_mode | stat.S_IEXEC)
     (tmp_path / "world.json").write_text(json.dumps(FM))
     monkeypatch.setenv("FAKE_RTL_WORLD", str(tmp_path / "world.json"))
@@ -111,6 +113,23 @@ def test_through_rtl_sdr_a_moved_receiver_hears_other_stations_and_their_names(
     assert other.health.rds is None  # it sends no RDS, and noise doesn't make one
     (harbour,) = listen(fake_rtl, 98_000_000, [97_500_000], 3.0)
     assert harbour.health.rds["ps"] == "HARBOUR"
+
+
+def test_the_stand_in_starts_an_rds_station_without_loading_scipy() -> None:
+    """A real rtl_sdr sends its first samples a moment after it starts; the stand-in should
+    too, even on a busy machine: loading scipy was most of its start, and once took it past
+    the 5 s a reader waits for a dongle's first samples."""
+    started = [sys.executable, "-X", "importtime", str(FAKE_SDR), "-f", "92000000"]
+    out = subprocess.run(
+        [*started, "-s", str(RATE), "-n", str(RATE // 4), "-"],
+        env={**os.environ, "FAKE_RTL_WORLD": json.dumps(FM)},
+        capture_output=True,
+        timeout=60,
+        check=True,
+    )
+    assert len(out.stdout) == 2 * (RATE // 4)  # a quarter second of 8-bit IQ
+    loaded = [line.split("|")[-1].strip() for line in out.stderr.decode().splitlines()]
+    assert not [m for m in loaded if m.split(".")[0] == "scipy"]
 
 
 def test_a_recording_is_sent_again_after_its_gap(tmp_path: Path) -> None:

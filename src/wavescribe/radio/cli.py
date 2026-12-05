@@ -25,6 +25,7 @@ from wavescribe.radio.bandplan import (
     region_band,
     region_bands,
 )
+from wavescribe.radio.moment_cli import add_parser as add_moment
 from wavescribe.radio.words import joined, masked_serial, receiver_name
 from wavescribe.ready import tool_missing
 
@@ -797,9 +798,9 @@ def _set_aside(args: argparse.Namespace, client: Any) -> int:
 def cmd_set_aside(args: argparse.Namespace) -> int:
     """Set a receiver aside for another program, or use it again, in the Wavescribe running in
     this home (``POST /api/v1/receivers/<id>/set-aside``, as the page does)."""
-    from wavescribe.agent.home_cli import _run
+    from wavescribe.agent.home_cli import run
 
-    return _run(_set_aside, args)
+    return run(_set_aside, args)
 
 
 def _plan_line(row: dict[str, Any], finds: dict[str, dict[str, Any]]) -> str:
@@ -881,9 +882,9 @@ def _plan(args: argparse.Namespace, client: Any) -> int:
 def cmd_plan(args: argparse.Namespace) -> int:
     """Stations you can add from here, from the Wavescribe running in this home, and add them
     (``GET`` and ``POST /api/v1/radio/plan``, as the page's result of a look around)."""
-    from wavescribe.agent.home_cli import _run
+    from wavescribe.agent.home_cli import run
 
-    return _run(_plan, args)
+    return run(_plan, args)
 
 
 def _role(args: argparse.Namespace, client: Any) -> int:
@@ -980,17 +981,17 @@ def cmd_found(args: argparse.Namespace) -> int:
     """Everything found and the places saved by hand, in the Wavescribe running in this home:
     list them, save a place, forget one, look again at some (``/api/v1/radio/found``, as
     the page's Found does)."""
-    from wavescribe.agent.home_cli import _run
+    from wavescribe.agent.home_cli import run
 
-    return _run(_found_places, args)
+    return run(_found_places, args)
 
 
 def cmd_role(args: argparse.Namespace) -> int:
     """What a receiver is for, in the Wavescribe running in this home
     (``POST /api/v1/receivers/<id>/role``, as the page does)."""
-    from wavescribe.agent.home_cli import _run
+    from wavescribe.agent.home_cli import run
 
-    return _run(_role, args)
+    return run(_role, args)
 
 
 def _confirm_listening(ask: Callable[..., object], client: object, kind: str) -> None:
@@ -1081,9 +1082,9 @@ def cmd_hear(args: argparse.Namespace) -> int:
     """Hear a frequency in the Wavescribe running in this home, as the page's Hear it does
     (``POST /api/v1/radio/ear``): on a receiver that holds it, else on one borrowed for it, by the
     same rules. Its sound plays on the page; nothing plays here."""
-    from wavescribe.agent.home_cli import _run
+    from wavescribe.agent.home_cli import run
 
-    return _run(_hear, args)
+    return run(_hear, args)
 
 
 def _move(args: argparse.Namespace, client: Any) -> int:
@@ -1149,9 +1150,9 @@ def cmd_move(args: argparse.Namespace) -> int:
     """Move a receiver, or lend it to be looked at elsewhere, in the Wavescribe running in this
     home (``POST /api/v1/receivers/<id>/move``, as the page does); send a lent one back or
     keep it where it went."""
-    from wavescribe.agent.home_cli import _run
+    from wavescribe.agent.home_cli import run
 
-    return _run(_move, args)
+    return run(_move, args)
 
 
 def _look(args: argparse.Namespace, client: Any) -> int:
@@ -1181,9 +1182,9 @@ def cmd_look(args: argparse.Namespace) -> int:
     """Start (or stop) a look around in the Wavescribe running in this home
     (``POST /api/v1/radio/look``, as the page does), with every free receiver or only those
     named."""
-    from wavescribe.agent.home_cli import _run
+    from wavescribe.agent.home_cli import run
 
-    return _run(_look, args)
+    return run(_look, args)
 
 
 def _take(args: argparse.Namespace, client: Any) -> int:
@@ -1205,9 +1206,23 @@ def _take(args: argparse.Namespace, client: Any) -> int:
 
 def cmd_take(args: argparse.Namespace) -> int:
     """Whether hearing asks before taking a receiver from what it runs (``radio.ear.take``)."""
-    from wavescribe.agent.home_cli import _run
+    from wavescribe.agent.home_cli import run
 
-    return _run(_take, args)
+    return run(_take, args)
+
+
+def _take_parser(rsub: Any) -> None:  # allowed: argparse's subparsers action has no public type
+    p = rsub.add_parser(
+        "take",
+        help="whether hearing asks before taking a receiver from what it runs",
+    )
+    p.add_argument(
+        "choice",
+        nargs="?",
+        choices=["ask", "always"],
+        help="ask (the default) or always; none: say which it is",
+    )
+    p.set_defaults(func=cmd_take)
 
 
 def _confirm(args: argparse.Namespace, client: Any) -> int:
@@ -1268,9 +1283,9 @@ def cmd_confirm(args: argparse.Namespace) -> int:
     """Confirm, or take back, what Wavescribe asks once per kind of radio, in the Wavescribe
     running in this home (``/api/v1/radio/confirmations/<kind>/<act>``, as the page does);
     each is the person's own act, said in one sentence (radio/confirmations.py)."""
-    from wavescribe.agent.home_cli import _run
+    from wavescribe.agent.home_cli import run
 
-    return _run(_confirm, args)
+    return run(_confirm, args)
 
 
 def _kept(args: argparse.Namespace, client: Any) -> int:
@@ -1340,9 +1355,9 @@ def cmd_kept(args: argparse.Namespace) -> int:
     """What is kept of each kind of radio, or change it for one, in the Wavescribe running in
     this home (``/api/v1/radio/policy/<kind>``, as Settings' What's kept does). Keeping more
     than the default, or letting a kind leave, waits for its confirmation (``radio confirm``)."""
-    from wavescribe.agent.home_cli import _run
+    from wavescribe.agent.home_cli import run
 
-    return _run(_kept, args)
+    return run(_kept, args)
 
 
 def _add_hear(rsub: argparse._SubParsersAction[argparse.ArgumentParser]) -> None:
@@ -1748,17 +1763,8 @@ def add_parser(sub: Any, add_store_args: Any, add_alert_args: Any) -> None:
     p.add_argument("--json", action="store_true", help="the answer, as JSON")
     p.set_defaults(func=cmd_look)
 
-    p = rsub.add_parser(
-        "take",
-        help="whether hearing asks before taking a receiver from what it runs",
-    )
-    p.add_argument(
-        "choice",
-        nargs="?",
-        choices=["ask", "always"],
-        help="ask (the default) or always; none: say which it is",
-    )
-    p.set_defaults(func=cmd_take)
+    add_moment(rsub)
+    _take_parser(rsub)
 
     p = rsub.add_parser("role", help="what a receiver is for: look around, stations or both")
     p.add_argument("receiver", help="receiver id (e.g. a)")

@@ -250,7 +250,7 @@
       "Lane": 695
     },
     "frontend/src/radio/List.tsx": {
-      "AtSection": 236,
+      "AtSection": 228,
       "LocalList": 446,
       "LocalRows": 140
     },
@@ -268,7 +268,7 @@
     "frontend/src/radio/Panel.tsx": {
       "BandView": 246,
       "BandView.(anonymous)": 116,
-      "FreqView": 343,
+      "FreqView": 316,
       "Panel": 149
     },
     "frontend/src/radio/PlanSheet.tsx": {
@@ -508,7 +508,7 @@
       "say": 192
     },
     "src/wavescribe/radio/cli.py": {
-      "add_parser": 469,
+      "add_parser": 460,
       "cmd_rds": 83
     },
     "src/wavescribe/radio/ear.py": {
@@ -528,7 +528,7 @@
       "Look.view": 82
     },
     "src/wavescribe/radio/marking.py": {
-      "MarkKeeper._ladder": 123,
+      "MarkKeeper._ladder": 113,
       "MarkKeeper.view": 106
     },
     "src/wavescribe/radio/plan.py": {
@@ -536,8 +536,8 @@
     },
     "src/wavescribe/radio/scan.py": {
       "find_signals": 92,
-      "name_fm": 91,
-      "scan": 109,
+      "name_fm": 77,
+      "scan": 108,
       "scan_runs": 82,
       "sweep": 152
     },

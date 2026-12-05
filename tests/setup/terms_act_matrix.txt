@@ -22,6 +22,7 @@ add from the hand tuner  accepted goes
 scan by hand             accepted goes
 hear it                  accepted goes
 scan with hear it        accepted goes
+ask for a moment         accepted goes
 start a station          changed  terms
 make a station           changed  terms
 scan                     changed  terms
@@ -41,6 +42,7 @@ add from the hand tuner  changed  terms
 scan by hand             changed  terms
 hear it                  changed  terms
 scan with hear it        changed  terms
+ask for a moment         changed  terms
 start a station          never    terms
 make a station           never    terms
 scan                     never    terms
@@ -60,3 +62,4 @@ add from the hand tuner  never    terms
 scan by hand             never    terms
 hear it                  never    terms
 scan with hear it        never    terms
+ask for a moment         never    terms

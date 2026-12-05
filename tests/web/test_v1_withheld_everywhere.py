@@ -123,6 +123,7 @@ FM_HAND = 97.5  # where the hand tuner takes D, free once its scan is stopped
 # A steady signal planted in A's window, private radio: its level is the every-kind token's.
 PLANTED_HZ = RECEIVER_HZ + 400_000
 NOTHING_HZ = 170_986_200  # private radio where nothing is found, saved, noted or heard
+NOBODY = 999_999_999  # an id no mark and no find has
 QUIET_S = 1.0  # the events stream, read past the pause until it has said nothing this long
 GIVEN = frozenset({"broadcast", "amateur"})  # the kinds the barred token is given
 
@@ -141,6 +142,7 @@ QUERIES: dict[str, str] = {  # what each GET route that needs a query is given
     "GET /utterances/days": "station={station}",  # the tuned station's, private radio
     "GET /radio/scans": "lo=150&hi=450",
     "GET /radio/antenna_reach": "kind=whip",
+    "GET /radio/moment": f"mhz={FM}",  # broadcast, which every token is given
     "GET /models/plan": "want=read&languages=de",
 }
 APART = {
@@ -195,6 +197,7 @@ ALIKE = (
     "POST /radio/found/check",
     "DELETE /radio/found/{id}",
     "POST /radio/plan",
+    "POST /radio/moment",
 )
 # The routes the walk leaves out, and why. The list doesn't grow: a route added is walked,
 # but for one that ends the app the walk runs on (POST /stop).
@@ -906,6 +909,10 @@ def logged(k: Walk, spans: list[tuple[int, int | None]]) -> list[str]:
     return out
 
 
+def mhz(hz: int) -> float:
+    return hz / 1e6
+
+
 def refused_alike(w: Withheld) -> dict[str, list[Any]]:
     """The barred token's routes aimed at private radio, by a frequency or by an id, each with
     something there and with nothing there: the answers each gave (``ALIKE``), and whether
@@ -934,10 +941,6 @@ def refused_alike(w: Withheld) -> dict[str, list[Any]]:
         )
         return json.dumps(state, sort_keys=True, default=str)
 
-    def mhz(hz: int) -> float:
-        return hz / 1e6
-
-    nobody = 999_999_999
     # (route, [(path, body, what of it to read as the same) there, then where nothing is])
     asked: list[tuple[str, list[tuple[str, Any, list[str]]]]] = [
         (
@@ -982,29 +985,33 @@ def refused_alike(w: Withheld) -> dict[str, list[Any]]:
         ("POST /radio/look", [("/radio/look", {"places": [{"mhz": mhz(NOTHING_HZ)}]}, [])]),
         (
             "DELETE /radio/marks/{id}",
-            [(f"/radio/marks/{i}", None, [str(i)]) for i in (mark, nobody)],
+            [(f"/radio/marks/{i}", None, [str(i)]) for i in (mark, NOBODY)],
         ),
         (
             "POST /radio/marks/{id}/ignore",
-            [(f"/radio/marks/{i}/ignore", None, [str(i)]) for i in (mark, nobody)],
+            [(f"/radio/marks/{i}/ignore", None, [str(i)]) for i in (mark, NOBODY)],
         ),
         (
             "DELETE /radio/marks/{id}/ignore",
-            [(f"/radio/marks/{i}/ignore", None, [str(i)]) for i in (mark, nobody)],
+            [(f"/radio/marks/{i}/ignore", None, [str(i)]) for i in (mark, NOBODY)],
         ),
         (
             "POST /radio/found/check",
-            [("/radio/found/check", {"ids": [i]}, [mhz_text(i / 1e6)]) for i in (row, nobody)],
+            [("/radio/found/check", {"ids": [i]}, [mhz_text(i / 1e6)]) for i in (row, NOBODY)],
         ),
         (
             "DELETE /radio/found/{id}",
-            [(f"/radio/found/{i}", None, [str(i), mhz_text(i / 1e6)]) for i in (row, nobody)],
+            [(f"/radio/found/{i}", None, [str(i), mhz_text(i / 1e6)]) for i in (row, NOBODY)],
         ),
         (
             "POST /radio/plan",
             [("/radio/plan", {"finds": [str(f)]}, [str(f)]) for f in (heard, NOTHING_HZ)],
         ),
         ("DELETE /radio/heard", [("/radio/heard", None, [])]),
+        (
+            "POST /radio/moment",
+            [("/radio/moment", {"mhz": mhz(f)}, []) for f in (PLANTED_HZ, NOTHING_HZ)],
+        ),
     ]
     assert {key for key, _ in asked} == set(ALIKE)
     before, out = kept(), {}

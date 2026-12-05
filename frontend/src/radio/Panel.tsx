@@ -23,6 +23,8 @@ import {
   type Retention,
 } from "./data";
 import { LadderRows, OtherFinds } from "./FindLadder";
+import { MomentLine, useMoment } from "./Moment";
+import { offerHere } from "./momentAsk";
 import type { Sel } from "./Map";
 import { RxActions, type RxActsOpts } from "./RxMenu";
 import { earLabel, hearBlocked, NO_EAR } from "./ear";
@@ -67,6 +69,7 @@ import {
   type Mark,
   type MarkLook,
   markWord,
+  type Offer,
   sameSignal,
 } from "./marks";
 import {
@@ -75,6 +78,7 @@ import {
   fmtMhz,
   fmtRange,
   heardName,
+  heardNameAt,
   type Job,
   keepRule,
   keepText,
@@ -182,11 +186,11 @@ function factsAt(
   };
 }
 
-/** Keep a frequency with the one Keep. Once kept: the screen asks again, the toast says where a
- * receiver went and what it left waiting, and the focus goes to the frequency, now its station,
- * in Selected. */
-function keepThrough(p: PanelProps, facts: MarkFacts, show?: () => void) {
-  const mark = keepMark(facts);
+/** Keep a frequency with the one Keep, in the language an offer says (`offered`). Once kept: the
+ * screen asks again, the toast says where a receiver went and what it left waiting, and the
+ * focus goes to the frequency, now its station, in Selected. */
+function keepThrough(p: PanelProps, facts: MarkFacts, show?: () => void, offered?: Offer | null) {
+  const mark = keepMark(facts, offered);
   if (!mark) return;
   openKeep(
     { mark },
@@ -202,6 +206,9 @@ function keepThrough(p: PanelProps, facts: MarkFacts, show?: () => void) {
 }
 
 const near = (a: number, b: number, khz = 6) => Math.abs(a - b) <= khz / 1000;
+/** The station added at `mhz`, if one is. */
+const keptAt = (p: PanelProps, mhz: number) =>
+  p.kept.find((x) => p.keptMhz[x.id] != null && near(p.keptMhz[x.id], mhz));
 /** A place chosen from a list: the mark there, if one is, else the frequency. */
 const markOrFreq = (marks: readonly Mark[], mhz: number): Sel => {
   const m = marks.find((x) => sameSignal(x, mhz));
@@ -681,7 +688,7 @@ function FreqView(p: PanelProps & { mhz: number; mark?: Mark | null; want?: stri
   // its kind of signal: as an address asked for it (#/radio/at/<mhz>/<kind>), else its band's
   const cls = b?.privacy || h?.privacy || m?.privacy || UNLISTED,
     mode = p.want ?? b?.mode ?? h?.mode ?? null;
-  const k = p.kept.find((x) => p.keptMhz[x.id] != null && near(p.keptMhz[x.id], p.mhz));
+  const k = keptAt(p, p.mhz);
   const live = shownLive(cls, p.policies),
     st = k && keptOf(p, k, live);
   const cover = coverOf(p.receivers, p.mhz, mode);
@@ -711,17 +718,6 @@ function FreqView(p: PanelProps & { mhz: number; mark?: Mark | null; want?: stri
           : m
             ? kindTitle(m.kind)
             : `Unnamed ${findNoun(p.mhz)}`));
-  // ignoring it: as the server answered last, until the marks say so too
-  const [ignoredNow, setIgnoredNow] = useState<{ id: number; on: boolean } | null>(null);
-  const ignored = m ? (ignoredNow?.id === m.id ? ignoredNow.on : m.ignored) : false;
-  const ignore = async (on: boolean) => {
-    if (!m) return;
-    try {
-      setIgnoredNow({ id: m.id, on: await ignoreMark(m.id, on) });
-    } catch (e) {
-      if (!waitsForTerms(e)) toast((e as Error).message, true);
-    }
-  };
   const f = fmtMhz(p.mhz, mode);
   // Add as a station: as its kind's rule offers it, never once kept; through the one Keep, which
   // asks its own tick where the kind asks first and answers a move's question itself
@@ -736,11 +732,7 @@ function FreqView(p: PanelProps & { mhz: number; mark?: Mark | null; want?: stri
     bandAt(shown, mhz)?.privacy ?? p.marks.find((x) => sameSignal(x, mhz))?.privacy ?? null;
   const fmtAt = (mhz: number) => fmtMhz(mhz, bandAt(shown, mhz)?.mode ?? mode);
   // and the name it knows there: a kept station's, else what was heard there
-  const nameAt = (mhz: number) => {
-    const kk = p.kept.find((x) => p.keptMhz[x.id] != null && near(p.keptMhz[x.id], mhz)),
-      hh = p.heard.find((x) => near(x.mhz, mhz));
-    return kk?.name || (hh && heardName(hh)) || null;
-  };
+  const nameAt = (mhz: number) => keptAt(p, mhz)?.name || heardNameAt(p.heard, mhz);
   // Hear it: anything on the air now its kind's rule offers, where the server has an ear; the
   // server may ask for the tick where the settings didn't: then it is shown too
   const {
@@ -778,6 +770,16 @@ function FreqView(p: PanelProps & { mhz: number; mark?: Mark | null; want?: stri
     !k && !look?.dismiss
       ? (hearFact ?? (keepOn ? keepRule(b ? cls : null, p.policies).fact : null))
       : null;
+  // Listen for a moment (Hear it's tick, where it is shown, is the one it waits for), and what
+  // adding it offers once speech was heard: said above Add, which takes its language
+  const moment = useMoment(p.mhz, {
+    says: asks ?? null,
+    kind: hp.tickKind ?? null,
+    ticked: !!asks && ticked === asks,
+    tell: () => told.tell("rd-freq-tick"),
+    warningOf: (c) => p.policies[c]?.warning ?? null,
+  });
+  const said = offer ? offerHere(moment.mo.answer, lad?.offer) : null;
   // only a sweep saw it and no receiver covers it: keeping it is what teaches its sound and name,
   // so Keep is the main button where it is offered, with Hear it beside it where it is offered;
   // Stay here (a free receiver moves there, measures its shape and, where it may, listens for a
@@ -808,7 +810,7 @@ function FreqView(p: PanelProps & { mhz: number; mark?: Mark | null; want?: stri
       data-act="keep"
       data-menu="Add as a station…"
       title={mark?.note === KEEP_PLAYING ? KEEP_PLAYING : undefined}
-      onClick={() => (mark ? keepThrough(p, facts) : told.tell("rd-freq-free"))}
+      onClick={() => (mark ? keepThrough(p, facts, undefined, said) : told.tell("rd-freq-free"))}
     >
       Add as a station…
     </Button>
@@ -887,6 +889,7 @@ function FreqView(p: PanelProps & { mhz: number; mark?: Mark | null; want?: stri
         )}
         {fact && <p className="rd-fact">{fact}</p>}
         {p.ear.m.missing === true && <p className="rd-hint">{NO_EAR}</p>}
+        {said && <p className="rd-offer">{said.words}</p>}
         {(stay || hv || offer || k) && (
           <div className="rd-actions">
             {stay && offer ? (
@@ -940,6 +943,7 @@ function FreqView(p: PanelProps & { mhz: number; mark?: Mark | null; want?: stri
         ) : (
           stay && facts.free && <p className="rd-hint">{stayWords(facts.free)}</p>
         )}
+        {!k && !look?.dismiss && !fact && <MomentLine {...moment} />}
         {noFree && (
           <NeedLine
             key={told.key("rd-freq-free")}
@@ -965,31 +969,7 @@ function FreqView(p: PanelProps & { mhz: number; mark?: Mark | null; want?: stri
       </div>
       {m && !k && !look?.dismiss && (
         // ignoring only stops its New: it stays on the scale and its ladder goes on
-        <p className="rd-hint rd-ign">
-          {ignored ? (
-            <>
-              Ignored ·{" "}
-              <button
-                type="button"
-                className="rd-link"
-                data-act="unignore"
-                onClick={() => void ignore(false)}
-              >
-                Stop ignoring it
-              </button>
-            </>
-          ) : (
-            <button
-              type="button"
-              className="rd-link"
-              data-act="ignore"
-              title="It stays on the scale, just not announced"
-              onClick={() => void ignore(true)}
-            >
-              Ignore
-            </button>
-          )}
-        </p>
+        <IgnoreLine m={m} />
       )}
       {lad && !k && (
         // the other finds: never a kept station's place (it has its own list, Kept)
@@ -1010,6 +990,47 @@ function FreqView(p: PanelProps & { mhz: number; mark?: Mark | null; want?: stri
         <NoteBlock n={notedAt(p.notes, p.mhz)} f={f} onNoted={p.onNoted} />
       )}
     </div>
+  );
+}
+
+/** Ignore under a find, and once ignored its way back: as the server answered last, until the
+ * marks say so too. */
+function IgnoreLine({ m }: { m: Mark }) {
+  const [ignoredNow, setIgnoredNow] = useState<{ id: number; on: boolean } | null>(null);
+  const ignored = ignoredNow?.id === m.id ? ignoredNow.on : m.ignored;
+  const ignore = async (on: boolean) => {
+    try {
+      setIgnoredNow({ id: m.id, on: await ignoreMark(m.id, on) });
+    } catch (e) {
+      if (!waitsForTerms(e)) toast(e instanceof Error ? e.message : String(e), true);
+    }
+  };
+  return (
+    <p className="rd-hint rd-ign">
+      {ignored ? (
+        <>
+          Ignored ·{" "}
+          <button
+            type="button"
+            className="rd-link"
+            data-act="unignore"
+            onClick={() => void ignore(false)}
+          >
+            Stop ignoring it
+          </button>
+        </>
+      ) : (
+        <button
+          type="button"
+          className="rd-link"
+          data-act="ignore"
+          title="It stays on the scale, just not announced"
+          onClick={() => void ignore(true)}
+        >
+          Ignore
+        </button>
+      )}
+    </p>
   );
 }
 

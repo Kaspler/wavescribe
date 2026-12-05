@@ -28,6 +28,7 @@ from typing import Any
 
 import numpy as np
 
+from wavescribe.languages import language_name, primary_subtag
 from wavescribe.radio import bandplan, kinds, offers
 
 # Rung 2. Widths are measured 10 dB under the signal's peak.
@@ -419,6 +420,25 @@ def view(
     }
 
 
+SPEECH_HEARD = "Speech heard. Which language is spoken?"
+
+
+def offer(heard: Heard | None, *, kept: bool) -> dict[str, Any] | None:
+    """What adding a find offers once speech was heard there and it isn't one of the person's
+    stations (``kept``): ``language``, the one it sounds like, and ``words``, the offer to add
+    it in that language as one act ("Sounds like French. Add it as a station in French?"); with
+    no guess, no language and the question which is spoken (``SPEECH_HEARD``), which the
+    person answers before it is added. None where no speech was heard. It is only offered:
+    nothing is added by itself."""
+    if kept or heard is None or not heard.speech:
+        return None
+    if heard.sounds_like:
+        name = language_name(primary_subtag(heard.sounds_like))
+        words = f"Sounds like {name}. Add it as a station in {name}?"
+        return {"language": heard.sounds_like, "words": words}
+    return {"language": None, "words": SPEECH_HEARD}
+
+
 def _short(
     cls: str, looks_like: str | None, heard: Heard | None, talk_or_music: str | None
 ) -> str | None:
@@ -443,14 +463,16 @@ def _short(
     if kind is None and not (heard is not None and heard.line):
         return None
     if heard is not None and heard.language:
-        from wavescribe.languages import language_name, primary_subtag
-
         return f"{kind or 'speech'}, {language_name(primary_subtag(heard.language))}"
     if heard is not None and heard.sounds_like and heard.speech:
-        from wavescribe.languages import language_name, primary_subtag
-
         return f"{kind}, sounds like {language_name(primary_subtag(heard.sounds_like))}"
     return kind or "speech"
+
+
+def sound_words(heard: Heard) -> str | None:
+    """What a listen heard, as rung 3 says it ("Speech; it sounds like French."), or None
+    where it heard neither speech nor music."""
+    return _sound("broadcast", None, heard, None, None)
 
 
 def _sound(
@@ -480,12 +502,8 @@ def _sound(
         return None
     said = kind or "Speech"
     if heard is not None and heard.language:
-        from wavescribe.languages import language_name
-
         said += f", in {language_name(heard.language)}"
     elif heard is not None and heard.sounds_like and heard.speech:
-        from wavescribe.languages import language_name
-
         said += f"; it sounds like {language_name(heard.sounds_like)}"
     if talk_or_music is not None and pty_name:
         said += f"; its programme type: {pty_name}"
@@ -493,8 +511,6 @@ def _sound(
     if heard is not None and heard.line:
         said += f" Last heard: \u201c{heard.line}\u201d"
         if heard.translated and heard.into:
-            from wavescribe.languages import language_name
-
             said += f" In {language_name(heard.into)}: \u201c{heard.translated}\u201d"
     return said
 
@@ -524,8 +540,6 @@ def _what(
             kind or "", "A broadcast station"
         )
         if heard is not None and heard.language:
-            from wavescribe.languages import language_name
-
             what += f" in {language_name(heard.language)}"
         return f"{what}. It sends no name, so it stays unnamed", "looks_like", None
     how = "sounds" if heard is not None and (heard.speech or heard.music) else "looks"

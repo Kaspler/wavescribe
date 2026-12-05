@@ -94,6 +94,12 @@ OPEN_TYPICAL_S = 0.5  # rtl_power or rtl_sdr opening the dongle and setting up i
 RDS_CLUSTER_S = 12.0
 NAMING_RATE = 2_400_000  # the sample rate naming reads its IQ at
 START_S = 10.0  # opening the dongle and setting up the tuner, with room to spare
+READ_S = 5.0  # naming: once IQ comes, a wait longer than this for more ends the cluster
+# A cluster no IQ came for: its stations stay unnamed, said in a sweep's warnings' words.
+NO_IQ_WORDS = (
+    "no sound came from the receiver while naming the FM stations at {mhz} MHz, so they stay "
+    "unnamed; scanning again may name them"
+)
 STALL_SWEEPS = 3  # silent for this many sweeps' worth of time: rtl_power has stalled
 POLL_S = 0.1  # how often a running sweep looks at its cancel flag
 DC_HZ = 3_000  # the dongle's DC offset spreads this far either side of a hop's centre
@@ -1189,11 +1195,11 @@ def name_fm(
     cancel: threading.Event | None = None,
     on_iq: Callable[[int, np.ndarray], None] | None = None,
     region: str = AUTO,
-) -> None:
+) -> list[tuple[int, str]]:
     """Decode RDS from every FM signal: a few seconds of IQ per cluster, all its stations
-    demodulated at once. Fills ``signal.rds``; a cluster ends early once every station in it has
-    a stable name. ``on_iq`` gets each quarter second of IQ once it is decoded, with the centre
-    it was taken at (a picture of it: ``receiver.IqLines``). ``region``: as ``sweep``'s."""
+    demodulated at once, filling ``signal.rds``; a cluster ends early once each has a stable
+    name. ``on_iq`` gets each decoded quarter second of IQ and its centre (``receiver.IqLines``).
+    ``region``: as ``sweep``'s. Returns each cluster no IQ came for (``_no_iq``)."""
     _refuse_aside(serial)
     from wavescribe.dsp.rds import RdsDecoder
     from wavescribe.dsp.wfm import WfmDemodulator, iq_from_u8
@@ -1202,6 +1208,7 @@ def name_fm(
         raise ScanError(tool_missing("rtl_sdr"))
     fm = {s.freq_hz: s for s in signals if s.mode == "wfm" and not s.spur}
     groups = clusters(list(fm), rate)
+    unnamed: list[tuple[int, str]] = []
     for k, (centre, members) in enumerate(groups):
         if cancel is not None and cancel.is_set():
             raise Cancelled("scan cancelled")
@@ -1209,21 +1216,7 @@ def name_fm(
             on_progress(k, len(groups))
         demods = {f: WfmDemodulator(rate, f - centre) for f in members}
         decoders = {f: RdsDecoder() for f in members}
-        cmd = [
-            command,
-            "-d",
-            device_arg(serial),
-            "-f",
-            str(centre),
-            "-s",
-            str(rate),
-            "-g",
-            f"{gain_db:g}",
-            *ppm_args(ppm),
-            "-n",
-            str(int(seconds * rate)),
-            "-",
-        ]
+        cmd = _naming_cmd(command, serial, centre, rate, gain_db, ppm, seconds)
         _terms_guard()
         chunk = 2 * rate // 4  # 0.25 s of 8-bit IQ
         buf = bytearray()
@@ -1233,7 +1226,7 @@ def name_fm(
             while True:
                 if cancel is not None and cancel.is_set():
                     raise Cancelled("scan cancelled")
-                data = cap.read(5.0)
+                data = cap.read(READ_S if got or buf else START_S)
                 if not data:
                     break
                 buf += data
@@ -1247,11 +1240,8 @@ def name_fm(
                         on_iq(centre, iq)
                 if got >= 4 * rate and all(_settled(d.info) for d in decoders.values()):
                     break
-        said = cap.text
-        if got == 0 and claimed(said):
-            raise Busy()
-        if got == 0 and _gone(serial, said):  # pulled out as it named: the rest can't be named
-            raise Unplugged()
+        if got == 0:
+            unnamed.append(_no_iq(serial, members, cap.text))
         for f in members:
             info = decoders[f].info
             if info.pi is not None or info.groups:
@@ -1264,9 +1254,54 @@ def name_fm(
             stations=len(members),
             named=sum(1 for f in members if fm[f].rds and fm[f].rds.get("ps")),
             seconds=round(got / 2 / rate, 1),
+            no_iq=got == 0,
         )
     if on_progress is not None:
         on_progress(len(groups), len(groups))
+    return unnamed
+
+
+def _no_iq(serial: str, members: list[int], said: str) -> tuple[int, str]:
+    """A cluster no IQ came for, from what rtl_sdr ``said``: another program holding the
+    receiver (``Busy``), the receiver pulled out (``Unplugged``: the rest can't be named), else
+    its lowest station and the words a scan's warnings say, the dongle slow or silent."""
+    if claimed(said):
+        raise Busy()
+    if _gone(serial, said):
+        raise Unplugged()
+    at = ", ".join(mhz_text(f / 1e6) for f in sorted(members))
+    return min(members), NO_IQ_WORDS.format(mhz=at)
+
+
+def _warned(out: list[tuple[Sweep, list[Signal]]], notes: Sequence[tuple[int, str | None]]) -> str:
+    """Each note (``_no_iq``'s) joins the warnings of the sweep its station is in, else the
+    last, once; every sweep's warnings, as a scan's note says them."""
+    for hz, words in notes:
+        sw = next((sw for sw, f in out if any(s.freq_hz == hz for s in f)), out[-1][0])
+        if words and words not in sw.warnings:
+            sw.warnings.append(words)
+    return "; ".join(dict.fromkeys(w for sw, _ in out for w in sw.warnings))
+
+
+def _naming_cmd(
+    command: str, serial: str, centre: int, rate: int, gain_db: float, ppm: int, seconds: float
+) -> list[str]:
+    """rtl_sdr reading ``seconds`` of 8-bit IQ at ``centre`` for naming, to stdout."""
+    return [
+        command,
+        "-d",
+        device_arg(serial),
+        "-f",
+        str(centre),
+        "-s",
+        str(rate),
+        "-g",
+        f"{gain_db:g}",
+        *ppm_args(ppm),
+        "-n",
+        str(int(seconds * rate)),
+        "-",
+    ]
 
 
 def _settled(info: Any) -> bool:
@@ -1362,9 +1397,10 @@ def scan(
     for s in found:
         s.passes = passes
     found.sort(key=lambda s: s.freq_hz)
+    unnamed: list[tuple[int, str]] = []
     if rds and any(s.mode == "wfm" and not s.spur for s in found):
         report("rds", 0, 1)
-        name_fm(
+        unnamed = name_fm(
             serial,
             found,
             gain_db=gain_db,
@@ -1377,9 +1413,7 @@ def scan(
     assert hold is not None
     if sweep_range is not None:
         hold = hold.cropped(start_hz, stop_hz)
-    note = unoffered_note(start_hz, stop_hz, region)
-    if note and note not in hold.warnings:
-        hold.warnings.append(note)
+    _warned([(hold, [])], [(0, unoffered_note(start_hz, stop_hz, region)), *unnamed])
     report("done", 1, 1, "; ".join(hold.warnings))
     return hold, found
 
@@ -1466,9 +1500,10 @@ def scan_runs(
         prog.spectrum, prog.run = sw.downsampled(), k  # shown now, not after naming
         report("sweep", done, total, note)
     found = [s for _, f in out for s in f]
+    unnamed: list[tuple[int, str]] = []
     if rds and any(s.mode == "wfm" and not s.spur for s in found):
         report("rds", 0, 1)
-        name_fm(
+        unnamed = name_fm(
             serial,
             found,
             gain_db=gain_db,
@@ -1479,8 +1514,7 @@ def scan_runs(
             on_iq=on_iq,
             region=region,
         )
-    warnings = dict.fromkeys(w for sw, _ in out for w in sw.warnings)
-    report("done", total, total, "; ".join(warnings))
+    report("done", total, total, _warned(out, unnamed))
     return out
 
 

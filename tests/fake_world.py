@@ -314,9 +314,7 @@ class _Rds:
     subcarrier)."""
 
     def __init__(self, spec: dict[str, Any], rate: float) -> None:
-        from scipy.signal import firwin
-
-        from tests.rds_groups import bits_of, name_groups, text_groups
+        from tests.rds_groups import bits_of, lowpass_taps, name_groups, text_groups
 
         pi = int(str(spec.get("pi", "0x1234")), 0)
         flags = {k: int(spec[k]) for k in ("pty", "tp", "ta") if k in spec}
@@ -326,19 +324,17 @@ class _Rds:
         bits = np.array(bits_of(sent) * 2)  # twice: the differential code ends where it began
         self.sent = np.cumsum(bits) % 2  # differential coding
         self.rate = rate
-        self.taps = firwin(151, 2_400, fs=rate)
+        self.taps = lowpass_taps(151, 2_400, rate)
         self._tail = np.zeros(len(self.taps) - 1)
 
     def at(self, k: int, m: int) -> np.ndarray:
-        from scipy.signal import fftconvolve
-
         pos = (k + np.arange(m)) / self.rate * RDS_BPS
         bit = self.sent[np.floor(pos).astype(np.int64) % len(self.sent)]
         first_half = (pos - np.floor(pos)) < 0.5
         sym = np.where(bit == 1, 1.0, -1.0) * np.where(first_half, 1.0, -1.0)
         x = np.concatenate([self._tail, sym])
         self._tail = x[-(len(self.taps) - 1) :]
-        return fftconvolve(x, self.taps, mode="valid")
+        return np.convolve(x, self.taps, mode="valid")
 
 
 class _Am(_Transmitter):

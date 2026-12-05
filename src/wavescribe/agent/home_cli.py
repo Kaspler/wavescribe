@@ -119,7 +119,7 @@ def ask(client: Any, method: str, path: str, body: Any = None) -> Any:
         ) from None
 
 
-def _run(work: Any, args: argparse.Namespace) -> int:
+def run(work: Any, args: argparse.Namespace) -> int:  # allowed: any command, on server()'s client
     """``work(args, client)`` against this home's serve; what stops it is said on stderr."""
     from wavescribe.agent.client import Refused
 
@@ -174,7 +174,7 @@ def _pause(args: argparse.Namespace, client: Any) -> int:
 
 
 def cmd_pause(args: argparse.Namespace) -> int:
-    return _run(_pause, args)
+    return run(_pause, args)
 
 
 # -- stop -------------------------------------------------------------------------------------
@@ -208,7 +208,7 @@ def _stop(args: argparse.Namespace, client: Any) -> int:
 
 
 def cmd_stop(args: argparse.Namespace) -> int:
-    return _run(_stop, args)
+    return run(_stop, args)
 
 
 # -- stations ---------------------------------------------------------------------------------
@@ -242,7 +242,7 @@ def _list(args: argparse.Namespace, client: Any) -> int:
 
 
 def cmd_stations_list(args: argparse.Namespace) -> int:
-    return _run(_list, args)
+    return run(_list, args)
 
 
 def example_lists() -> dict[str, Path]:
@@ -388,7 +388,7 @@ def cmd_stations_add(args: argparse.Namespace) -> int:
     except ValueError as e:
         print(f"wavescribe: {e}", file=sys.stderr)
         return USAGE
-    return _run(_add, args)
+    return run(_add, args)
 
 
 # -- a stretch of stored text, translated afterwards (translate/later.py) ----------------------
@@ -433,7 +433,7 @@ def cmd_stations_translate(args: argparse.Namespace) -> int:
     if not 1 <= args.limit <= 500:
         print("wavescribe: --limit takes a number of lines from 1 to 500", file=sys.stderr)
         return USAGE
-    return _run(_translate, args)
+    return run(_translate, args)
 
 
 # -- the parsers ------------------------------------------------------------------------------
@@ -477,7 +477,7 @@ def _rules(args: argparse.Namespace, client: Any) -> int:
 
 
 def cmd_alerts_rules(args: argparse.Namespace) -> int:
-    return _run(_rules, args)
+    return run(_rules, args)
 
 
 def _mute(args: argparse.Namespace, client: Any) -> int:
@@ -498,7 +498,7 @@ def _mute(args: argparse.Namespace, client: Any) -> int:
 
 
 def cmd_alerts_mute(args: argparse.Namespace) -> int:
-    return _run(_mute, args)
+    return run(_mute, args)
 
 
 # -- the Whisper re-check ---------------------------------------------------------------------
@@ -532,7 +532,7 @@ def _recheck(args: argparse.Namespace, client: Any) -> int:
 
 
 def cmd_models_recheck(args: argparse.Namespace) -> int:
-    return _run(_recheck, args)
+    return run(_recheck, args)
 
 
 def add_parser(sub: Any) -> None:

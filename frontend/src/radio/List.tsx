@@ -71,7 +71,9 @@ import {
   useStayHere,
   useTroubles,
 } from "./hooks";
-import { markWord, sameMarks, sameSignal } from "./marks";
+import { type Ladder, markWord, type Offer, sameMarks, sameSignal } from "./marks";
+import { MomentLine, useMoment } from "./Moment";
+import { offerHere } from "./momentAsk";
 import { earRides, type Watch, watchRowWords } from "./scan";
 import { barText, movedBar, refusedBar } from "./moved";
 import { seenTrouble, type Troubles } from "./trouble";
@@ -83,6 +85,7 @@ import {
   foundWord,
   hearsNothingSentence,
   heardName,
+  heardNameAt,
   jobsOf,
   keepRule,
   keptState,
@@ -295,8 +298,8 @@ function LocalList() {
   // Keep, through the one Keep, as beside the map: once kept, the list asks again, the toast says
   // where a receiver went and what it left waiting, and the focus goes to the frequency, now its
   // station, under the head
-  const keepThrough = (facts: MarkFacts) => {
-    const mark = keepMark(facts);
+  const keepThrough = (facts: MarkFacts, offered?: Offer | null) => {
+    const mark = keepMark(facts, offered);
     if (!mark || !v) return;
     openKeep(
       { mark },
@@ -617,7 +620,8 @@ interface At {
     band: Band | null,
     name: string | null,
   ) => MarkFacts | null;
-  keepThrough: (facts: MarkFacts) => void;
+  /** Keep through the one Keep, in the language an offer says. */
+  keepThrough: (facts: MarkFacts, offered?: Offer | null) => void;
 }
 
 function LocalRows({
@@ -788,6 +792,40 @@ const near = (a: number, b: number, khz = 6) => Math.abs(a - b) <= khz / 1000;
 const MARK_AROUND = 0.1,
   MARKS_MS = 5000;
 
+/** At's one row: a find under its ladder says "Found here" (its name once the ladder says what it
+ * is) and where it is; else the station added there with where it stands, or what is there. */
+function atRow(
+  a: {
+    mhz: number;
+    name: string | null;
+    b: Band | null | undefined;
+    first: string | null;
+    what: string;
+    where: string;
+    st: { lamp: Row["lamp"]; words: string } | null;
+    k: KeptStation | undefined;
+  },
+  lad: Ladder | null,
+  named: boolean,
+): Row {
+  const key = `at-${a.mhz}`;
+  if (lad && !a.k)
+    return {
+      key,
+      title: named && a.name ? a.name : "Found here",
+      ...(a.first ? { line: a.first } : {}),
+      sub: a.where,
+    };
+  return {
+    key,
+    title: a.name || (a.b ? bandLabel(a.b) : "Not in a band"),
+    lamp: a.st?.lamp,
+    line: a.st ? a.st.words : (a.first ?? a.what),
+    sub: a.st ? `${a.what} · ${a.where}` : a.where,
+    href: a.k ? `#/s/${encodeURIComponent(a.k.id)}` : undefined,
+  };
+}
+
 /** What is at a frequency gone to, in the words the panel beside the map uses: the kept station
  * or the name heard there, its band and kind, what was found or seen there (with its ladder: the
  * heard entry's, else the detector's mark there, as beside the map), and which receiver's window
@@ -849,28 +887,9 @@ export function AtSection({
   const lad = m?.ladder ?? h?.ladder ?? null;
   const named =
     !!lad && (lad.status.id === "confirmed" || lad.status.id === "looks_like") && !!name;
-  const row: Row =
-    lad && !k
-      ? {
-          key: `at-${mhz}`,
-          title: named && name ? name : "Found here",
-          ...(first?.note ? { line: first.note } : {}),
-          sub: where,
-        }
-      : {
-          key: `at-${mhz}`,
-          title: name || (b ? bandLabel(b) : "Not in a band"),
-          lamp: st?.lamp,
-          line: st ? st.words : (first?.note ?? what),
-          sub: st ? `${what} · ${where}` : where,
-          href: k ? `#/s/${encodeURIComponent(k.id)}` : undefined,
-        };
+  const row = atRow({ mhz, name, b, first: first?.note ?? null, what, where, st, k }, lad, named);
   const [ticked, setTicked] = useState<string | null>(null);
-  const nameAt = (g: number) => {
-    const kk = keptNear(g),
-      hh = v.heard.find((x) => near(x.mhz, g));
-    return kk?.name || (hh && heardName(hh)) || null;
-  };
+  const nameAt = (g: number) => keptNear(g)?.name || heardNameAt(v.heard, g);
   const {
     tick,
     warning,
@@ -904,6 +923,15 @@ export function AtSection({
   // what Hear it and Keep still need, pointed at when pressed: the tick, or a receiver free (said
   // under the buttons from the start, as a problem once pressed)
   const told = useTold();
+  // Listen for a moment, and what adding it offers once speech was heard, as beside the map
+  const moment = useMoment(mhz, {
+    says: hv && tick ? tick : null,
+    kind: hp.tickKind ?? null,
+    ticked: !!tick && ticked === tick,
+    tell: () => told.tell("rd-at-tick"),
+    warningOf: (c) => v.policies[c]?.warning ?? null,
+  });
+  const said = offer ? offerHere(moment.mo.answer, lad?.offer) : null;
   // only a sweep saw it and nothing covers it: Keep the main button where it is offered, Hear it
   // beside it, Stay here a quiet link under them (or the one button where neither is offered),
   // its words from the ladder's stay_teaches, as beside the map
@@ -927,7 +955,7 @@ export function AtSection({
     <Button
       variant={hv && !stay ? "secondary" : "primary"}
       icon="plus"
-      onClick={() => (mark && facts ? at.keepThrough(facts) : told.tell("rd-at-free"))}
+      onClick={() => (mark && facts ? at.keepThrough(facts, said) : told.tell("rd-at-free"))}
     >
       Add as a station…
     </Button>
@@ -942,6 +970,7 @@ export function AtSection({
       )}
       {fact && <p className="rd-fact">{fact}</p>}
       {at.ear.m.missing === true && <p className="rd-hint">{NO_EAR}</p>}
+      {said && <p className="rd-offer">{said.words}</p>}
       {(stay || hv || offer) && (
         <div className="rd-block rd-sv-hear">
           {hv && tick && (
@@ -1023,6 +1052,7 @@ export function AtSection({
           )}
         </div>
       )}
+      {!k && !fact && m?.state !== "ghost" && <MomentLine {...moment} />}
       {!k && <NoteBlock n={notedAt(at.notes, mhz)} f={f} onNoted={at.onNoted} />}
       {b && <BandFold band={b} policies={v.policies} retention={ret} />}
       <p className="rd-sv-moved" role="status">

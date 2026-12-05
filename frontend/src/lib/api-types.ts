@@ -3073,6 +3073,13 @@ export interface ListMarks {
         ignored: boolean;
         /** what a free receiver staying on it would add: name (broadcast FM: its sound, and its name if it sends one), sound, voice (private radio, confirmed), or shape (it can't or may not listen to it) */
         stay_teaches: "name" | "sound" | "voice" | "shape";
+        /** once speech was heard there and it isn't one of your stations: what adding it offers, never done by itself */
+        offer?: {
+          /** the language it sounds like, a guess to add it in; null: none, so ask which */
+          language: string | null;
+          /** Sounds like French. Add it as a station in French?, or with no guess, Speech heard. Which language is spoken? */
+          words: string;
+        } | null;
       };
       /** the sentence beside its Hear it: a wide signal that isn't FM radio; null elsewhere */
       hear_note?: string | null;
@@ -3765,6 +3772,76 @@ export interface RadioEvents {
     truncated?: boolean;
     /** the kinds of radio shown from this run only */
     memory_only?: string[];
+  };
+}
+
+/** GET /api/v1/radio/moment (control token): How a moment's listening asked for goes, and what it heard. Refusal codes: not_given */
+export interface GetMoment {
+  query: {
+    /** the frequency asked for (MHz) */
+    mhz: number;
+  };
+  answer: {
+    /** a moment's listening asked for at a frequency, as it goes */
+    moment: {
+      /** the frequency asked for, in MHz */
+      mhz: number;
+      /** the receiver whose window it is heard through, as the ask found it */
+      receiver: string | null;
+      /** waiting (for the receiver's next chance, within seconds), listening, heard, missed (not heard within two minutes: ask again), or none (nothing asked there) */
+      state: "waiting" | "listening" | "heard" | "missed" | "none";
+      /** how it stands, or what it heard, in the person's words */
+      words: string | null;
+      /** once heard: whether someone spoke */
+      speech: boolean | null;
+      /** once heard: whether music played */
+      music: boolean | null;
+      /** once heard: the language the speech sounds like, a guess, never the station's */
+      sounds_like: string | null;
+      /** the language of what it heard is still being told: read again for it */
+      telling: boolean;
+      /** once speech was heard and it isn't one of your stations: what adding it offers, never done by itself */
+      offer: {
+        /** the language it sounds like; null: none, so ask which */
+        language: string | null;
+        words: string;
+      } | null;
+    };
+  };
+}
+
+/** POST /api/v1/radio/moment (control token): Listen to a signal for a moment and say what it is. Refusal codes: acknowledge, not_given, digital, ssb, no_sound, cant_hear, not_covered, busy, paused, terms */
+export interface AskMoment {
+  body: {
+    /** a frequency in MHz */
+    mhz: number;
+  };
+  answer: {
+    /** a moment's listening asked for at a frequency, as it goes */
+    moment: {
+      /** the frequency asked for, in MHz */
+      mhz: number;
+      /** the receiver whose window it is heard through, as the ask found it */
+      receiver: string | null;
+      /** waiting (for the receiver's next chance, within seconds), listening, heard, missed (not heard within two minutes: ask again), or none (nothing asked there) */
+      state: "waiting" | "listening" | "heard" | "missed" | "none";
+      /** how it stands, or what it heard, in the person's words */
+      words: string | null;
+      /** once heard: whether someone spoke */
+      speech: boolean | null;
+      /** once heard: whether music played */
+      music: boolean | null;
+      /** once heard: the language the speech sounds like, a guess, never the station's */
+      sounds_like: string | null;
+      /** the language of what it heard is still being told: read again for it */
+      telling: boolean;
+      /** once speech was heard and it isn't one of your stations: what adding it offers, never done by itself */
+      offer: {
+        /** the language it sounds like; null: none, so ask which */
+        language: string | null;
+        words: string;
+      } | null;
+    };
   };
 }
 
@@ -4916,6 +4993,7 @@ export interface V1 {
   "/api/v1/receivers/{id}/role": { POST: SetReceiverRole };
   "/api/v1/radio/receivers/{id}/check": { GET: GetCheck; POST: CheckReceiver; DELETE: CancelCheck };
   "/api/v1/radio/events": { GET: RadioEvents };
+  "/api/v1/radio/moment": { GET: GetMoment; POST: AskMoment };
   "/api/v1/receivers/{id}/closeup": { GET: GetCloseup };
   "/api/v1/rds": { GET: ListRds };
   "/api/v1/stations/{id}/rds": { GET: GetStationRds };

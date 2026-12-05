@@ -223,6 +223,12 @@ export const foundWord = (cls: string, rules: Rules | null | undefined) => found
 export const heardName = (h: Pick<Heard, "user_name" | "name" | "rds">): string | null =>
   h.user_name || h.name || h.rds?.ps?.trim() || null;
 
+/** The name heard within 6 kHz of `mhz` (heardName), or null. */
+export function heardNameAt(heard: readonly Heard[], mhz: number): string | null {
+  const h = heard.find((x) => Math.abs(x.mhz - mhz) <= 0.006);
+  return h ? heardName(h) : null;
+}
+
 /** A receiver's trouble after "is", on its chip and in its lane's caption. */
 export const TROUBLE_WORDS: Record<Trouble, string> = {
   unplugged: "unplugged",

@@ -132,7 +132,7 @@ function Opening({ req }: { req: KeepRequest }) {
     if (!view) return;
     const byDefault = view.defaults?.language || "";
     if ("mark" in s) {
-      setPre({ name: s.mark.name || "", language: s.mark.language || byDefault, mark: s.mark });
+      setPre({ name: s.mark.name || "", language: s.mark.language ?? byDefault, mark: s.mark });
     } else if ("follow" in s) {
       const f = s.follow;
       setPre({

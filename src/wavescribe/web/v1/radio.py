@@ -1996,6 +1996,20 @@ LADDER = obj(
         "confirmed), or shape (it can't or may not listen to it)",
         enum=["name", "sound", "voice", "shape"],
     ),
+    offer=nullable(
+        obj(
+            ["language", "words"],
+            description="once speech was heard there and it isn't one of your stations: what "
+            "adding it offers, never done by itself",
+            language=nullable(
+                s("the language it sounds like, a guess to add it in; null: none, so ask which")
+            ),
+            words=s(
+                "Sounds like French. Add it as a station in French?, or with no guess, "
+                "Speech heard. Which language is spoken?"
+            ),
+        )
+    ),
 )
 
 

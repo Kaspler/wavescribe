@@ -1734,6 +1734,31 @@
   max-width: 60ch;
   text-wrap: pretty;
 }
+/* what adding a find that speaks offers, in the server's words, just above Add */
+.rd-offer {
+  margin: var(--s3) 0 0;
+  font-size: var(--t-ui);
+  color: var(--ink);
+  max-width: 60ch;
+  text-wrap: pretty;
+}
+/* Listen for a moment: a quiet link, and what the server says under it as it comes */
+.rd-moment {
+  margin-top: var(--s2);
+}
+.rd-moment-says {
+  display: flex;
+  align-items: flex-start;
+  gap: 6px;
+  margin: var(--s1) 0 0;
+  font-size: var(--t-sm);
+  color: var(--ink-2);
+  max-width: 60ch;
+  text-wrap: pretty;
+}
+.rd-moment-says > .lamp {
+  margin-top: calc(0.7em - 4px);
+}
 .rd-mstate {
   margin-top: var(--s3);
   font-size: var(--t-ui);

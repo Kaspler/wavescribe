@@ -36,7 +36,7 @@
     "src/wavescribe/radio/history.py": 2,
     "src/wavescribe/radio/holders.py": 1,
     "src/wavescribe/radio/keeper.py": 23,
-    "src/wavescribe/radio/ladder.py": 7,
+    "src/wavescribe/radio/ladder.py": 1,
     "src/wavescribe/radio/live.py": 9,
     "src/wavescribe/radio/look.py": 4,
     "src/wavescribe/radio/marking.py": 8,

@@ -152,6 +152,77 @@ def test_naming_finds_the_same_names_from_the_same_iq_with_its_picture(
     assert lines.place is not None and lines.place.center_hz == list(fed)[-1]
 
 
+def test_a_dongle_slow_to_open_still_names_its_stations(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Its first IQ comes 6 s after rtl_sdr starts (a slow open, inside START_S): naming waits
+    for it rather than giving the cluster up. The stand-in's delay: a wait shorter than that
+    sees nothing, with no real sleep."""
+    command = sdr_command(tmp_path, monkeypatch)
+    first: list[float] = []  # each cluster's first wait
+
+    class SlowOpen(S.Capture):
+        opened = False
+
+        def read(self, timeout_s: float) -> bytes | None:
+            if not self.opened:
+                self.opened = True
+                first.append(timeout_s)
+                if timeout_s < 6.0:
+                    return None  # nothing yet: the dongle is still opening
+            return super().read(timeout_s)
+
+    monkeypatch.setattr(S, "Capture", SlowOpen)
+    found = signals()
+    assert S.name_fm("SN0042", found, command=command) == []
+    assert [s.rds and s.rds.get("ps") for s in found] == ["VALLEY", "RIVER"]
+    assert first == [S.START_S, S.START_S]
+
+
+def test_naming_that_gets_no_iq_says_so(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    """rtl_sdr starts but sends nothing: the cluster stays unnamed, the log says no_iq, and
+    naming says it in words a scan's answer carries."""
+    command = sdr_command(tmp_path, monkeypatch)
+    logged: list[dict] = []
+    monkeypatch.setattr(S, "event", lambda log, name, **f: name == "scan_rds" and logged.append(f))
+
+    class Silent(S.Capture):
+        def read(self, timeout_s: float) -> bytes | None:
+            return None
+
+    monkeypatch.setattr(S, "Capture", Silent)
+    found = signals()
+    said = S.name_fm("SN0042", found, command=command)
+    assert [s.rds for s in found] == [None, None]
+    assert [(f["named"], f["no_iq"]) for f in logged] == [(0, True), (0, True)]
+    assert said == [
+        (92_400_000, S.NO_IQ_WORDS.format(mhz="92.4")),
+        (98_300_000, S.NO_IQ_WORDS.format(mhz="98.3")),
+    ]
+
+
+def test_a_scans_answer_says_which_stations_no_iq_came_for(monkeypatch: pytest.MonkeyPatch) -> None:
+    """The words join the warnings of the scan's sweep, and of a look's run the stations are in,
+    which the answers carry (``spectrum``, ``spectra``)."""
+    from wavescribe.radio.scope import default_groups, runs, scope
+
+    def sweep(serial, lo, hi, **kw):
+        f = np.arange(lo, hi, kw["bin_hz"])
+        db = np.where(np.abs(f - 98.3e6) < 75e3, -10.0, -40.0)  # one FM station
+        return S.Sweep(int(lo), int(hi), kw["bin_hz"], f, db, 1.0)
+
+    words = S.NO_IQ_WORDS.format(mhz="98.3")
+    monkeypatch.setattr(S, "sweep", sweep)
+    monkeypatch.setattr(S, "name_fm", lambda serial, found, **kw: [(found[0].freq_hz, words)])
+    held, found = S.scan("SN0042", 97e6, 99e6, "cept")
+    assert found and words in held.warnings
+    plan = runs(scope(default_groups("cept"), "cept").bands, "cept")
+    out = S.scan_runs("SN0042", plan, "cept")
+    [run] = [sw for sw, f in out if f and f[0].mode == "wfm"]
+    assert run.warnings[-1] == words
+    assert all(words not in sw.warnings for sw in (s for s, _ in out) if sw is not run)
+
+
 @pytest.fixture
 def held_naming(tmp_path: Path, monkeypatch: pytest.MonkeyPatch):
     """A serve app in the CEPT countries with receiver X, the stand-in rtl tools playing

@@ -100,6 +100,7 @@ PLACES = {
     "outside.cli": "edges",
     "radio.cli": "edges",
     "radio.watch_cli": "edges",
+    "radio.moment_cli": "edges",
     # Domain types and helpers that live beside the code that uses them most: they import
     # nothing above the domain.
     "web.ports": "domain",

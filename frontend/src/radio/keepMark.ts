@@ -4,6 +4,7 @@
 import type { KeepMark, KeptStation } from "../shell/keep";
 import { ADDED_NOW, ADDED_WAITS, writtenNow } from "../shell/keepWords";
 import type { Policies, Retention } from "./data";
+import type { Offer } from "./marks";
 import { idsOf, waitingWords } from "./moved";
 import { keepRule, keepText, keepWith, rxName } from "./words";
 
@@ -43,26 +44,34 @@ export const keepOffered = (f: Pick<MarkFacts, "cls" | "band" | "policies">) =>
  * else by one going there; the tick where its kind asks first,
  * with its band's name; what is kept of it; what Keep does with the receivers. Null where its
  * kind's rule doesn't offer it (a fact rules it out, or off the bands) or no receiver can take
- * it. */
-export function keepMark(f: MarkFacts): KeepMark | null {
+ * it. In the language an offer says (`offer`), else the stations' default. */
+export function keepMark(f: MarkFacts, offer: Offer | null = null): KeepMark | null {
   const rule = keepRule(f.band ? f.cls : null, f.policies);
   const plan = keepWith(f.cover, f.free, f.movable, f.lent ?? null);
   if (!rule.offer || !plan) return null;
-  return {
-    mhz: f.mhz,
-    mode: f.mode,
-    name: f.name || null,
-    privacy: f.cls,
-    band: f.band,
-    device: plan.device,
-    cover: plan.cover,
-    asks: rule.tick,
-    kept: keepText(f.cls, "band", f.policies, f.retention),
-    note: f.playing && plan.cover ? KEEP_PLAYING : plan.hint,
-    ...(f.voice ? { voice: f.voice } : {}),
-    ...(f.auto ? { auto: f.auto } : {}),
-  };
+  return asOffered(
+    {
+      mhz: f.mhz,
+      mode: f.mode,
+      name: f.name || null,
+      privacy: f.cls,
+      band: f.band,
+      device: plan.device,
+      cover: plan.cover,
+      asks: rule.tick,
+      kept: keepText(f.cls, "band", f.policies, f.retention),
+      note: f.playing && plan.cover ? KEEP_PLAYING : plan.hint,
+      ...(f.voice ? { voice: f.voice } : {}),
+      ...(f.auto ? { auto: f.auto } : {}),
+    },
+    offer,
+  );
 }
+
+/** The mark as an offer adds it (marks.ts Offer): in the language it sounds like, or with none,
+ * so Keep asks which ("" leaves the field empty); no offer, the mark as it is. */
+export const asOffered = (mark: KeepMark, offer: Offer | null): KeepMark =>
+  offer ? { ...mark, language: offer.language ?? "" } : mark;
 
 /** What Add as a station does while the frequency plays, its window's receiver writing it from then on. */
 export const KEEP_PLAYING = "Adding it as a station writes it down from now on; the sound goes on.";

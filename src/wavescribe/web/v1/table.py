@@ -185,6 +185,7 @@ MODULES = (
     "openapi",
     "plan",
     "radio",
+    "moment",
     "closeup",
     "rds",
     "settings",

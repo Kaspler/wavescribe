@@ -14,7 +14,8 @@ export interface KeepMark {
   mhz: number;
   mode: string | null;
   name?: string | null;
-  /** The language heard there, when the screen can tell; else the stations' default. */
+  /** The language heard there, when the screen can tell; "" to ask which; else the stations'
+   * default. */
   language?: string | null;
   /** broadcast, amateur, utility… (radio/bands.toml). */
   privacy: string;

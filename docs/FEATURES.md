@@ -243,7 +243,10 @@ the short version.
   up to a name the station sends.
 - [A short listen to each find](RADIO.md#listening-for-a-moment) on a receiver that is already
   on, to tell speech from music and, where a speech model that tells languages apart is
-  running already, which language it sounds like; it keeps no words and no sound.
+  running already, which language it sounds like; it keeps no words and no sound. One can be
+  asked for at a frequency, and where it hears speech it offers to add the find as a station in
+  the language it sounds like: Radio's **Listen for a moment**, `POST /api/v1/radio/moment`,
+  `radio moment`.
 - [A receiver's own signals (spurs)](RADIO.md#finding-stations), learnt with no antenna, so
   that scans mark them as its own and keep them out of what was heard: `radio spurs`.
 - [Found](RADIO.md#found), a tab on Radio: every place found or saved, and what is known of it:

@@ -1,4 +1,6 @@
-// Go to a frequency: what a person types, read as MHz, or why it can't be gone to.
+// Go to a frequency: what a person types, read as MHz, or why it can't be gone to; and the same
+// typed into the listening bar's field in kHz, Enter pressed: where it goes, or what the bar says.
+import { inside, page, render, text } from "./render.mjs";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { test } from "node:test";
@@ -281,10 +283,102 @@ test("a bare number stays MHz: the kHz its digits name is offered, never taken, 
   const bar = src("components/NowPlaying.tsx");
   // the bar asks the server whether it is reached, never says the page's own reach line: the
   // server's sentence first, then the offer
-  assert.match(bar, /const g = goTo\(text, \[\], bands, hint\);/);
   // the kHz offered only where a receiver here reaches it (1440 with only an R820T: none)
   assert.match(bar, /const offer = reached\?\.offer;/);
   assert.doesNotMatch(bar, /g\.offer \?\?/);
   assert.match(bar, /barSay\(offered \? `\$\{t\} \$\{offered\}` : t, undefined, goThere\)/);
   assert.match(bar, /\{ label: "Go there", run: \(\) => hearTyped\(`\$\{khz\}k`\) \}/);
+});
+
+/** The element of `type` in a tree a component returned, else null. */
+function findIn(node, type) {
+  if (Array.isArray(node)) {
+    for (const n of node) {
+      const got = findIn(n, type);
+      if (got) return got;
+    }
+    return null;
+  }
+  if (!node || typeof node !== "object") return null;
+  return node.type === type ? node : findIn(node.props?.children, type);
+}
+
+/** The bar's frequency field at 6030 kHz, a receiver there reaching 0.5 to 1766 MHz: a number
+ * typed into it and Enter pressed, as a person does; where the ear is asked to go, and what the
+ * bar says. NowPlaying and TuneField are called by a probe that draws nothing (mount.mjs), so
+ * their own handlers and state run; the input's events are the few fields they read. */
+async function typedInBar(t, typed) {
+  const { mount, settle } = await import("./mount.mjs");
+  const { NowPlaying } = await page("components/NowPlaying.tsx");
+  const { TuneField } = await page("components/TuneField.tsx");
+  const { barSay } = await page("components/barSaid.ts");
+  const { S } = await page("lib/live.ts");
+  const { A } = await page("lib/audio.ts");
+  const was = { manage: S.manage, status: S.status, playing: A.playing, fetch: globalThis.fetch };
+  const at = {
+    mhz: 6.03,
+    mode: "am",
+    squelch_db: null,
+    receiver: "a",
+    kept: null,
+    privacy: "broadcast",
+    band: "sw-49m",
+    retention: "not kept until you keep it",
+    signal_db: -42.5,
+    squelch_open: null,
+    rds: null,
+    started: 1000,
+    stopped: null,
+  };
+  const asked = [];
+  globalThis.fetch = async (url, init) => {
+    const body = init.body ? JSON.parse(init.body) : null;
+    if (`${init.method} ${url}` === "POST /api/v1/radio/ear") asked.push(body.mhz);
+    const answer =
+      url === "/api/v1/radio"
+        ? { bands: [], receivers: [{ id: "a", tunes_mhz: [[0.5, 1766]] }] }
+        : { ...at, mhz: body?.mhz ?? at.mhz };
+    return new Response(JSON.stringify(answer), { status: 200 });
+  };
+  S.manage = {};
+  S.status = { ear: at };
+  A.playing = "ear";
+  const seen = {};
+  const Probe = () => {
+    seen.field = TuneField(findIn(NowPlaying(), TuneField).props);
+    return null;
+  };
+  const bar = await mount(Probe);
+  t.after(async () => {
+    await bar.unmount();
+    barSay("");
+    Object.assign(S, { manage: was.manage, status: was.status });
+    A.playing = was.playing;
+    globalThis.fetch = was.fetch;
+  });
+  const input = () => findIn(seen.field, "input").props;
+  await settle(() => input().onChange({ target: { value: typed } }));
+  assert.equal(input().value, typed);
+  const target = { value: input().value, blur: () => input().onBlur() };
+  await settle(() =>
+    input().onKeyDown({ key: "Enter", preventDefault() {}, currentTarget: target }),
+  );
+  await settle();
+  const said = inside(render(NowPlaying), "span", "np-told").map(text);
+  return { asked, said };
+}
+
+test("typed in the bar's kHz, a bare number in reach as kHz goes to that kHz", async (t) => {
+  assert.deepEqual(await typedInBar(t, "6040"), { asked: [6.04], said: [] });
+});
+
+test("typed in the bar's kHz, 94.1 out of kHz reach goes to 94.1 MHz", async (t) => {
+  assert.deepEqual(await typedInBar(t, "94.1"), { asked: [94.1], said: [] });
+});
+
+test("typed in the bar's kHz, in reach neither way: said, not gone to", async (t) => {
+  const { asked, said } = await typedInBar(t, "0.2");
+  assert.deepEqual(asked, []);
+  assert.equal(said.length, 1);
+  assert.match(said[0], /^Neither 0\.2 kHz nor 0\.2 MHz is in reach/);
 });

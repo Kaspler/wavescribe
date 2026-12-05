@@ -195,6 +195,11 @@ first, unless another program has it or it is set aside.
   in a way that can't be turned into speech here yet (single sideband): you'll hear a garbled
   hiss, not words." A station kept there, the hand tuner and the ear carry the same note
   (`note`).
+- **Listened to for a moment as AM, never single sideband.** A find on medium wave or in a
+  shortwave broadcast band is [listened to for a moment](#listening-for-a-moment) as AM, one
+  9 kHz channel. A find in a single-sideband band (amateur, marine and aircraft radio below
+  30 MHz) never is: heard as AM, its hiss could be taken for speech. Its ladder says the
+  single-sideband note instead, and asking for a moment there is refused (code `ssb`).
 - **The squelch open.** Hear it starts with the squelch open on medium wave, shortwave
   broadcasting, the single-sideband bands and digital bands, as an ordinary radio plays: hiss
   between stations, a weak station under it, a garbled hiss where voice is single sideband. Its
@@ -541,7 +546,13 @@ station, a voice on a channel, a carrier. Then:
   listen yourself. Under them, a quiet **Stay here to learn more** · "B goes there and stays." moves a free receiver there to measure its shape, note when it is on the air
   and [listen for a moment](#listening-for-a-moment) for its name, its sound or a voice (the
   ladder's `stay_teaches`); where it can't or may not listen, it reads **Stay here to see its
-  shape**. Where neither Add as a station nor Hear it is offered (digital radio), it is the one button. **Ignore** (it stays on the scale, just not
+  shape**. Where neither Add as a station nor Hear it is offered (digital radio), it is the one button.
+  A quiet **Listen for a moment** asks a receiver already on it to listen now and says under it,
+  as it goes, what it heard, or why it can't and the way out
+  ([When you ask](#listening-for-a-moment)). Where it heard speech, the offer stands just above
+  **Add as a station**: "Sounds like French. Add it as a station in French?", and Add opens with
+  that language set; with no guess, "Speech heard. Which language is spoken?", and Add asks it.
+  Nothing is added until you press Add. **Ignore** (it stays on the scale, just not
   announced: its hover says so) and, once ignored, **Ignored · Stop ignoring it** sit under it, and **Other finds lately** lists the latest
   others, each a click away. A name on a lane is the frequency followed by the ladder's few
   words ("98.3 · talk", "listening…"), or the name itself once one is sent or given; so are
@@ -582,6 +593,9 @@ A scan works like this:
 3. For FM, a few seconds are recorded of each stretch of the band one receiver hears at once
    (about 2.1 MHz), and every station in it is demodulated at once. Its **RDS** gives the station's name, programme type and radiotext. A station counts once
    its RDS code (PI) has come twice, so noise on an empty channel never names or describes it.
+   The first read waits up to 10 seconds for the receiver to open, as a sweep does. Where no
+   sound came at all, those stations stay unnamed and the scan's warnings say so ("no sound
+   came from the receiver while naming the FM stations at … MHz"); the log says `no_iq`.
 4. Everything found goes to `data/radio/heard.json`, merged with earlier scans. A station not
    heard in a later scan is kept, marked with when it was last heard. Private radio is listed
    with the rest but, by default, held in memory only and never written
@@ -1983,6 +1997,20 @@ type.
   listened to again until it comes in 6 dB stronger or a receiver is moved onto it. The log says each one's start and end (`probe_started`,
   `probe_ended`: listened or stopped), what the detector heard (`probe_heard`), and why none
   starts when one could (`probe_waits`: settling, behind, deaf, or nothing due), as it changes.
+- **When you ask:** asking for a moment's listening to a find (**Listen for a moment** in
+  Selected and under At … MHz on a phone, `POST /api/v1/radio/moment`,
+  [`radio moment`](COMMANDS.md#wavescribe-radio-moment)) puts it first on a receiver whose
+  window takes it in, at that receiver's next chance, even when it isn't due or was too weak to
+  tell; it waits two minutes for that, then says it was missed. If the page gets no answer
+  about it for a while, it stops asking and says so; press **Listen for a moment** again. It
+  goes by the same rules as below: the same receivers, the same kinds, no words or sound kept;
+  what it heard is kept with the find, as a probe's is. Where no receiver takes it in, or none
+  is free, it says so and the way there (put a free receiver on it, or Hear it); it never moves
+  one. What it heard is said as on the find (`GET /api/v1/radio/moment?mhz=`), and where
+  it heard speech and the find isn't one of your stations, with the offer: "Sounds like French.
+  Add it as a station in French?", or with no guess "Speech heard. Which language is spoken?".
+  Adding is yours to do, and with no guess it asks the language first. A kind of radio you
+  haven't confirmed you may listen to shows its sentence to tick first, never ticked for you.
 - **Where:** only on a receiver that is on already and either free or writing stations: a
   receiver writing stations lends the window it holds for them, and the find is taken from it
   with no retune, so its stations lose nothing. Never on one tuned by hand, under Now playing,
@@ -1992,7 +2020,11 @@ type.
   falls behind (its stations always come first).
 - **What:** it listens to broadcast radio and radio amateurs; to aircraft and ship radio, and to
   walkie-talkies, business radio and unlisted frequencies, only once you have confirmed you may
-  listen to that kind; never to digital radio, data bursts or a digital block. On those it
+  listen to that kind; never to digital radio, data bursts or a digital block, nor in a
+  single-sideband band. Medium wave and shortwave broadcasting are heard as AM, one 9 kHz
+  channel. A look around doesn't go to shortwave yet, so a shortwave find is listened to only
+  through a receiver you put on that window yourself (on Radio, Stay here), or when you ask.
+  On those it
   learns whether someone speaks or music plays and, where someone speaks and a speech model
   that tells languages apart is running already, the language it sounds like: a guess, never
   the station's language.
@@ -2016,7 +2048,8 @@ type.
   lets Wavescribe hear it.
 
 What it costs on an M1 Max: about 0.55 s of one core for an FM probe (7 % of a core while it
-runs, the RDS decoder included), 0.3 s for a narrow one, 7 ms for the detector, and 17 MB once
+runs, the RDS decoder included), 0.3 s for a narrow one, 0.16 s for an AM one on shortwave
+(2 % of a core; measured on the stand-in receiver, not on air), 7 ms for the detector, and 17 MB once
 for the detector's model; at most one probe every 20 seconds or so on each receiver while
 finds are new, then a few an hour. Telling a language costs no memory more (the model is loaded
 already) and a moment of the speech model's time; how long wasn't measured.

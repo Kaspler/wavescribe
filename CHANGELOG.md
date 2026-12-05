@@ -34,6 +34,20 @@ What changed in Wavescribe, newest first, by theme. The guides say how each part
 - A scan of everything covers 24 to 1766 MHz, and a look around doesn't go below 24 MHz yet.
 - Single sideband, which most amateur, marine and aircraft voices below 30 MHz use, isn't
   demodulated yet: it gives a garbled hiss, not words.
+- A receiver no longer listens for a moment to a find in a single-sideband band: heard as AM,
+  its hiss could be taken for speech. The find says the single-sideband note instead.
+- A find on medium wave or shortwave broadcasting is listened to for a moment as AM, one 9 kHz
+  channel, on a receiver whose window takes it in. A look around doesn't go to shortwave yet:
+  a receiver you put there, or asking, is the way.
+- You can ask for a moment's listening to a signal (`POST /api/v1/radio/moment`,
+  `radio moment`): it says speech, music or neither, and with speech offers to add it, "Sounds
+  like French. Add it as a station in French?", or "Speech heard. Which language is spoken?"
+  with no guess. Nothing is added, and no words or sound are kept; what it heard is kept with
+  the find, as a probe's is. A find's ladder carries the same offer. It listens through a
+  receiver, so it waits for the terms of use as they are now, as other new starts do.
+- On Radio, a find that speaks shows its offer above **Add as a station**, and Add opens in
+  the language it sounds like, or asks which. **Listen for a moment**, under a find or a
+  frequency, asks for one there and says what it heard as it goes, or why it can't.
 - Tested on one V4L with a few metres of wire on its whip: two strong shortwave broadcasters
   came out as text; weaker ones gave fragments or nothing. What wasn't tested is in
   [RADIO.md](docs/RADIO.md#medium-wave-and-shortwave).
@@ -186,6 +200,9 @@ What changed in Wavescribe, newest first, by theme. The guides say how each part
 
 ### Faster and fixed
 
+- A scan naming FM stations waits up to 10 seconds for the receiver to open, as a sweep does,
+  instead of 5, so a slow open no longer leaves a stretch of stations unnamed. Where no sound
+  came at all, the scan's warnings say which stations stay unnamed, and the log says `no_iq`.
 - Commands start faster: scipy's FFT loads only when it is first needed.
 - A short listen to a find may say which language it sounds like, where a speech model that
   tells languages apart already runs: a guess, never the station's language. It never loads a

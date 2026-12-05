@@ -64,6 +64,7 @@ def test_each_radio_read_answers_and_fits_its_schema(node: Running) -> None:
         "/radio/scans": "?lo=87.5&hi=108",
         "/radio/marks": "?lo=87.5&hi=108",
         "/radio/antenna_reach": "?kind=rod&size_cm=52&place=indoors",
+        "/radio/moment": "?mhz=92.4",
         "/receivers/{id}/closeup": "?lo=91.5&hi=92.5",  # A, opened by its waterfall's GET first
     }
     got = []

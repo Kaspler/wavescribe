@@ -33,6 +33,7 @@ POST /radio/ear/keep | receiver |
 POST /radio/ear/take | - | a setting; nothing opens
 DELETE /radio/ear | - | stops
 POST /radio/ear/scan | receiver |
+POST /radio/moment | receiver |
 DELETE /radio/ear/scan | - | stops
 POST /radio/ear/scan/lockout | - | a channel skipped in a scan already running
 DELETE /radio/marks/{id} | - | kept on this machine; no receiver

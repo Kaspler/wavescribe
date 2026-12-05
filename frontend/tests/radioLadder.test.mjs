@@ -458,3 +458,50 @@ test("Stay here says what staying would learn, from the ladder's stay_teaches; r
     assert.deepEqual(l.rungs[0].waits, { reason, words });
   }
 });
+
+const SAYS_FR = "Sounds like French. Add it as a station in French?";
+const ASKS = "Speech heard. Which language is spoken?";
+const speaking = (offer) => ({
+  ...LAD,
+  status: { id: "learning", words: "Heard; still learning", try: null },
+  offer,
+});
+
+test("a find that speaks offers itself in the server's words, never added by itself", async () => {
+  assert.deepEqual(ladderOf(speaking({ language: "fr", words: SAYS_FR })).offer, {
+    language: "fr",
+    words: SAYS_FR,
+  });
+  assert.deepEqual(ladderOf(speaking({ language: null, words: ASKS })).offer, {
+    language: null,
+    words: ASKS,
+  });
+  assert.equal(ladderOf(speaking({ language: "fr" })).offer, null, "no words: nothing to say");
+  assert.equal(ladderOf(LAD).offer, null, "an older server: no offer");
+  const { buttons, selected, inside, text } = await import("./radioDrawn.mjs");
+  const lad = speaking({ language: "fr", words: SAYS_FR });
+  const [m] = parseMarks({
+    marks: [mark(1, 6.1, { band: "sw-49m", kind: "narrow", width_hz: 9000 }, lad)],
+  }).marks;
+  const at = selected({ t: "mark", id: 1, mhz: 6.1 }, [], undefined, { marks: [m], looks: {} });
+  assert.deepEqual(inside(at, "p", "rd-offer").map(text), [SAYS_FR]);
+  assert.ok(buttons(at).includes("Add as a station…"), "Add is the one act it offers");
+  assert.ok(buttons(at).includes("Listen for a moment"));
+  // added already: no offer, and nothing to listen for
+  const kept = selected({ t: "mark", id: 1, mhz: 6.1 }, [], undefined, {
+    marks: [m],
+    looks: {},
+    kept: [{ id: "six", name: "Six", kind: "sdr", running: true, privacy: "broadcast" }],
+    keptMhz: { six: 6.1 },
+  });
+  assert.deepEqual(inside(kept, "p", "rd-offer"), []);
+  assert.ok(!buttons(kept).includes("Listen for a moment"));
+});
+
+test("Add from an offer goes through Keep with its language, or asks which", async () => {
+  const { asOffered } = await import("../src/radio/keepMark.ts");
+  const mk = { mhz: 6.1, mode: "am", privacy: "broadcast", band: "49 m" };
+  assert.equal(asOffered(mk, { language: "fr", words: SAYS_FR }).language, "fr");
+  assert.equal(asOffered(mk, { language: null, words: ASKS }).language, "", "asked in Keep");
+  assert.equal(asOffered(mk, null), mk, "no offer: Keep as it was");
+});

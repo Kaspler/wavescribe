@@ -501,6 +501,24 @@ around** does: with every free receiver set to look around, or only those named
 | `--stop` | stop the look around |
 | `--json` | the answer, as JSON |
 
+### `wavescribe radio moment`
+
+`radio moment MHZ` asks the Wavescribe running in this home to listen to a signal for a moment
+([RADIO.md](RADIO.md#listening-for-a-moment)): a receiver whose window takes it in, on already
+and free or writing stations, listens to it at its next chance, with no retune. It waits for
+that, a minute at most, and prints what it heard: speech, music or neither, and with speech the
+offer, "Sounds like French. Add it as a station in French?" where a speech model that tells
+languages apart is loaded already, else "Speech heard. Which language is spoken?". The ask goes
+on for two minutes at home, so one not heard within the minute may still be heard after. Nothing
+is added, and no words or sound are kept; what it heard is kept with the find, as a probe's is.
+Adding it stays yours, on Radio or with `stations`. Exit code 1 when it wasn't heard, or was
+refused: single sideband, digital radio, a kind not confirmed for listening, listening paused,
+no receiver there, or none free, each said with its way out.
+
+| Option | What it does |
+|---|---|
+| `--json` | what it heard, as JSON |
+
 ### `wavescribe radio take`
 
 `radio take` says whether hearing asks before it takes a receiver from what it runs;

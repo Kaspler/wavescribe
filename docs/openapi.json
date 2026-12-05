@@ -15506,6 +15506,30 @@
                                   "voice",
                                   "shape"
                                 ]
+                              },
+                              "offer": {
+                                "type": [
+                                  "object",
+                                  "null"
+                                ],
+                                "properties": {
+                                  "language": {
+                                    "type": [
+                                      "string",
+                                      "null"
+                                    ],
+                                    "description": "the language it sounds like, a guess to add it in; null: none, so ask which"
+                                  },
+                                  "words": {
+                                    "type": "string",
+                                    "description": "Sounds like French. Add it as a station in French?, or with no guess, Speech heard. Which language is spoken?"
+                                  }
+                                },
+                                "description": "once speech was heard there and it isn't one of your stations: what adding it offers, never done by itself",
+                                "required": [
+                                  "language",
+                                  "words"
+                                ]
                               }
                             },
                             "description": "how far it has been identified, each rung saying what its evidence allows or why it waits",
@@ -19179,6 +19203,358 @@
         ],
         "x-refusals": [
           "bad_request"
+        ]
+      }
+    },
+    "/api/v1/radio/moment": {
+      "post": {
+        "operationId": "ask_moment",
+        "summary": "Listen to a signal for a moment and say what it is",
+        "tags": [
+          "radio"
+        ],
+        "x-scope": "control",
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Listen to a signal for a moment and say what it is",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "moment": {
+                      "type": "object",
+                      "properties": {
+                        "mhz": {
+                          "type": "number",
+                          "description": "the frequency asked for, in MHz"
+                        },
+                        "receiver": {
+                          "type": [
+                            "string",
+                            "null"
+                          ],
+                          "description": "the receiver whose window it is heard through, as the ask found it"
+                        },
+                        "state": {
+                          "type": "string",
+                          "description": "waiting (for the receiver's next chance, within seconds), listening, heard, missed (not heard within two minutes: ask again), or none (nothing asked there)",
+                          "enum": [
+                            "waiting",
+                            "listening",
+                            "heard",
+                            "missed",
+                            "none"
+                          ]
+                        },
+                        "words": {
+                          "type": [
+                            "string",
+                            "null"
+                          ],
+                          "description": "how it stands, or what it heard, in the person's words"
+                        },
+                        "speech": {
+                          "type": [
+                            "boolean",
+                            "null"
+                          ],
+                          "description": "once heard: whether someone spoke"
+                        },
+                        "music": {
+                          "type": [
+                            "boolean",
+                            "null"
+                          ],
+                          "description": "once heard: whether music played"
+                        },
+                        "sounds_like": {
+                          "type": [
+                            "string",
+                            "null"
+                          ],
+                          "description": "once heard: the language the speech sounds like, a guess, never the station's"
+                        },
+                        "telling": {
+                          "type": "boolean",
+                          "description": "the language of what it heard is still being told: read again for it"
+                        },
+                        "offer": {
+                          "type": [
+                            "object",
+                            "null"
+                          ],
+                          "properties": {
+                            "language": {
+                              "type": [
+                                "string",
+                                "null"
+                              ],
+                              "description": "the language it sounds like; null: none, so ask which"
+                            },
+                            "words": {
+                              "type": "string"
+                            }
+                          },
+                          "description": "once speech was heard and it isn't one of your stations: what adding it offers, never done by itself",
+                          "required": [
+                            "language",
+                            "words"
+                          ]
+                        }
+                      },
+                      "description": "a moment's listening asked for at a frequency, as it goes",
+                      "required": [
+                        "mhz",
+                        "receiver",
+                        "state",
+                        "words",
+                        "speech",
+                        "music",
+                        "sounds_like",
+                        "telling",
+                        "offer"
+                      ]
+                    }
+                  },
+                  "required": [
+                    "moment"
+                  ]
+                },
+                "example": {
+                  "moment": {
+                    "mhz": 9.6,
+                    "receiver": "a",
+                    "state": "waiting",
+                    "words": "A receiver here listens to it for a moment soon.",
+                    "speech": true,
+                    "music": false,
+                    "sounds_like": "fr",
+                    "telling": false,
+                    "offer": {
+                      "language": "fr",
+                      "words": "Sounds like French. Add it as a station in French?"
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "default": {
+            "description": "a refusal (docs/API.md#refusals)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Refusal"
+                }
+              }
+            }
+          }
+        },
+        "description": "A receiver whose window takes the frequency in, on already and free or writing stations, listens to it at its next chance (no retune): about 8 seconds of sound, 16 at most, then `GET` says what it heard. Each refusal says the way out.\n\nRefusal codes: `acknowledge`, `not_given`, `digital`, `ssb`, `no_sound`, `cant_hear`, `not_covered`, `busy`, `paused`, `terms`.",
+        "x-refusals": [
+          "acknowledge",
+          "not_given",
+          "digital",
+          "ssb",
+          "no_sound",
+          "cant_hear",
+          "not_covered",
+          "busy",
+          "paused",
+          "terms"
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "mhz": {
+                    "type": "number",
+                    "description": "a frequency in MHz",
+                    "minimum": 0,
+                    "example": 145.5
+                  }
+                },
+                "required": [
+                  "mhz"
+                ]
+              }
+            }
+          }
+        }
+      },
+      "get": {
+        "operationId": "get_moment",
+        "summary": "How a moment's listening asked for goes, and what it heard",
+        "tags": [
+          "radio"
+        ],
+        "x-scope": "control",
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "How a moment's listening asked for goes, and what it heard",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "moment": {
+                      "type": "object",
+                      "properties": {
+                        "mhz": {
+                          "type": "number",
+                          "description": "the frequency asked for, in MHz"
+                        },
+                        "receiver": {
+                          "type": [
+                            "string",
+                            "null"
+                          ],
+                          "description": "the receiver whose window it is heard through, as the ask found it"
+                        },
+                        "state": {
+                          "type": "string",
+                          "description": "waiting (for the receiver's next chance, within seconds), listening, heard, missed (not heard within two minutes: ask again), or none (nothing asked there)",
+                          "enum": [
+                            "waiting",
+                            "listening",
+                            "heard",
+                            "missed",
+                            "none"
+                          ]
+                        },
+                        "words": {
+                          "type": [
+                            "string",
+                            "null"
+                          ],
+                          "description": "how it stands, or what it heard, in the person's words"
+                        },
+                        "speech": {
+                          "type": [
+                            "boolean",
+                            "null"
+                          ],
+                          "description": "once heard: whether someone spoke"
+                        },
+                        "music": {
+                          "type": [
+                            "boolean",
+                            "null"
+                          ],
+                          "description": "once heard: whether music played"
+                        },
+                        "sounds_like": {
+                          "type": [
+                            "string",
+                            "null"
+                          ],
+                          "description": "once heard: the language the speech sounds like, a guess, never the station's"
+                        },
+                        "telling": {
+                          "type": "boolean",
+                          "description": "the language of what it heard is still being told: read again for it"
+                        },
+                        "offer": {
+                          "type": [
+                            "object",
+                            "null"
+                          ],
+                          "properties": {
+                            "language": {
+                              "type": [
+                                "string",
+                                "null"
+                              ],
+                              "description": "the language it sounds like; null: none, so ask which"
+                            },
+                            "words": {
+                              "type": "string"
+                            }
+                          },
+                          "description": "once speech was heard and it isn't one of your stations: what adding it offers, never done by itself",
+                          "required": [
+                            "language",
+                            "words"
+                          ]
+                        }
+                      },
+                      "description": "a moment's listening asked for at a frequency, as it goes",
+                      "required": [
+                        "mhz",
+                        "receiver",
+                        "state",
+                        "words",
+                        "speech",
+                        "music",
+                        "sounds_like",
+                        "telling",
+                        "offer"
+                      ]
+                    }
+                  },
+                  "required": [
+                    "moment"
+                  ]
+                },
+                "example": {
+                  "moment": {
+                    "mhz": 9.6,
+                    "receiver": "a",
+                    "state": "heard",
+                    "words": "Speech; it sounds like French.",
+                    "speech": true,
+                    "music": false,
+                    "sounds_like": "fr",
+                    "telling": false,
+                    "offer": {
+                      "language": "fr",
+                      "words": "Sounds like French. Add it as a station in French?"
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "default": {
+            "description": "a refusal (docs/API.md#refusals)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Refusal"
+                }
+              }
+            }
+          }
+        },
+        "description": "Refusal codes: `not_given`.",
+        "parameters": [
+          {
+            "name": "mhz",
+            "in": "query",
+            "required": true,
+            "description": "the frequency asked for (MHz)",
+            "schema": {
+              "type": "number",
+              "minimum": 0
+            }
+          }
+        ],
+        "x-refusals": [
+          "not_given"
         ]
       }
     },
