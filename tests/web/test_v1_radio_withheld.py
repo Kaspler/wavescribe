@@ -30,7 +30,7 @@ from tests.support.look import radio  # noqa: F401 (a fixture)
 from tests.support.pipeline import result
 from tests.support.radio import A, B, radio_app, sky, stations  # noqa: F401 (sky: a fixture)
 from tests.support.receivers import file_with
-from tests.support.v1 import TOKEN_EVERY_S, call, token
+from tests.support.v1 import TOKEN_EVERY_S, Unlimited, call, token
 from tests.support.wait import wait_for
 from wavescribe import admin, refusal
 from wavescribe.radio import bandplan, confirmations, found, marking, receiver, service
@@ -1171,6 +1171,7 @@ def test_no_token_s_request_confirms_a_kind_of_radio(
 def test_a_station_of_a_kind_a_token_isn_t_given_is_none_to_it_and_none_is_made(
     tmp_path: Path,
     sky: Path,  # noqa: F811 (the fixture, imported above)
+    monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     """To a token given broadcast radio only, making a walkie-talkie station, by tuning or by
     adding it, is refused (not_given) and nothing is made. One made by a token given every kind
@@ -1180,6 +1181,7 @@ def test_a_station_of_a_kind_a_token_isn_t_given_is_none_to_it_and_none_is_made(
     try:
         admin, control = token(r, "admin"), token(r, "control")
         every = token(r, "control", all_kept=True)
+        monkeypatch.setattr(r.server, "api_limits", Unlimited(), raising=False)  # not the rate
         assert call(r, "POST", "/radio/confirmations/private/listen", admin)[0] == 200
         assert call(r, "POST", "/receivers/b/move", admin, body={"center_mhz": 446.1})[0] == 200
         wait_for(lambda: r.app.running() == {"valley"})

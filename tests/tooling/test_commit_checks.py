@@ -770,7 +770,7 @@ def test_the_package_page_lists_exactly_the_locked_packages(repo):
 
 
 def test_a_device_product_or_an_issue_number_is_caught(repo):
-    stage(repo, {"tests/test_x.py": 'NAME = "Someone\'s AirPods"\n# kept (B403)\nB49 = 1\n'})
+    stage(repo, {"tests/test_x.py": 'NAME = "Someone\'s AirPods"\n# kept (B999)\nB49 = 1\n'})
     problems = cc.check_public_words(repo)
     assert len(problems) == 2
     assert "tests/test_x.py:1" in problems[0] and "product" in problems[0]

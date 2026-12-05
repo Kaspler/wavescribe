@@ -23,10 +23,10 @@ from tests.support.elsewhere import ElsewhereConnection
 from tests.support.feed import finish, transcribed
 from tests.support.microphone_home import HOOK, PUSH, SPOKEN, Home
 from tests.support.sound import StandIn
-from tests.support.v1 import audited, call, token
+from tests.support.v1 import Held, Unlimited, audited, call, token
 from tests.support.wait import wait_for
 from wavescribe.radio import bandplan
-from wavescribe.web.v1.table import ROUTES
+from wavescribe.web.v1.table import RATE_BURST, ROUTES
 
 ROWS = Path(__file__).with_name("microphone_kept.txt")
 ELSEWHERE = {"X-Forwarded-For": "192.0.2.7"}  # through a proxy: another machine's request
@@ -61,8 +61,10 @@ def stand_in(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> StandIn:
 
 
 @pytest.fixture
-def home(tmp_path: Path, stand_in: StandIn):
+def home(tmp_path: Path, stand_in: StandIn, monkeypatch: pytest.MonkeyPatch):
     r = Home(tmp_path / "here", let_out=False)
+    # More calls than a token's burst: the ways out are tested here, not the rate.
+    monkeypatch.setattr(r.server, "api_limits", Unlimited(), raising=False)
     words = r.heard()  # the desk runs, a line written down and its alert raised
     try:
         yield r, words
@@ -471,6 +473,24 @@ def test_a_kept_microphone_answers_as_an_unknown_station(home) -> None:
         if not (got := as_unknown(r, x.method, x.path, tok, body, far)).startswith("as unknown")
     ]
     assert differ == [], "\n".join(differ)
+
+
+def test_a_spent_allowance_answers_the_desk_as_an_unknown_station(
+    home, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """A token that has spent its allowance is refused the same on the desk as on an id no
+    station has, sentence and all: the rate is checked before the station is looked up."""
+    r, _ = home
+    monkeypatch.setattr(r.server, "api_limits", Held())  # its allowance doesn't come back
+    far = token(r, "admin", remote=True)
+    spent = [call(r, "GET", "/stations", far, headers=ELSEWHERE)[0] for _ in range(RATE_BURST)]
+    assert spent == [200] * RATE_BURST
+    refused = {"not_a_field": True, "name": 7}  # a body the route refuses
+    for method, path, body in (
+        ("POST", "/stations/{id}/translate-later", refused),
+        ("GET", "/stations/{id}", None),
+    ):
+        assert as_unknown(r, method, path, far, body, True) == "as unknown, 429 slow_down", path
 
 
 @pytest.mark.parametrize("group", list(GROUPS))

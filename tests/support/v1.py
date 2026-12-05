@@ -56,3 +56,11 @@ class Unlimited(Limiter):
 
     def take(self, *args: Any, **kwargs: Any) -> float:
         return 0.0
+
+
+class Held(Limiter):
+    """The API's limiter with its clock held still (``server.api_limits``): a token's allowance
+    is the burst, and once spent it stays spent."""
+
+    def take(self, token: str, kind: str = "call", **kwargs: float) -> float:
+        return super().take(token, kind, **{**kwargs, "now": 0.0})

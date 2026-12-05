@@ -362,11 +362,19 @@ def test_other_machines_get_only_so_many_connections(monkeypatch) -> None:
     monkeypatch.setattr(web, "MAX_REMOTE_REFUSALS", 1)
     server, hub = idle_server(behind_proxy=True)  # every connection is another machine's
     server.public_read = True  # read without a token: this is about connections
+    let_go, closed = server.shutdown_request, []  # those the server let go of: no longer counted
+
+    def recorded(conn: socket.socket) -> None:
+        let_go(conn)
+        closed.append(conn)
+
+    monkeypatch.setattr(server, "shutdown_request", recorded)
     own, own_hub = idle_server()
     try:
         held = [socket.create_connection(server.server_address) for _ in range(2)]
         status, body = request(server, "GET", "/api/state")
         assert status == 503 and b"too many connections" in body
+        wait_for(lambda: closed, what="the refused connection is still counted")
         turned_away = socket.create_connection(server.server_address)  # yet to be told
         with pytest.raises(ConnectionError):  # no thread, no answer
             request(server, "GET", "/api/state")
