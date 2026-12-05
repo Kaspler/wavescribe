@@ -1493,6 +1493,8 @@ export interface SetSetupWhere {
   };
   answer: {
     country?: string | null;
+    finds_not_kept?: number;
+    says?: string | null;
   };
 }
 
@@ -3527,6 +3529,9 @@ export interface SetRegion {
   answer: {
     region: string;
     region_source?: string;
+    finds_not_kept?: number;
+    /** what the change did to what was found */
+    says?: string | null;
   };
 }
 

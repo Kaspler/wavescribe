@@ -151,11 +151,19 @@ def test_each_channel_of_a_watch_takes_the_class_its_own_edges_reach() -> None:
     # Digital services start at 380 MHz: a 12.5 kHz channel at 379.9875 MHz stays clear of
     # them, a 30 kHz one reaches in, whatever the region.
     near = SdrDevice("c", "00001234", 379_600_000, 30.0, RATE)
-    d = {"id": "w", "language": "en", "device": "c", "watch": [379.9, 379.99], "acknowledge": True}
+    d = {"id": "w", "language": "en", "device": "c", "watch": [379.985, 379.99]}
+    d["acknowledge"] = True
     assert build_station(d, "test", {"c": near}, "cept").privacy == "private"
     wide = build_station({**d, "channel_khz": 30}, "test", {"c": near}, "cept")
     assert wide.privacy == "digital" and wide.sdr is not None
     assert wide.sdr.policed("2") == (379_987_500, 30_000)
+    # With private radio's channels below it in the window, the watch is private radio's: the
+    # stricter of the two for keeping and showing (``stricter_kind``).
+    wider = build_station(
+        {**d, "watch": [379.9, 379.99], "channel_khz": 30}, "test", {"c": near}, "cept"
+    )
+    assert wider.privacy == "private" and wider.sdr is not None
+    assert wider.sdr.policed("2") == (379_900_000, 30_000)
 
 
 @pytest.mark.parametrize("spec", [446.1, [446.0], [446.0, "446.2"], [446.0, True], {"a": 1}])

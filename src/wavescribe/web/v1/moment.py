@@ -68,11 +68,13 @@ REFUSALS = (
 
 
 def _freq(call: Call, mhz: object) -> int:
-    """The frequency asked about, in Hz, once this token may be given its kind of radio."""
+    """The frequency asked about, in Hz, once this token may be given the kind a moment there
+    listens as (``moment.kind_at``: a find's own, held and shown under, else the place's)."""
     hz = _hz(mhz)
     if hz is None or hz <= 0:
         raise Refused(400, "bad_request", "bad request: mhz must be a frequency in MHz")
-    given.aimed(_classes(call), hz, call.app.radio.region()[0])
+    kind = moment.kind_at(call.app.marks, hz)
+    given.aimed(_classes(call), hz, call.app.radio.region()[0], kind=kind)
     return hz
 
 

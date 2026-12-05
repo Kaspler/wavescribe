@@ -78,7 +78,16 @@ Utterance fields:
   know is handled as `private`. Once a sender states a stricter class, the station is handled
   by it from then on. On the receiving machine, `privacy` on a remote station in
   `stations.toml` (pulled or `remote = "push"`) sets the least strict class its text gets:
-  what the sender says can make it stricter, never looser.
+  what the sender says can make it stricter, never looser. Private radio is the stricter of
+  private and digital: a station set private stays private when its sender says digital. What
+  was kept leaves only where both the class it was heard under and its station's class now
+  may, so text kept before a station became stricter goes by the stricter class; what an
+  earlier version kept of a remote station classed digital, with no class or as digital, goes
+  only where private radio may, and an alert kept so stays here as private radio's does.
+  An alert raised now on such a station, whose sender said nothing of its kind or said
+  digital, stays here too unless private radio may be sent out. No line or alert kept here is removed, and the class a line was kept under is not
+  rewritten: how long text is kept stays the class it was heard under's. A delivery of an
+  alert that now stays here, still waiting for a webhook or a push, is let go unsent.
 
 ```json
 {
@@ -730,7 +739,8 @@ event whose id would land on any other station here is refused. A pushed station
 isn't known takes events from any push token: one pushed to an older version, which didn't keep
 the token, and one whose token was revoked (revoking a push token frees the stations it made).
 Such an event's privacy class holds for its own line only when it is stricter than the
-station's, never looser, and the station's own class never changes. Only the token that made a
+station's, never looser (a line it says is private stays private on a station classed digital),
+and the station's own class never changes. Only the token that made a
 station gives it its class. One push token can make 25 stations, whatever name its batches give
 their place; a pushed station whose token isn't known counts toward the 25 of every push token
 whose batches give the place its id begins with. All pushed stations together are at most 100.

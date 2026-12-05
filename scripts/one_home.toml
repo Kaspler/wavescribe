@@ -99,3 +99,18 @@ fixes = [
 allowed = "The route in a comment, and in the page's tests."
 bad = 'await v1("POST", "/api/v1/radio/confirmations/{kind}/{act}", ask);'
 fine = 'await confirmKind(kind, "listen");'
+
+[[job]]
+name = "which kind of radio is the stricter"
+home = ["src/wavescribe/radio/bandplan.py"]
+under = ["src/wavescribe/"]
+suffixes = [".py"]
+pattern = '''\bSTRICTNESS\b|\blisted_after\(|\bPRIVACY\.index\(|\b(?:max|min)\([^)]*(?:privacy|kind|PRIVACY\.index)|key=(?:bandplan\.)?PRIVACY\.index,?\s*$|PRIVACY\.index\)\s*\['''
+why = "Digital radio comes after private radio in the list of kinds, but private radio is the stricter for keeping, showing and giving: ranking kinds by their place in a list let digital radio's rules cover what private radio said."
+fixes = [
+  "`bandplan.stricter_kind(a, b)`: the stricter of two kinds; fold it over more.",
+  "To ask whether `a` is stricter than `b`: `a != b and stricter_kind(a, b) == a`.",
+]
+allowed = "`PRIVACY` to list the kinds or check one is a kind, and `sorted(..., key=PRIVACY.index)` to show them in order (radio/policies.py, radio/scope.py), never its first or last as the strictest."
+bad = "return max(said, station.privacy_set or said, key=PRIVACY.index)"
+fine = "return stricter_kind(said, station.privacy_set or said)"

@@ -903,7 +903,8 @@ class Outputs:
         """The alerts an earlier run left in the outbox, by output and oldest first, and when
         each output's next try was planned. Words that may no longer leave this machine (the
         station is gone, or its class of radio stopped being exported) are taken out, in the
-        row too: the alert still goes, the words don't."""
+        row too: the alert still goes, the words don't. One heard only on kinds whose alerts
+        stay here (``Exports.stays``) is let go unsent, as a new one is never sent."""
         left: dict[str, list[tuple[dict[str, Any], _Waiting]]] = {}
         not_before: dict[str, float] = {}
         if self.store is None:
@@ -914,31 +915,34 @@ class Outputs:
             log.exception("could not read the alerts that were waiting for outputs")
             return left, not_before
         leaving = self.policies.now().exports(self._stations().values())
-        unreadable = []
+        let_go = []
         for row in rows:
             try:
                 ev = json.loads(row["event"])
             except ValueError:
                 ev = None
             if not isinstance(ev, dict) or ev.get("type") != "alert":
-                unreadable.append(row["delivery_id"])
+                let_go.append(row["delivery_id"])
                 continue
             ev["delivery_id"] = row["delivery_id"]
             waiting = _Waiting(
                 row["raised_at"], attempts=row["attempts"], stored=True, after_restart=True
             )
-            if row["privacy"] is not None:
-                ids = [s.get("id") for s in ev.get("stations") or [] if isinstance(s, dict)]
-                if not leaving.quotes({"stations": ids, "privacy": row["privacy"]}):
-                    ev = _unquoted(ev)
-                    self._keep(row["output_id"], ev, waiting, None, row["first_at"])
-                    if not waiting.stored:  # the row couldn't be rewritten: it goes
-                        self.forget([row["delivery_id"]])
+            ids = [s.get("id") for s in ev.get("stations") or [] if isinstance(s, dict)]
+            if leaving.stays({"stations": ids, "privacy": row["privacy"] or ()}):
+                let_go.append(row["delivery_id"])
+                continue
+            judged = {"stations": ids, "privacy": row["privacy"]}
+            if row["privacy"] is not None and not leaving.quotes(judged):
+                ev = _unquoted(ev)
+                self._keep(row["output_id"], ev, waiting, None, row["first_at"])
+                if not waiting.stored:  # the row couldn't be rewritten: it goes
+                    self.forget([row["delivery_id"]])
             left.setdefault(row["output_id"], []).append((ev, waiting))
             not_before[row["output_id"]] = max(
                 not_before.get(row["output_id"], 0.0), row["next_at"]
             )
-        self.forget(unreadable)
+        self.forget(let_go)
         return left, not_before
 
     def _keep(

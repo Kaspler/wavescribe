@@ -236,12 +236,24 @@ def test_outputs_send_nothing_from_radio_that_stays_here() -> None:
     )
     outs.on_utterance({**UTTERANCE, "station": "p"})
     outs.on_alert({**ALERT, "stations": ["p"]}, "high", "Corte de água", {"en": "Water cut"})
+    # Aircraft and ship radio's alerts stay here too until the person confirms they may leave:
+    # a broadcast line sent after them is all that goes.
+    outs.on_utterance({**UTTERANCE, "text": "Bom dia"})
     wait_for(lambda: len(rec.requests) == 1)
-    body = rec.json(0)
-    sent = rec.requests[0][1].decode()
-    assert body["type"] == "alert" and body["rule"] == "water"
-    assert "água" not in sent and "Water cut" not in sent and "audio" not in sent
+    assert [u["text"] for u in rec.json(0)["events"]] == ["Bom dia"]
     outs.close()
+
+
+def test_an_alert_s_words_leave_only_where_its_kind_and_its_station_s_may() -> None:
+    """An alert kept as digital radio's on a station that is private radio's now: with private
+    radio let out and digital radio not, its words stay here, by the kind it was kept under, as
+    much as by its station's now."""
+    leaving = bandplan.Exports(
+        frozenset({"p"}), frozenset({"broadcast", "private"}), kinds=frozenset({("p", "private")})
+    )
+    alert = {"stations": ["p"], "privacy": ["digital"], "quote": "Corte de água"}
+    assert not leaving.quotes(alert)
+    assert leaving.quotes({**alert, "privacy": ["private"]})
 
 
 def test_outputs_send_no_words_they_cannot_place() -> None:

@@ -196,9 +196,10 @@ first, unless another program has it or it is set aside.
   hiss, not words." A station kept there, the hand tuner and the ear carry the same note
   (`note`).
 - **Listened to for a moment as AM, never single sideband.** A find on medium wave or in a
-  shortwave broadcast band is [listened to for a moment](#listening-for-a-moment) as AM, one
-  9 kHz channel. A find in a single-sideband band (amateur, marine and aircraft radio below
-  30 MHz) never is: heard as AM, its hiss could be taken for speech. Its ladder says the
+  shortwave broadcast band is [listened to for a moment](#listening-for-a-moment) as AM, on
+  the band's own AM channel (9 kHz wide; 10 kHz on medium wave in the Americas). A find in a
+  single-sideband band (amateur, marine and aircraft radio below 30 MHz) never is: heard as
+  AM, its hiss could be taken for speech. Its ladder says the
   single-sideband note instead, and asking for a moment there is refused (code `ssb`).
 - **The squelch open.** Hear it starts with the squelch open on medium wave, shortwave
   broadcasting, the single-sideband bands and digital bands, as an ordinary radio plays: hiss
@@ -820,9 +821,10 @@ where a receiver here reaches that low:
   ↑ or ↓ (half a window), or Page Up and Page Down (band by band: to the middle of the next band
   above or below, digital ones included). It goes when you let go, or once the keys rest. Its
   window and its lane glide there in under half a second (at once where your Mac asks for reduced
-  motion); one you drag follows the pointer. ⇧↑ and ⇧↓ there step what you hear by ten, as they
-  do anywhere on the page while something plays. A receiver one of your stations is pinned to has a pin
-  by its window on the scale; its tip, and the line beside it while it has the keys, say why it
+  motion); one you drag follows the pointer. ⇧↑ and ⇧↓ there step what you hear by ten, and ⌥↑
+  and ⌥↓ go to the next signal, as they do anywhere on the page while something plays; with
+  nothing playing, it says so and names these keys. A receiver one of your stations is pinned to
+  has a pin by its window on the scale; its tip, and the line beside it while it has the keys, say why it
   resists: a move that would stop that station asks first. The shortcuts list (`?`) names the
   map's keys under *Radio, on the map*: these, a digit for Go to, and + − 0 for the zoom (of the
   close-up, while one is open). With a
@@ -2011,6 +2013,11 @@ type.
   Add it as a station in French?", or with no guess "Speech heard. Which language is spoken?".
   Adding is yours to do, and with no guess it asks the language first. A kind of radio you
   haven't confirmed you may listen to shows its sentence to tick first, never ticked for you.
+  The kind is the find's own, the one it is held and shown under, which can be stricter than
+  its place's (after a change of region, say): that kind's confirmation is asked, and a
+  program is told of it only where it is given that kind. Listening by hand (Hear it, the
+  Listen tab) follows the band plan where you are; what a find keeps and shows follows the
+  kind it is held under, which a change of region never loosens.
 - **Where:** only on a receiver that is on already and either free or writing stations: a
   receiver writing stations lends the window it holds for them, and the find is taken from it
   with no retune, so its stations lose nothing. Never on one tuned by hand, under Now playing,
@@ -2021,9 +2028,10 @@ type.
 - **What:** it listens to broadcast radio and radio amateurs; to aircraft and ship radio, and to
   walkie-talkies, business radio and unlisted frequencies, only once you have confirmed you may
   listen to that kind; never to digital radio, data bursts or a digital block, nor in a
-  single-sideband band. Medium wave and shortwave broadcasting are heard as AM, one 9 kHz
-  channel. A look around doesn't go to shortwave yet, so a shortwave find is listened to only
-  through a receiver you put on that window yourself (on Radio, Stay here), or when you ask.
+  single-sideband band. Medium wave and shortwave broadcasting are heard as AM, on the band's
+  own AM channel (9 kHz wide; 10 kHz on medium wave in the Americas). A look around doesn't go
+  to shortwave yet, so a shortwave find is listened to only through a receiver you put on that
+  window yourself (on Radio, Stay here), or when you ask.
   On those it
   learns whether someone speaks or music plays and, where someone speaks and a speech model
   that tells languages apart is running already, the language it sounds like: a guess, never
@@ -2337,8 +2345,9 @@ can come out as words that weren't said." With no language given and no default 
 said to be on the air at the first run), adding or tuning a station asks which one (code
 `language`).
 
-**What is kept.** A watch takes the strictest class of any channel in its window, with the same
-confirmation. Its catches are kept as long as text of that class, with the words heard in each
+**What is kept.** A watch takes the strictest class of any channel in its window (private radio
+over digital, though digital comes after it in the list of kinds), with the same confirmation.
+Its catches are kept as long as text of that class, with the words heard in each
 and their translations, and leave this machine only where that class's text may: `/feed/v1/catches`
 ([FEED.md](FEED.md)) and the `list_catches` operation (`GET /api/v1/radio/catches`, through the
 agent tools' `call_operation`: [AGENT_TOOLS.md](AGENT_TOOLS.md)) give no others. With the defaults,
@@ -2471,7 +2480,9 @@ defaults:
     matched terms or the audio. The words go too once you let amateur text leave.
   - Only on aircraft and ship radio, walkie-talkies or digital radio: nothing, not even that a
     rule matched, until you confirm you may send that kind out. After that the alert leaves
-    without its words, and with them once you also let that kind's text leave.
+    without its words, and with them once you also let that kind's text leave. On a station
+    another Wavescribe gives you, classed digital, whose sender said nothing of its kind or
+    said digital, that kind is private radio.
   - On one of those kinds and on broadcast or amateur radio at the same time: the alert leaves
     without its words, as heard on the broadcast or amateur stations only. The other stations
     and their kind aren't named.
@@ -2703,7 +2714,9 @@ shows walkie-talkie and unlisted channels live only, keeps aircraft and ship tra
 days and amateur transcripts for 7, keeps no audio of any of them and sends none of their words
 off this Mac. Alerts heard on aircraft and ship radio, walkie-talkies and digital radio stay on
 this Mac until you confirm you may send that kind out; an amateur alert leaves without its words
-([above](#what-wavescribe-does-with-each-kind-of-radio)).
+([above](#what-wavescribe-does-with-each-kind-of-radio)). An alert on a station another
+Wavescribe gives you, classed digital, whose sender said nothing of its kind or said digital,
+stays until you confirm you may send private radio out.
 
 - Where you may not listen to a kind of radio, don't confirm it.
 - Where you may listen but not keep a transcript, set `text_days = "never"` for that kind before
@@ -2750,6 +2763,24 @@ station's frequency in a class that keeps more (446 MHz is walkie-talkies in Eur
 radio in the Americas), the station keeps its old class until you confirm that you may receive
 it as the new one: in the note on the station's card, or with
 `POST /api/v1/stations/{id}/confirm` and `follow_region` ([API.md](API.md)).
+
+What was found follows the new region at once: the marks, the list of what scans heard and the
+saved scans. A find whose place it puts in a stricter kind (80 MHz is broadcast FM in Japan and
+private radio in Europe) is that kind from then on: shown only where that kind may be given,
+kept as that kind's finds are (private radio's, by default, not at all), and listened to for a
+moment only once you have confirmed that kind. A saved scan's spectrum goes flat where the new
+region's plan has private radio, as it does for any scan while private radio isn't kept. A find
+the new region would put in a less strict kind keeps the kind it has, and a private find stays
+private where the new region's plan says digital, since digital radio's finds are kept and shown
+as open radio's are.
+
+The change says what it did to what was found, as you make it: "2 finds now count as private
+radio; where they were heard is no longer kept." It counts places as Found lists them, so one
+place found by a mark and by a scan counts once. Unless you keep private radio's finds, those
+finds leave the marks, the list of what scans heard and the saved scans on disk at once. The
+ones Wavescribe has already read since it started stay in view until it stops, as any find of
+a kind not kept does; marks it hadn't read yet are gone at once. Choosing a country does the
+same.
 
 ## Why there is no downloaded station list
 

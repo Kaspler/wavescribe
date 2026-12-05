@@ -59,7 +59,7 @@ def offered(region: str) -> list[Offer]:
         mine = tuple(sorted((b for b in here if b.group == g.id), key=lambda b: b.start_hz))
         if not mine:
             continue
-        classes = tuple(sorted({b.privacy for b in mine}, key=bandplan.STRICTNESS.index))
+        classes = tuple(sorted({b.privacy for b in mine}, key=bandplan.PRIVACY.index))
         out.append(Offer(g, mine, classes))
     return out
 

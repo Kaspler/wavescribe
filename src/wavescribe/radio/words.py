@@ -12,7 +12,9 @@ from __future__ import annotations
 from collections.abc import Collection, Iterable, Sequence
 from typing import Any
 
+from wavescribe.radio import kinds
 from wavescribe.radio.bandplan import HEAR_OPEN_DB, kind_given
+from wavescribe.radio.marks import Went, places
 
 
 def receiver_name(device_id: str) -> str:
@@ -24,6 +26,26 @@ def masked_serial(serial: str) -> str:
     """A dongle's serial with all but its last few characters hidden ("…1234")."""
     keep = min(4, len(serial) // 2)
     return "…" + serial[-keep:] if keep else "…"
+
+
+def finds_not_kept(went: Iterable[Went]) -> str | None:
+    """What a change of region did to what was found (``RadioService.set_region``): each kind
+    whose finds aren't kept that it put finds in, with how many places (``marks.places``, as
+    Found counts them), and that where they were heard is no longer kept; None when it put
+    none there."""
+    by_kind: dict[str, list[Went]] = {}
+    for w in went:
+        by_kind.setdefault(w.kind, []).append(w)
+    counts = {kind: places(finds) for kind, finds in sorted(by_kind.items())}
+    said = [
+        f"{'1 find now counts' if n == 1 else f'{n} finds now count'} as "
+        f"{kinds.label(kind).lower()}"
+        for kind, n in counts.items()
+    ]
+    if not said:
+        return None
+    it = "it was" if sum(counts.values()) == 1 else "they were"
+    return f"{joined(said)}; where {it} heard is no longer kept."
 
 
 def joined(names: Sequence[str], word: str = "and") -> str:

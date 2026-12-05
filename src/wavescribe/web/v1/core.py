@@ -6,7 +6,7 @@ from __future__ import annotations
 from typing import Any
 
 from wavescribe import __version__
-from wavescribe.radio.bandplan import PRIVACY, STRICTNESS
+from wavescribe.radio.bandplan import PRIVACY
 from wavescribe.radio.writer import REASONS
 from wavescribe.settings import OVERRIDE_KEYS
 from wavescribe.web import api
@@ -334,7 +334,7 @@ STATION_FIELDS: dict[str, dict[str, Any]] = {
     "languages": arr(s(), description="with language auto: the languages it may be; empty: any"),
     "pin": b("stay on its receiver: a move that would leave it unwritten is refused"),
     "privacy_floor": s(
-        "a stricter kind of radio kept for it after a change of region", enum=STRICTNESS
+        "a stricter kind of radio kept for it after a change of region", enum=PRIVACY
     ),
     "watch": {
         "type": ["string", "array"],
@@ -576,7 +576,7 @@ def _add(call: Call) -> Any:
     kept as the receiver's place when it starts (``loan_kept``). Where a receiver is, its own or
     a kept loan's, is left out for a kind of radio this token may not be given. A station is
     judged by the kind it would be made in (the band plan's kind at each of its frequencies, its
-    channel as wide as it is made, the strictest kind a watch covers, its ``privacy_floor``, a
+    channel as wide as it is made, each kind a watch covers, its ``privacy_floor``, a
     remote station's stated ``privacy``): of a kind this token isn't given, it is refused
     (``not_given``) and nothing is made."""
     from wavescribe.web.v1.radio import _classes, _ear_on, _station_open
@@ -626,7 +626,7 @@ def _update(call: Call) -> Any:
             "a station kept as a stricter kind after a change of region: the kind this region "
             "counts it as (its privacy_region), as the person was shown it; that kind is "
             "confirmed instead and the stricter one dropped",
-            enum=STRICTNESS,
+            enum=PRIVACY,
         ),
     ),
     response=STATION,

@@ -60,7 +60,7 @@ from wavescribe.log import JsonFormatter
 from wavescribe.radio import bandplan, service
 from wavescribe.radio import scan as scanner
 from wavescribe.radio import walk as walker
-from wavescribe.radio.bandplan import STRICTNESS, mhz_text
+from wavescribe.radio.bandplan import PRIVACY, mhz_text
 from wavescribe.radio.watch import Catch
 from wavescribe.sources import sdr
 
@@ -328,7 +328,7 @@ def world(
         forms = {place: tuple(f for x in xs for f in written(x)) for place, xs in hz.items()}
         barred = None if granted else token(node, "control")
         if granted:  # every kind sent out, each the ordinary way: a plain token has them all
-            for kind in STRICTNESS[1:]:  # broadcast radio leaves this machine as it is
+            for kind in PRIVACY[1:]:  # broadcast radio leaves this machine as it is
                 _ok(node, "POST", f"/radio/confirmations/{kind}/send_out", admin)
                 _ok(node, "POST", f"/radio/policy/{kind}", admin, {"export": True})
             every = token(node, "control")

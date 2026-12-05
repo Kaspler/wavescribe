@@ -92,15 +92,21 @@ def classes_of(call: Any) -> frozenset[str] | None:
 
 
 def aimed(
-    classes: Kinds, hz: Any, region: str, width_hz: float | None = None, act: str | None = None
+    classes: Kinds,
+    hz: object,
+    region: str,
+    width_hz: float | None = None,
+    act: str | None = None,
+    kind: str | None = None,
 ) -> None:
     """Refuse (``not_given``) a request aimed at ``hz`` (a channel ``width_hz`` wide, as a scan
     hears it) when its kind of radio isn't given; nothing when it is, or ``hz`` is no number
     (the body's own checks answer that), or a fact rules ``act`` out on that kind for every
-    token (``offers.offer``), which the act's own refusal says."""
+    token (``offers.offer``), which the act's own refusal says. ``kind``: the kind what is
+    there is held under where it is known (a find's own), else the place's."""
     if classes is None or not _number(hz):
         return
-    kind = privacy_of(float(hz), region, width_hz)
+    kind = kind or privacy_of(float(hz), region, width_hz)
     if not kind_given(classes, kind) and not (act and offers.offer(kind, act)["fact"]):
         raise refused_at(float(hz), kind)
 
@@ -140,7 +146,7 @@ NOT_MADE = frozenset({"start", "retune", "asr_model", "mt_model", "disabled"})
 def station_aimed(classes: Kinds, body: dict[str, Any], region: str, app: Any = None) -> None:
     """Refuse (``not_given``) making a station, or moving one, to a kind of radio that isn't
     given: a radio station by each of its frequencies (``fm_mhz`` as wide as an FM channel,
-    ``mhz`` where it is), a watch by the strictest kind in the band or range it watches, as the
+    ``mhz`` where it is), a watch by every kind in the band or range it watches, as the
     stations file judges them (config.py ``radio_policy``), refused by the sentence that names
     no frequency: where in the range that kind is, the request never said. With ``app``, a
     station to be made from ``body`` is refused by the kind it would be
@@ -161,9 +167,10 @@ def station_aimed(classes: Kinds, body: dict[str, Any], region: str, app: Any = 
         band = next((b for b in bandplan.bands() if b.id == watch), None)
         lo, hi = (band.start_hz, band.stop_hz) if band is not None else (None, None)
     if lo is not None and hi is not None and hi > lo:
-        kind, _ = bandplan.strictest_over(lo, hi, region)
-        if not kind_given(classes, kind):
-            raise refused_at(None, kind)
+        # Every kind the range reaches, as ``may_tell_range`` tells a range.
+        for kind, _ in bandplan.kinds_over(lo, hi, region):
+            if not kind_given(classes, kind):
+                raise refused_at(None, kind)
     if app is None:
         return
     made = {k: v for k, v in body.items() if k not in NOT_MADE and v not in (None, "", [])}

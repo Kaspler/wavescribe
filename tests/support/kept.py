@@ -7,23 +7,27 @@ import time
 from wavescribe.store import Store
 
 
-def kept(store: Store, station_id: str, text: str, privacy: str = "broadcast") -> int:
-    """An utterance in the store as if heard a minute ago on a station of that class."""
+def kept(
+    store: Store, station_id: str, text: str, privacy: str = "broadcast", ago: float = 60
+) -> int:
+    """An utterance in the store as if heard ``ago`` seconds ago on a station of that class."""
     import dataclasses
 
     from tests.support.pipeline import result
 
-    r = result(station_id, text, time.time() - 60)
+    r = result(station_id, text, time.time() - ago)
     r.station = dataclasses.replace(r.station, privacy=privacy)
     segment_id = store.add_transcript(r)
     assert segment_id is not None
     return segment_id
 
 
-def alert_on(store: Store, station_id: str, quote: str, segment_id: int, privacy: list[str]):
+def alert_on(
+    store: Store, station_id: str, quote: str, segment_id: int, privacy: list[str], ago: float = 0
+):
     from wavescribe.alerts import Alert
 
-    now = time.time()
+    now = time.time() - ago
     alert = Alert(
         "water",
         "high",

@@ -1149,7 +1149,9 @@ radio that isn't broadcast is often protected by law:
 Wavescribes. An alert heard on amateur radio leaves with the rule that matched, the time and the
 station, but not the words. Alerts heard on aircraft and ship radio, walkie-talkies or digital
 radio stay on the Mac until you confirm you may send that kind out
-([RADIO.md](RADIO.md#what-wavescribe-does-with-each-kind-of-radio)).
+([RADIO.md](RADIO.md#what-wavescribe-does-with-each-kind-of-radio)). An alert on a station
+another Wavescribe gives you, classed digital, whose sender said nothing of its kind or said
+digital, stays until you confirm you may send private radio out.
 
 For walkie-talkies, CB and anything unlisted, *nothing* includes where and when they were found:
 scans, Look around and the Radio page show them while Wavescribe runs, and they are gone when it

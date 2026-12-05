@@ -1228,7 +1228,7 @@
             }
           }
         },
-        "description": "A kind of radio not confirmed for listening is refused (code `acknowledge`, with the call that confirms it). Radio on any receiver is always saved: where no receiver hears it now it waits, kept, and `waiting_why` says so; `receiver` is the receiver writing it, or null while it waits. On a receiver lent elsewhere whose window hears it, the loan is kept as the receiver's place when it starts (`loan_kept`). Where a receiver is, its own or a kept loan's, is left out for a kind of radio this token may not be given. A station is judged by the kind it would be made in (the band plan's kind at each of its frequencies, its channel as wide as it is made, the strictest kind a watch covers, its `privacy_floor`, a remote station's stated `privacy`): of a kind this token isn't given, it is refused (`not_given`) and nothing is made.\n\nRefusal codes: `acknowledge`, `language`, `retune`, `not_reached`, `out_of_band`, `scope`, `not_given`, `stopping`, `terms`.",
+        "description": "A kind of radio not confirmed for listening is refused (code `acknowledge`, with the call that confirms it). Radio on any receiver is always saved: where no receiver hears it now it waits, kept, and `waiting_why` says so; `receiver` is the receiver writing it, or null while it waits. On a receiver lent elsewhere whose window hears it, the loan is kept as the receiver's place when it starts (`loan_kept`). Where a receiver is, its own or a kept loan's, is left out for a kind of radio this token may not be given. A station is judged by the kind it would be made in (the band plan's kind at each of its frequencies, its channel as wide as it is made, each kind a watch covers, its `privacy_floor`, a remote station's stated `privacy`): of a kind this token isn't given, it is refused (`not_given`) and nothing is made.\n\nRefusal codes: `acknowledge`, `language`, `retune`, `not_reached`, `out_of_band`, `scope`, `not_given`, `stopping`, `terms`.",
         "x-refusals": [
           "acknowledge",
           "language",
@@ -7766,12 +7766,23 @@
                         "string",
                         "null"
                       ]
+                    },
+                    "finds_not_kept": {
+                      "type": "integer"
+                    },
+                    "says": {
+                      "type": [
+                        "string",
+                        "null"
+                      ]
                     }
                   },
                   "description": "as the page's first run shows it (its fields can change with the page)"
                 },
                 "example": {
-                  "country": "NZ"
+                  "country": "NZ",
+                  "finds_not_kept": 0,
+                  "says": null
                 }
               }
             }
@@ -7787,7 +7798,7 @@
             }
           }
         },
-        "description": "Named in the audit line as `act=region`, as `POST /radio/region` is. A station the new region's plan would put in a less strict kind of radio keeps the one it has until that kind is confirmed; clearing the country leaves the region as it is. Two letters that name no country are 400 `bad_country`.\n\nRefusal codes: `bad_country`, `scope`, `stopping`.",
+        "description": "Named in the audit line as `act=region`, as `POST /radio/region` is. A station the new region's plan would put in a less strict kind of radio keeps the one it has until that kind is confirmed; clearing the country leaves the region as it is. What was found takes the stricter kind the new plan gives its place, as there: `finds_not_kept` and `says`. Two letters that name no country are 400 `bad_country`.\n\nRefusal codes: `bad_country`, `scope`, `stopping`.",
         "x-refusals": [
           "bad_country",
           "scope",
@@ -18041,6 +18052,16 @@
                     },
                     "region_source": {
                       "type": "string"
+                    },
+                    "finds_not_kept": {
+                      "type": "integer"
+                    },
+                    "says": {
+                      "type": [
+                        "string",
+                        "null"
+                      ],
+                      "description": "what the change did to what was found"
                     }
                   },
                   "required": [
@@ -18049,7 +18070,9 @@
                 },
                 "example": {
                   "region": "cept",
-                  "region_source": "chosen"
+                  "region_source": "chosen",
+                  "finds_not_kept": 2,
+                  "says": "2 finds now count as private radio; where they were heard is no longer kept."
                 }
               }
             }
@@ -18065,7 +18088,7 @@
             }
           }
         },
-        "description": "A setting, an admin token's own call (`act=region`). A station the new region would put in a less strict kind keeps the one it has until that kind is confirmed: a region alone never loosens.\n\nRefusal codes: `stopping`.",
+        "description": "A setting, an admin token's own call (`act=region`). A station the new region would put in a less strict kind keeps the one it has until that kind is confirmed: a region alone never loosens. A find whose place the new region puts in a stricter kind is that kind at once, and where that kind's finds aren't kept (private radio's, by default) where it was heard is no longer kept: `finds_not_kept` counts those places and `says` says so (null when there are none).\n\nRefusal codes: `stopping`.",
         "x-refusals": [
           "stopping"
         ],

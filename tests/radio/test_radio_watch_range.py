@@ -36,13 +36,16 @@ def test_a_band_watched_whole_keeps_the_class_of_its_strictest_channel(
 
 
 @pytest.mark.parametrize("region", ["cept", "2"])
-def test_a_range_a_signal_inside_can_reach_a_digital_band_from_is_digital(region: str) -> None:
+def test_a_range_reaching_digital_from_private_radio_is_private(region: str) -> None:
     """Digital services start at 380 MHz, in any region: a signal at 379.99 MHz reaches them,
-    though a 12.5 kHz channel there stays clear."""
+    though a 12.5 kHz channel there stays clear. A range from private radio into them is
+    private radio's, the stricter for keeping and showing (``stricter_kind``)."""
     assert privacy_of(379_987_500, region, 12_500) == "private"
+    assert ("digital", 379_990_000) in bandplan.kinds_over(379_900_000, 379_990_000, region)
+    assert privacy_of(379_990_000, region, 2 * EDGE_HZ) == "digital"
     cls, hz = strictest_over(379_900_000, 379_990_000, region)
-    assert (cls, hz) == ("digital", 379_990_000)
-    assert privacy_of(hz, region, 2 * EDGE_HZ) == "digital"
+    assert cls == "private" and privacy_of(hz, region, 2 * EDGE_HZ) == "private"
+    assert strictest_over(380_100_000, 380_200_000, region)[0] == "digital"
     assert strictest_over(379_900_000, 379_960_000, region)[0] == "private"
 
 

@@ -438,6 +438,13 @@ function ForPage({ j, onChange }: { j: JourneyView; onChange: (j: JourneyView) =
 
 // -- 2. Where you are, and the languages -------------------------------------------------------
 
+/** The country chosen, saying what its band plan did to what was found (the server's words). */
+async function chooseCountry(country: string | null) {
+  const w = await v1("POST", "/api/v1/setup/where", { body: { country } });
+  if (w.says) toast(w.says);
+  return w;
+}
+
 function YouPage({ j, reload }: { j: JourneyView; reload: () => Promise<JourneyView> }) {
   const [where, setWhere] = useState<Any | null>(null);
   const [langs, setLangs] = useState<Any | null>(null);
@@ -451,7 +458,7 @@ function YouPage({ j, reload }: { j: JourneyView; reload: () => Promise<JourneyV
     v1("GET", "/api/v1/setup/languages").then(setLangs);
   }, []);
   const setCountry = async (c: string | null) => {
-    setWhere(await v1("POST", "/api/v1/setup/where", { body: { country: c } }));
+    setWhere(await chooseCountry(c));
     await reload();
   };
   const setOnAir = async (v: string[] | "detect" | null) => {

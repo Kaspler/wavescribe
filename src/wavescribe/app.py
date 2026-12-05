@@ -46,7 +46,7 @@ from wavescribe.pipeline import (
     plan_available,
     plan_station,
 )
-from wavescribe.radio.bandplan import kind_given
+from wavescribe.radio.bandplan import kind_given, stricter_kind
 from wavescribe.radio.found import refused_at
 from wavescribe.radio.policies import Policies
 from wavescribe.radio.words import given_names, told_names
@@ -68,6 +68,7 @@ from wavescribe.web.server import LOOPBACK_NAMES, reachable_urls
 if TYPE_CHECKING:
     from wavescribe.alerts import Alerter
     from wavescribe.ask import Asker
+    from wavescribe.radio.marking import MarkKeeper
     from wavescribe.remote import Heard, RemoteFollower
     from wavescribe.rules.llm import LlmRuleChecker
     from wavescribe.store import Store
@@ -905,6 +906,12 @@ class App:
 
                 self._marks = MarkKeeper(self, self._radio_region())
             return self._marks
+
+    def marks_made(self) -> MarkKeeper | None:
+        """The marks' keeper where something has made it already (``marks``), else None: read
+        under the lock that makes it, so one made while the region changes is seen."""
+        with self._marks_lock:
+            return getattr(self, "_marks", None)
 
     def keep_finds_pruned(self) -> None:
         """What scans found of private radio and wrote beside the store (the heard list, the
@@ -2116,7 +2123,6 @@ class App:
         carries, as without a sender. The class such an event gives holds its own line only
         when it is stricter than the station's: never looser. No ``sender`` (a caller in this
         process, never the feed) is taken at its word."""
-        from wavescribe.radio.bandplan import stricter
         from wavescribe.remote import MAX_NAME_CHARS, BadEvent, read_utterance, to_result
 
         if not isinstance(batch, dict):
@@ -2204,7 +2210,7 @@ class App:
                 mine = sender is None or sid in made_now or senders.get(sid) == sender
                 if heard.privacy is not None and mine:
                     said[sid] = heard.privacy
-                elif heard.privacy is not None and not stricter(heard.privacy, classes[sid]):
+                elif heard.privacy and stricter_kind(heard.privacy, classes[sid]) == classes[sid]:
                     heard = replace(heard, privacy=None)  # its words go by the station's class
                 self._upstream[sid] = heard.path
                 wanted.append((heard, sid))

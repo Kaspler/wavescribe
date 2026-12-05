@@ -203,6 +203,33 @@ def test_the_log_says_each_probe_and_why_none_starts_when_one_could(
     assert said("probe_heard")[0]["speech"] is True
 
 
+def test_after_a_region_makes_a_place_private_its_probe_logs_no_frequency(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, caplog: pytest.LogCaptureFixture
+) -> None:
+    """What probes hold of a place (what they learnt, a moment asked there) takes the stricter
+    kind a new region gives it: the next probe there is of that kind, and its log says no
+    frequency where that kind's is never said."""
+    fm_jp = 80_000_000  # broadcast FM in Japan's band plan, private radio in the CEPT's
+    monkeypatch.setattr(confirmations, "CONFIRMED", {"private": {"listen": None}})
+    k = keeper(tmp_path, monkeypatch)
+    k.set_region("jp")
+    asked = k._target(fm_jp, False, None)
+    assert asked is not None and asked.privacy == "broadcast"
+    run_probe(k.probes, asked)  # learnt there as broadcast radio
+    k.probes.ask(asked, time.time())
+    k.set_region("cept")
+    k._refresh()
+    learnt = k.probes.learnt(fm_jp, 6_000)
+    assert learnt is not None and learnt.privacy == "private"
+    with caplog.at_level(logging.INFO, logger="wavescribe.radio.probe"):
+        again = k._choose("a", time.time(), 0.0, 1e10, None)
+    assert again is not None and (again.freq_hz, again.privacy) == (fm_jp, "private")
+    started = [
+        vars(r).get("fields", {}) for r in caplog.records if r.getMessage() == "probe_started"
+    ]
+    assert started and "freq_mhz" not in started[-1]
+
+
 @pytest.mark.parametrize("where", ["feed", "make", "told"])
 def test_a_failing_probe_never_costs_the_receiver_its_session(
     heard: Heard,

@@ -37,7 +37,7 @@ c73507d9bc431ec48c034b2482de3d76f20b4020 frontend/src/help/links.ts
 d560b453673c7d04e5c64f3cea052aab52134fe2 frontend/src/help/markdown.ts
 fdc0c17019f8a968bf159e3a06dd83239ad3874b frontend/src/help/notes.ts
 bd220f9e120c0a77f924ff80dc381154629c7572 frontend/src/help/screens.ts
-96d3e17e8362383171d7d45abfb81d05fc71bd9f frontend/src/journey/Journey.tsx
+86766837da3118ceab1701a7949996f782168326 frontend/src/journey/Journey.tsx
 c96695d22a342f21a99a61ef412dd8aebd683da5 frontend/src/journey/art/amateurs.svg
 7b936fbb0eee112e79f62c60240d61f280ca34d3 frontend/src/journey/art/ask.svg
 ba221167915ee559db92dad8959fcc821dcd26a2 frontend/src/journey/art/country.svg
@@ -116,7 +116,7 @@ ae6462ad0279b01869bdb4214ea5e575d5dc42c6 frontend/src/manage/Manage.tsx
 3f56269534c26986b6fc536b0029149d5c14e185 frontend/src/manage/MoveStation.tsx
 30f4b9d47de710c8416aa083c342783f658e3978 frontend/src/manage/MoveThere.tsx
 fbdf2e952b1f5c48935b02e1f746bb277e62b5bf frontend/src/manage/Outputs.tsx
-76e16b5cf0352ef7a04e3964f18721137e8ef4ec frontend/src/manage/Radio.tsx
+884700805931b8c5401acf93baf9b0484e74aa5b frontend/src/manage/Radio.tsx
 619b1a7473acce44f48583478d2f016914fe66db frontend/src/manage/Receivers.tsx
 96399dc8571dc4e7e9bb166da9658ada0b568720 frontend/src/manage/Refusal.tsx
 da9cee4ddc8df2bbd8059f55198dfe0e8891e7aa frontend/src/manage/Remove.tsx
@@ -180,7 +180,7 @@ c9ab39745620b236880469fe18dccfa0a08d49f4 frontend/src/radio/HearDetails.tsx
 fa1d10a63268f4c99123cb8c1c3c617107015818 frontend/src/radio/Lane.tsx
 461abf903095396de2907807e717987e732dfe37 frontend/src/radio/List.tsx
 2e896224481320e01e69acfd9e2e27791a909c0c frontend/src/radio/LookAround.tsx
-d506c4eaf204531b15e00bef27f95cc6c8d6e0f6 frontend/src/radio/Map.tsx
+95b86003c872aa4cd9e00d61ef28429026418e89 frontend/src/radio/Map.tsx
 6139c80ad5d088cafedc946ca117e80a2a102537 frontend/src/radio/Moment.tsx
 52de5feea10e666681129737bdd27e5705fc5b7d frontend/src/radio/NoReceiver.tsx
 340a73629c8c14453011b25c8536a37112558517 frontend/src/radio/Panel.tsx

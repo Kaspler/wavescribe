@@ -24,7 +24,8 @@ from tests.support.wait import ticking, wait_for
 from wavescribe import terms
 from wavescribe.agent import home_cli
 from wavescribe.agent.client import Refused
-from wavescribe.radio import bandplan, ladder, moment, moment_cli
+from wavescribe.invocation import typed
+from wavescribe.radio import bandplan, kinds, ladder, moment, moment_cli
 from wavescribe.radio.marks import Mark
 from wavescribe.radio.probe import Prober
 from wavescribe.sources import sdr
@@ -141,6 +142,49 @@ def test_a_kind_not_confirmed_is_refused_with_its_confirmation(node: Running) ->
 def test_a_token_not_given_the_kind_is_told_nothing_of_it(node: Running) -> None:
     status, out = ask(node, 156.8, token(node, "control"))
     assert (status, out["code"]) == (403, "not_given")
+
+
+def held_private(r: Running) -> None:
+    """The AM broadcast at 9.65 MHz is a find held as private radio, a kind stricter than its
+    place's (as after a change of region, or by its own width at a band's edge)."""
+    hz = round(STATION_MHZ * 1e6)
+    band = bandplan.lookup(hz, "cept")
+    assert band is not None and band.privacy == "broadcast"
+    find = Mark(99, hz, "am", 9_000, "private", band.id, 0.0, 0.0, 20.0)
+    r.app.marks.marks.marks[find.id] = find
+
+
+def test_a_find_held_private_is_told_by_its_kind_not_its_places(
+    node: Running, tmp_path: Path, clock: FakeClock
+) -> None:
+    """Private radio confirmed here; a token from elsewhere given broadcast radio only asks
+    at a find held private in a broadcast band: refused, and told nothing of it."""
+    hearing(node, tmp_path)
+    held_private(node)
+    assert node.call("POST", "/api/v1/radio/confirmations/private/listen")[0] == 200
+    wait_for(ticking(clock, lambda: looked_at(node), step=0.5), 30)
+    assert ask(node, STATION_MHZ)[0] == 200  # asked on this machine: it listens
+    broadcast_only = token(node, "control")
+    assert (ask(node, STATION_MHZ, broadcast_only)[1]["code"]) == "not_given"
+    status, out, _ = call(node, "GET", f"/radio/moment?mhz={STATION_MHZ}", broadcast_only)
+    assert (status, out["code"]) == (403, "not_given")
+
+
+def test_a_find_held_private_asks_for_private_radios_confirmation(
+    node: Running, tmp_path: Path
+) -> None:
+    """Its place is broadcast radio, which asks nothing; listening to it as private radio asks
+    private radio's confirmation, never says its shape holds no sound."""
+    hearing(node, tmp_path)
+    held_private(node)
+    status, out = ask(node, STATION_MHZ)
+    assert (status, out["code"]) == (409, "acknowledge")
+    assert (out["kind"], out["act"]) == ("private", "listen")
+    assert out["says"] and out["confirm"].startswith(
+        "POST /api/v1/radio/confirmations/private/listen"
+    )
+    held = f"held as {kinds.name('private')} ({kinds.label('private')}). Laws on receiving it"
+    assert out["error"].startswith(f"The find at {STATION_MHZ} MHz is {held}")
 
 
 @pytest.mark.parametrize(
@@ -285,10 +329,16 @@ def test_the_command_prints_a_refusal_in_the_servers_words(
     def ask(client: object, method: str, path: str, body: object = None) -> dict[str, Any]:
         status, got = node.call(method, path, body)
         if status >= 400:
-            raise Refused(status, got.get("error", ""), got.get("code"))
+            rest = {k: v for k, v in got.items() if k not in ("error", "code")}
+            raise Refused(status, got.get("error", ""), got.get("code"), rest)
         return got
 
     monkeypatch.setattr(home_cli, "ask", ask)
     monkeypatch.setattr(home_cli, "server", lambda: None)
     assert moment_cli.cmd_moment(argparse.Namespace(mhz=14.2, json=False)) == 1
     assert bandplan.SSB_NOTE in capsys.readouterr().err
+    # a kind to confirm: the command that confirms it, as radio kept names it, not the call
+    assert moment_cli.cmd_moment(argparse.Namespace(mhz=156.8, json=False)) == 1
+    err = capsys.readouterr().err
+    assert err.rstrip().endswith(f"To confirm it: `{typed('radio confirm utility listen')}`")
+    assert "/api/v1" not in err

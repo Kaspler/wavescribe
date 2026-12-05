@@ -269,9 +269,9 @@ function useTops(targets: Record<string, number>, view: string): Record<string, 
 }
 /** How long a word at the zoom's ends ("As close as it goes.") stays beside it. */
 const NOTE_MS = 2500;
-/** ⇧↑ ⇧↓ on a window while nothing plays. */
+/** ⇧↑ ⇧↓ or ⌥↑ ⌥↓ on a window while nothing plays: the keys the bar takes. */
 export const NOTHING_HEARD =
-  "Nothing is heard just now. On a receiver's handle, ↑ ↓ move its window; ⇧↑ ⇧↓ step what you hear by ten.";
+  "Nothing is heard just now. On a receiver's handle, ↑ ↓ move its window; ⇧↑ ⇧↓ step what you hear by ten; ⌥↑ ⌥↓ go to the next signal.";
 
 /** The band names in view (`named`, and `sws`, the shortwave bands named as one), never
  * overlapping, each as near the part of its band in view as the others allow; between the ruler's

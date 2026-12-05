@@ -126,9 +126,13 @@ export function RegionChoice({
             value={v.region}
             onChange={(e) =>
               act(async () => {
-                await v1("POST", "/api/v1/radio/region", { body: { region: e.target.value } });
+                const r = await v1("POST", "/api/v1/radio/region", {
+                  body: { region: e.target.value },
+                });
                 await reload();
-              }, "Region changed")
+                // What it did to what was found, in the server's words, else that it changed.
+                toast(r.says ?? "Region changed");
+              })
             }
             options={v.regions.map((r: string) => [r, REGION_NAMES[r] || r])}
           />

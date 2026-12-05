@@ -134,6 +134,8 @@ def _where(args: argparse.Namespace) -> int:
                 f"`{typed('setup where ' + s['country'])}`."
             )
     print(f"Band plan: {w['region_name']}")
+    if w.get("says"):  # what choosing it did to what was found
+        print(w["says"])
     print(w["notes"]["words"])
     return 0
 

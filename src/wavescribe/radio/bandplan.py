@@ -9,7 +9,7 @@ import os
 import tomllib
 from collections.abc import Collection, Iterable, Mapping, Sequence
 from dataclasses import dataclass, replace
-from functools import cache, lru_cache
+from functools import cache, cached_property, lru_cache, reduce
 from itertools import pairwise
 from pathlib import Path
 from typing import TYPE_CHECKING, Any
@@ -22,6 +22,9 @@ if TYPE_CHECKING:
 log = logging.getLogger(__name__)
 
 BANDS_PATH = Path(__file__).with_name("bands.toml")
+# The kinds of radio, in the order they are listed: from broadcast radio, made for everyone,
+# to digital. It says nothing of which kind is the stricter: for keeping, showing and giving,
+# private radio is, and ``stricter_kind`` is the one way code asks.
 PRIVACY = ("broadcast", "amateur", "utility", "private", "digital")
 REGIONS = ("cept", "1", "2", "3", "jp")
 MODES = ("wfm", "nfm", "am")
@@ -66,9 +69,6 @@ DEFAULT_POLICIES = {
 # never changed in place, so it is read as ``bandplan.POLICIES``, or imported where it is used,
 # never kept from import time.
 POLICIES = dict(DEFAULT_POLICIES)
-# From the least strict to the most. A change of region alone never moves a station down this
-# list: it keeps the stricter class until the user confirms the new one (docs/RADIO.md).
-STRICTNESS = ("broadcast", "amateur", "utility", "private", "digital")
 
 
 # Open radio: every kind but private and digital. What was caught of it without being kept as a
@@ -92,9 +92,23 @@ def caught_classes() -> tuple[str, ...]:
     return _now().caught_classes()
 
 
-def stricter(a: str, b: str) -> bool:
-    """Whether class ``a`` is stricter than class ``b``."""
-    return STRICTNESS.index(a) > STRICTNESS.index(b)
+def listed_after(a: str, b: str) -> bool:
+    """Whether kind ``a`` comes after kind ``b`` in ``PRIVACY``: not which is the stricter
+    (``stricter_kind``). Read only where a channel reaches into another band (``_reaching``)."""
+    return PRIVACY.index(a) > PRIVACY.index(b)
+
+
+def stricter_kind(a: str, b: str) -> str:
+    """The stricter of two kinds of radio, for keeping, showing and giving: private radio (or a
+    kind not known) whenever either is, else the later in ``PRIVACY``. Digital comes after
+    private there, but what is found of it is kept and shown as open radio's is (no words, only
+    where and when), so it never takes private radio's place. A find takes the stricter of its
+    kind and its place's, a station of another machine the stricter of the person's and its
+    sender's, a line the stricter of its own and its station's, a range the strictest it
+    reaches."""
+    if "private" in (a, b) or a not in PRIVACY or b not in PRIVACY:
+        return "private"
+    return max(a, b, key=PRIVACY.index)
 
 
 POLICY_KEYS = ("text_days", "audio", "export", "online")
@@ -326,7 +340,7 @@ def kind_given(kinds: Collection[str] | None, kind: str | None) -> bool:
     (``class_of``)."""
     if kinds is None:
         return True
-    return (kind if kind in STRICTNESS else "private") in kinds
+    return (kind if kind in PRIVACY else "private") in kinds
 
 
 def may_tell_range(kinds: Collection[str] | None, lo_hz: float, hi_hz: float, region: str) -> bool:
@@ -548,7 +562,10 @@ class Exports:
     Words that were heard earlier are judged by both. By the class their station had when they
     were heard, which is kept with them, so a station id moved to another frequency doesn't
     take its old words out under its new class. And by their station still being configured and
-    exporting, so what a deleted or unknown station left behind stays here."""
+    exporting, so what a deleted or unknown station left behind stays here. A line is the
+    stricter of its own class and its station's now (``stricter_kind``), and that is always one
+    of the two: it leaves only where both may (``kinds``), so a line kept under a looser class
+    than its station has now never leaves as that class's."""
 
     stations: frozenset[str]
     classes: frozenset[str]
@@ -558,28 +575,75 @@ class Exports:
     # The configured stations of those kinds: an alert heard on one of them and on broadcast
     # too leaves without naming them.
     hidden: frozenset[str] = frozenset()
+    # Each station's kind now, as (id, kind) pairs (``Snapshot.class_of``): a station not in it
+    # is judged by being in ``stations`` alone, as for a caller that names it itself.
+    kinds: frozenset[tuple[str, str]] = frozenset()
+    # Stations of another machine classed digital now. What is kept of them with no class, or
+    # as digital radio's, may be what their sender said was private: it is read so
+    # (``kept_as``). Their lines are not kept now (digital radio gives no words), but their
+    # alerts are, as digital radio's, so an alert raised now on one is read as private too.
+    unsaid: frozenset[str] = frozenset()
+
+    @cached_property
+    def kind_now(self) -> dict[str, str]:
+        """``kinds`` by station id."""
+        return dict(self.kinds)
+
+    @cached_property
+    def leaving(self) -> frozenset[str]:
+        """The stations whose words may leave at all: listed, and of a kind that may now."""
+        return frozenset(s for s in self.stations if self.kind_now.get(s) in {None, *self.classes})
 
     def heard(self, station_id: str, privacy: str | None) -> bool:
-        """Whether words heard on ``station_id`` under class ``privacy`` may leave. None is a
-        class nobody recorded (text kept by an earlier version): the station alone decides."""
-        return station_id in self.stations and (privacy is None or privacy in self.classes)
+        """Whether words heard on ``station_id`` under class ``privacy`` may leave: by the
+        stricter of that class and the station's now, so by both. None is a class nobody
+        recorded (text kept by an earlier version): the station alone decides."""
+        return station_id in self.leaving and (privacy is None or privacy in self.classes)
+
+    def kept_as(self, station_id: str, privacy: str | None) -> str | None:
+        """The kind what was kept on ``station_id`` under ``privacy`` counts as when it is read
+        from the store: its own, or private radio's for an ``unsaid`` station's kept with no
+        kind or as digital radio's. Only read so: the store's rows keep their kinds, and so
+        how long they are kept."""
+        if station_id in self.unsaid and privacy in (None, "digital"):
+            return "private"
+        return privacy
 
     def utterance(self, utterance: Mapping) -> bool:
         """Whether an utterance (the page's payload shape, live or stored) may leave."""
         return self.heard(utterance.get("station", ""), utterance.get("privacy"))
 
+    def heard_as(self, alert: dict) -> list[str]:
+        """The kinds an alert was heard on, as they are now: each its stations had then (its
+        ``privacy``) as it reads kept (``kept_as``, as its lines do), made the stricter by each
+        station's kind now (``kinds``), so an alert kept as digital radio's on a station that
+        is private radio's now is private radio's. One kept with no kinds takes its stations'
+        now."""
+        stations = list(alert.get("stations") or ())
+        kept: list[str | None] = list(alert.get("privacy") or ()) or [None]
+        was = sorted({k for s in stations or [""] for c in kept if (k := self.kept_as(s, c))})
+        known = [s for s in stations if s in self.kind_now]
+        if not known:
+            return was
+        if not was:
+            return sorted({self.kind_now[s] for s in known})
+        now = {stricter_kind(self.kind_now[s], c) for s in known for c in was}
+        return sorted(now | set(was) if len(known) < len(stations) else now)
+
     def quotes(self, alert: dict) -> bool:
         """Whether an alert's words may leave: every station it was heard on may be quoted
-        from, and so may every class those stations had then."""
+        from, and so may every class those stations had then, and have now (both, as for a
+        line: ``heard_as`` alone would let the looser of them decide), each as kept
+        (``kept_as``, in ``heard_as``)."""
         stations = alert.get("stations") or ()
-        classes = alert.get("privacy") or ()
-        return all(s in self.stations for s in stations) and all(c in self.classes for c in classes)
+        classes = {*self.heard_as(alert), *(alert.get("privacy") or ())}
+        return all(s in self.leaving for s in stations) and all(c in self.classes for c in classes)
 
     def stays(self, alert: dict) -> bool:
         """Whether an alert stays on this machine altogether: heard only on kinds whose alerts
         don't leave until confirmed (``silent``). Heard on broadcast too, it leaves, without
         words (``quotes``)."""
-        classes = alert.get("privacy") or ()
+        classes = self.heard_as(alert)
         return bool(classes) and all(c in self.silent for c in classes)
 
     def alert(self, alert: dict) -> dict | None:
@@ -591,7 +655,7 @@ class Exports:
         if self.stays(alert):
             return None
         alert = outcomes_only(alert)
-        classes = list(alert.get("privacy") or ())
+        classes = self.heard_as(alert)
         if any(c in self.silent for c in classes):
             return {
                 **redact_alert(alert),
@@ -604,6 +668,11 @@ class Exports:
 def exports(stations: Iterable[Station]) -> Exports:
     """``Snapshot.exports`` (radio/policies.py), by the process's tables."""
     return _now().exports(stations)
+
+
+def given_to(stations: Iterable[Station], kinds: Collection[str]) -> Exports:
+    """``Snapshot.given_to`` (radio/policies.py), by the process's tables."""
+    return _now().given_to(stations, kinds)
 
 
 def may_go_online(station: object) -> bool:
@@ -620,7 +689,12 @@ def narrower(a: Exports | None, b: Exports | None) -> Exports | None:
     """What both let through (None lets everything through)."""
     if a is None or b is None:
         return b if a is None else a
-    return Exports(a.stations & b.stations, a.classes & b.classes)
+    return Exports(
+        a.stations & b.stations,
+        a.classes & b.classes,
+        kinds=a.kinds | b.kinds,
+        unsaid=a.unsaid | b.unsaid,
+    )
 
 
 @dataclass(frozen=True)
@@ -992,11 +1066,11 @@ def _reaching(
     reached = [
         b
         for b in candidates
-        if b.start_hz < hz + half and hz - half < b.stop_hz and stricter(b.privacy, own)
+        if b.start_hz < hz + half and hz - half < b.stop_hz and listed_after(b.privacy, own)
     ]
     if not reached:
         return band
-    worst = max(reached, key=lambda b: (STRICTNESS.index(b.privacy), -b.width_hz))
+    worst = max(reached, key=lambda b: (PRIVACY.index(b.privacy), -b.width_hz))
     return replace(band, privacy=worst.privacy) if band is not None else worst
 
 
@@ -1006,7 +1080,7 @@ def _lookup_auto(hz: float, width_hz: float | None = None) -> Band | None:
     elsewhere mustn't become private because of it. Other broadcast (US weather radio) doesn't:
     its frequencies are land mobile and marine elsewhere."""
     base = lookup(hz, default_region(), width_hz)
-    strictest = max((privacy_of(hz, r, width_hz) for r in REGIONS), key=STRICTNESS.index)
+    strictest = reduce(stricter_kind, (privacy_of(hz, r, width_hz) for r in REGIONS))
     fm = base is not None and base.privacy == "broadcast" and base.mode == "wfm"
     if base is not None and (base.privacy == strictest or (fm and strictest != "digital")):
         return base
@@ -1114,13 +1188,13 @@ def strictest_over(
 ) -> tuple[str, int]:
     """The strictest privacy class of a signal anywhere from ``lo_hz`` to ``hi_hz`` that
     reaches ``reach_hz`` either side of its centre, and the frequency in the range where it
-    is (``kinds_over``)."""
-    worst, where = -1, round((lo_hz + hi_hz) / 2)
+    is (``kinds_over``), by ``stricter_kind``: a range reaching private and digital radio is
+    private radio's."""
+    worst, where = None, round((lo_hz + hi_hz) / 2)
     for kind, at in kinds_over(lo_hz, hi_hz, region, reach_hz):
-        rank = STRICTNESS.index(kind)
-        if rank > worst:
-            worst, where = rank, at
-    return STRICTNESS[worst], where
+        if worst is None or (kind != worst and stricter_kind(kind, worst) == kind):
+            worst, where = kind, at
+    return worst or "private", where
 
 
 def privacy_of(hz: float, region: str, width_hz: float | None = None) -> str:

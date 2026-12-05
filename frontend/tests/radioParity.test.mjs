@@ -2,6 +2,7 @@
 // and Page Down go band by band, a digit starts Go to, ⇧↑ ⇧↓ move what you hear, a pinned receiver
 // says why it resists, Look around for me looks where it was told last ("Looking in: … · change"),
 // and an achievement shows calmly the moment it is reached. Made-up bands, stations and times only.
+import { page, render, text } from "./render.mjs";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { mock, test } from "node:test";
@@ -349,5 +350,91 @@ test("a held arrow steps from where the last step went, and stops when it goes",
     assert.deepEqual(sent, [101, 102, 103]);
   } finally {
     mock.timers.reset();
+  }
+});
+
+/** The first element in a tree a component returned that `is` picks, else null. */
+function findIn(node, is) {
+  if (Array.isArray(node)) {
+    for (const n of node) {
+      const got = findIn(n, is);
+      if (got) return got;
+    }
+    return null;
+  }
+  if (!node || typeof node !== "object") return null;
+  return is(node) ? node : findIn(node.props?.children, is);
+}
+
+test("⌥↑ or ⇧↑ on a window while nothing plays says every key the bar takes", async () => {
+  const { mount } = await import("./mount.mjs");
+  const { Dial } = await page("radio/Map.tsx");
+  const { Toasts } = await page("components/ui.tsx");
+  const noop = () => {};
+  const moved = [];
+  const rx = { id: "a", center_mhz: 88.5, span_mhz: [87.3, 89.7], tunes_mhz: TUNES };
+  const props = {
+    bands: [],
+    receivers: [rx],
+    colours: {},
+    centres: {},
+    phases: {},
+    jobs: { a: { movable: true, words: "free" } },
+    counts: {},
+    kept: {},
+    names: () => [],
+    marks: [],
+    looks: {},
+    looking: {},
+    onForget: noop,
+    sel: null,
+    onSel: noop,
+    tip: () => "",
+    onHear: noop,
+    onTravel: (...a) => moved.push(a),
+    onCancel: noop,
+    onRows: noop,
+    quiet: () => null,
+    hearsNothing: new Set(),
+    ear: null,
+  };
+  // the scale measured as a browser lays it out (useSize: its ResizeObserver on the scale's box)
+  const was = globalThis.ResizeObserver;
+  globalThis.ResizeObserver = class {
+    constructor(saw) {
+      this.saw = saw;
+    }
+    observe() {
+      this.saw([{ contentRect: { width: 640, height: 480 } }]);
+    }
+    disconnect() {}
+  };
+  const seen = {};
+  const Probe = () => {
+    seen.dial = Dial(props);
+    const box = findIn(seen.dial, (n) => /\brd-lz\b/.test(n.props?.className ?? ""));
+    // the box the scale is drawn in, as React would give it; what it is listened to for, none
+    box.props.ref.current ??= { addEventListener: noop, removeEventListener: noop };
+    return null;
+  };
+  let dial;
+  try {
+    dial = await mount(Probe);
+    const handle = findIn(seen.dial, (n) => n.props?.["data-rx"] === "a").props;
+    for (const [shiftKey, altKey] of [
+      [false, true],
+      [true, false],
+    ]) {
+      const e = { key: "ArrowUp", shiftKey, altKey, metaKey: false, ctrlKey: false };
+      handle.onKeyDown({ ...e, preventDefault: noop, stopPropagation: noop, currentTarget: {} });
+    }
+    const said = text(render(Toasts));
+    assert.equal(said.split("Nothing is heard just now.").length - 1, 2);
+    for (const keys of ["↑ ↓", "⇧↑ ⇧↓", "⌥↑ ⌥↓"]) assert.ok(said.includes(`${keys} `), keys);
+    assert.match(said, /⌥↑ ⌥↓ go to the next signal/);
+    assert.deepEqual(moved, []); // the window stays where it is
+  } finally {
+    await dial?.unmount();
+    globalThis.ResizeObserver = was;
   }
 });

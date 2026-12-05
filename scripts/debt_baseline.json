@@ -8,7 +8,7 @@
     "src/wavescribe/agent/terms_cli.py": 8,
     "src/wavescribe/alerts/__init__.py": 6,
     "src/wavescribe/api_cli.py": 4,
-    "src/wavescribe/app.py": 75,
+    "src/wavescribe/app.py": 74,
     "src/wavescribe/cli.py": 103,
     "src/wavescribe/config.py": 17,
     "src/wavescribe/doctor.py": 34,
@@ -30,7 +30,7 @@
     "src/wavescribe/radio/bandplan.py": 3,
     "src/wavescribe/radio/catalog.py": 1,
     "src/wavescribe/radio/check.py": 10,
-    "src/wavescribe/radio/cli.py": 77,
+    "src/wavescribe/radio/cli.py": 76,
     "src/wavescribe/radio/confirmations.py": 5,
     "src/wavescribe/radio/ear.py": 35,
     "src/wavescribe/radio/history.py": 2,
@@ -44,7 +44,7 @@
     "src/wavescribe/radio/plan.py": 13,
     "src/wavescribe/radio/probe.py": 1,
     "src/wavescribe/radio/scan.py": 5,
-    "src/wavescribe/radio/service.py": 62,
+    "src/wavescribe/radio/service.py": 60,
     "src/wavescribe/radio/views.py": 7,
     "src/wavescribe/radio/watch_cli.py": 19,
     "src/wavescribe/radio/weak.py": 2,
@@ -76,7 +76,7 @@
     "src/wavescribe/web/v1/settings.py": 3,
     "src/wavescribe/web/v1/table.py": 6,
     "src/wavescribe/web/v1/terms.py": 1,
-    "src/wavescribe/web/v1/tuner.py": 2
+    "src/wavescribe/web/v1/tuner.py": 1
   },
   "page source read by tests": {
     "frontend/tests/added.test.mjs": [
@@ -747,5 +747,6 @@
     "frontend/src/radio/setup/ReceiverParts.tsx": 1,
     "frontend/src/radio/setup/model.ts": 1,
     "frontend/src/radio/setup/receivers.ts": 1
-  }
+  },
+  "one home: which kind of radio is the stricter": {}
 }

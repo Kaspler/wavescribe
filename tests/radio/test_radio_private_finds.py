@@ -22,15 +22,18 @@ from tests.support.audio import EnergyVad, silence
 from tests.support.fakes.pipeline import NowSource
 from tests.support.logs import json_log as json_log  # a fixture
 from tests.support.pipeline import FakeTranscriber, FakeTranslator
+from tests.support.v1 import call, token
 from tests.support.wait import wait_for
 from wavescribe.app import App
 from wavescribe.config import parse_stations
 from wavescribe.radio import service
 from wavescribe.radio.bandplan import apply_policies
 from wavescribe.radio.catalog import LEFT_OUT, Catalog
+from wavescribe.radio.marks import Marks, Went
 from wavescribe.radio.scan import Signal, Sweep
 from wavescribe.radio.stills import still
 from wavescribe.radio.watch import Catch
+from wavescribe.radio.words import finds_not_kept
 from wavescribe.settings import Settings
 from wavescribe.store import Store
 
@@ -441,3 +444,170 @@ def test_the_store_prunes_private_finds_with_its_own_prunes(tmp_path: Path) -> N
     store.prune_due()
     assert calls == ["pruned", "pruned"]
     store.close()
+
+
+FM_JP = 80_000_000  # broadcast FM in Japan's band plan, private radio in the CEPT countries'
+DIGITAL = 390_000_000  # digital radio in the CEPT countries' band plan
+
+
+def mark_row(freq_hz: int, privacy: str, t: float) -> dict:
+    return {
+        "id": 1,
+        "freq_hz": freq_hz,
+        "kind": "narrow",
+        "width_hz": 12_500.0,
+        "privacy": privacy,
+        "band": None,
+        "first_seen": t,
+        "last_seen": t,
+        "first_snr_db": 20.0,
+        "let_go": False,
+    }
+
+
+def test_a_find_saved_as_broadcast_is_private_once_the_region_says_so(tmp_path: Path) -> None:
+    """A region that makes a find's place a stricter kind makes the find that kind: shown,
+    kept and listened to as it is now, never as it was first seen."""
+    store = Store(tmp_path / "w.db")
+    store.save_marks([mark_row(FM_JP, "broadcast", time.time() - 60)])
+    r = Running(make_app(tmp_path, store=store, page={"radio": {"region": "jp"}}))
+    try:
+        given = token(r, "control")  # not given private radio
+
+        def shown() -> list[int]:
+            status, out = call(r, "GET", "/radio/marks?lo=70&hi=90", given)[:2]
+            assert status == 200, out
+            return [m["freq_hz"] for m in out["marks"]]
+
+        assert shown() == [FM_JP]  # broadcast in Japan
+        assert r.call("POST", "/api/v1/radio/region", {"region": "cept"})[0] == 200
+        assert shown() == []  # private radio here: withheld from this token
+        status, out = r.call("POST", "/api/v1/radio/moment", {"mhz": FM_JP / 1e6})
+        assert (status, out["code"], out["kind"]) == (409, "acknowledge", "private"), out
+    finally:
+        r.close()
+    db = sqlite3.connect(tmp_path / "w.db")
+    try:  # by default private radio's finds never reach the disk
+        assert db.execute("SELECT privacy FROM marks WHERE freq_hz = ?", (FM_JP,)).fetchall() == []
+    finally:
+        db.close()
+
+
+def test_a_find_read_back_takes_the_stricter_of_its_kind_and_its_place() -> None:
+    t = time.time()
+    rows = [mark_row(FM_JP, "broadcast", t)]
+    assert Marks.restore(rows, region="cept").marks[1].privacy == "private"
+    assert Marks.restore(rows, region="jp").marks[1].privacy == "broadcast"
+    stricter = [mark_row(FM_JP, "private", t)]  # a region alone never loosens a find
+    assert Marks.restore(stricter, region="jp").marks[1].privacy == "private"
+    # Digital radio is kept and shown as open radio is: never over a private find.
+    walkie = [mark_row(DIGITAL, "private", t)]
+    assert Marks.restore(walkie, region="cept").marks[1].privacy == "private"
+    assert Marks.restore([mark_row(DIGITAL, "amateur", t)], region="cept").marks[1].privacy == (
+        "digital"
+    )
+
+
+def test_what_scans_heard_is_left_out_once_the_region_makes_it_private(
+    tmp_path: Path,
+) -> None:
+    """The heard list and the saved scans file a find again under a new region, as a scan
+    would file it now: one that is private radio there leaves the files and Found."""
+    r = Running(make_app(tmp_path, page={"radio": {"region": "jp"}}))
+    try:
+        fm = Signal(FM_JP, -30.0, 20.0, 150e3, band=None, mode="wfm", privacy="broadcast")
+        freqs = np.linspace(79e6, 81e6, 401)
+        sweep = Sweep(79_000_000, 81_000_000, 5_000, freqs, np.zeros(401), 1.0)
+        r.app.radio.catalog.record(
+            [fm], serial="SN0042", start_hz=79e6, stop_hz=81e6, sweep=sweep, region="jp"
+        )
+        given = token(r, "control")
+
+        def found() -> list[int]:
+            status, out = call(r, "GET", "/radio/found", given)[:2]
+            assert status == 200, out
+            return [row["freq_hz"] for row in out["found"]]
+
+        radio_dir = tmp_path / "node" / "radio"
+        assert found() == [FM_JP] and "80000000" in written(radio_dir)
+        assert r.call("POST", "/api/v1/radio/region", {"region": "cept"})[0] == 200
+        assert found() == []
+        assert "80000000" not in written(radio_dir) and "80.0" not in written(radio_dir)
+    finally:
+        r.close()
+
+
+def test_a_flattened_scan_is_flattened_again_where_a_new_region_is_private(
+    tmp_path: Path,
+) -> None:
+    """A saved scan already left out for one stretch of private radio is left out again for
+    the new region's: the peak at a place the new plan makes private goes flat."""
+    r = Running(make_app(tmp_path, page={"radio": {"region": "jp"}}))
+    try:
+        freqs = np.linspace(74e6, 89e6, 1501)
+        db = np.full(1501, -60.0)
+        # Private in both plans, then jp broadcast, then broadcast in both
+        for hz in (75e6, FM_JP, 88e6):
+            db[round((hz - 74e6) / 10e3)] = -20.0
+        sweep = Sweep(74_000_000, 89_000_000, 10_000, freqs, db, 1.0)
+        r.app.radio.catalog.record(
+            [], serial="SN0042", start_hz=74e6, stop_hz=89e6, sweep=sweep, region="jp"
+        )
+        (path,) = sorted((tmp_path / "node" / "radio" / "scans").glob("*.json"))
+
+        def saved() -> dict:
+            return json.loads(path.read_text("utf-8"))
+
+        assert saved()[LEFT_OUT] and peak_at(saved(), FM_JP) == -20.0
+        assert r.call("POST", "/api/v1/radio/region", {"region": "cept"})[0] == 200
+        assert peak_at(saved(), FM_JP) == -60.0 and peak_at(saved(), 88e6) == -20.0
+    finally:
+        r.close()
+
+
+@pytest.mark.parametrize("found_first", [True, False])
+def test_a_region_change_says_how_many_finds_it_no_longer_keeps(
+    tmp_path: Path, found_first: bool
+) -> None:
+    """Two places Japan's plan has as broadcast FM and Europe's as private radio, each found
+    by a scan, one also as a kept mark a few kHz off; and one broadcast in both. Choosing
+    Europe's plan says, in its answer, that two finds now count as private radio and that
+    where they were heard is no longer kept, counting places as Found does (three, when it is
+    read first, which reads the marks; else the marks are still only kept)."""
+    store = Store(tmp_path / "w.db")
+    wide = {"kind": "wide", "width_hz": 150_000.0}
+    store.save_marks([{**mark_row(FM_JP + 3_000, "broadcast", time.time() - 60), **wide}])
+    r = Running(make_app(tmp_path, store=store, page={"radio": {"region": "jp"}}))
+    try:
+        heard = [
+            Signal(hz, -30.0, 20.0, 150e3, band=None, mode="wfm", privacy="broadcast")
+            for hz in (FM_JP, 82_000_000, 88_000_000)
+        ]
+        r.app.radio.catalog.record(heard, serial="SN0042", start_hz=79e6, stop_hz=89e6, region="jp")
+        if found_first:
+            status, found = r.call("GET", "/api/v1/radio/found")
+            assert status == 200 and len(found["found"]) == 3, found
+        status, out = r.call("POST", "/api/v1/radio/region", {"region": "cept"})
+        assert status == 200, out
+        assert out["finds_not_kept"] == 2
+        assert out["says"] == (
+            "2 finds now count as private radio; where they were heard is no longer kept."
+        )
+        status, out = r.call("POST", "/api/v1/radio/region", {"region": "jp"})
+        assert (status, out["finds_not_kept"], out["says"]) == (200, 0, None), out
+    finally:
+        r.close()
+    db = sqlite3.connect(tmp_path / "w.db")
+    try:  # the kept mark went from the store at the change, not at a later start
+        assert db.execute("SELECT 1 FROM marks WHERE freq_hz = ?", (FM_JP,)).fetchall() == []
+    finally:
+        db.close()
+
+
+def test_one_find_no_longer_kept_is_said_in_the_singular() -> None:
+    wide = Went("private", FM_JP, 50_000.0, False)  # an FM station a scan heard
+    mark = Went("private", FM_JP + 3_000, 37_500.0, True)  # a wide mark 150 kHz across
+    assert finds_not_kept([wide, mark, wide]) == (
+        "1 find now counts as private radio; where it was heard is no longer kept."
+    )
+    assert finds_not_kept([]) is None

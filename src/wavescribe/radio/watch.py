@@ -27,13 +27,13 @@ from wavescribe.radio import kinds
 from wavescribe.radio.bandplan import (
     AUTO,
     EDGE_HZ,
-    STRICTNESS,
     Band,
     find,
     lookup,
     mhz_text,
     privacy_of,
     region_band,
+    stricter_kind,
     strictest_over,
 )
 from wavescribe.refusal import Refusal
@@ -76,9 +76,15 @@ class Watch:
         """The channel whose privacy class is the strictest under ``region``'s band plan: the
         class of the whole watch, so nothing caught anywhere in the window is kept or shared
         beyond what its band allows. Each channel's class is the strictest its edges reach,
-        ``width_hz`` wide (by default, as wide as its band's channels)."""
+        ``width_hz`` wide (by default, as wide as its band's channels). The strictest by
+        ``stricter_kind``: a window reaching private and digital radio is private radio's."""
         region = region or AUTO
-        return max(self.channels, key=lambda c: STRICTNESS.index(privacy_of(c, region, width_hz)))
+        worst, kind = self.channels[0], privacy_of(self.channels[0], region, width_hz)
+        for c in self.channels[1:]:
+            here = privacy_of(c, region, width_hz)
+            if here != kind and stricter_kind(here, kind) == here:
+                worst, kind = c, here
+        return worst
 
     def strictest_anywhere(self, region: str | None) -> tuple[int, float]:
         """Where the strictest class of a signal anywhere between the window's edges is

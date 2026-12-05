@@ -17,7 +17,7 @@ replaces whole, under the lock ``confirmations.snapshot`` reads them under.
 from __future__ import annotations
 
 import math
-from collections.abc import Iterable, Mapping
+from collections.abc import Collection, Iterable, Mapping
 from dataclasses import dataclass
 from typing import TYPE_CHECKING, Any
 
@@ -129,7 +129,9 @@ class Snapshot:
         silent = frozenset(c for c in confirmations.NOT_PUBLIC if not self.confirmed(c, "send_out"))
         hidden = frozenset(s.id for s in stations if s.privacy in silent)
         exporting = frozenset(s.id for s in stations if self.exportable(s))
-        return Exports(exporting, classes, silent, hidden)
+        return Exports(
+            exporting, classes, silent, hidden, self._kinds(stations), self._unsaid(stations)
+        )
 
     def online(self, cls: str, policy: Policy) -> bool:
         """Whether ``cls`` radio may go to a model online: its ``online`` switch (off by default
@@ -146,8 +148,29 @@ class Snapshot:
         """What may go to a model online, with these stations configured: broadcast stations,
         and others only where the person allowed their kind and confirmed they may pass it on
         (``send_out``)."""
+        stations = list(stations)
         classes = frozenset(cls for cls, p in self.policies.items() if self.online(cls, p))
-        return Exports(frozenset(s.id for s in stations if self.may_go_online(s)), classes)
+        online = frozenset(s.id for s in stations if self.may_go_online(s))
+        return Exports(online, classes, kinds=self._kinds(stations), unsaid=self._unsaid(stations))
+
+    def given_to(self, stations: Iterable[Station], kinds: Collection[str]) -> Exports:
+        """What a caller given the kinds of radio ``kinds`` may be given of what these stations
+        said: by each line's kind and its station's now."""
+        stations = list(stations)
+        return Exports(
+            frozenset(s.id for s in stations),
+            frozenset(kinds),
+            kinds=self._kinds(stations),
+            unsaid=self._unsaid(stations),
+        )
+
+    def _kinds(self, stations: Iterable[Station]) -> frozenset[tuple[str, str]]:
+        """Each station's kind now, as ``Exports.kinds`` takes them."""
+        return frozenset((s.id, self.class_of(s)) for s in stations)
+
+    def _unsaid(self, stations: Iterable[Station]) -> frozenset[str]:
+        """The stations of another machine classed digital now (``Exports.unsaid``)."""
+        return frozenset(s.id for s in stations if s.remote and self.class_of(s) == "digital")
 
     # -- confirmations -----------------------------------------------------------------------
 
@@ -196,7 +219,7 @@ class Snapshot:
         """What the person is told about choices waiting for a confirmation: each with its kind,
         the act, and the line (as in the page's What's kept and the log)."""
         out = []
-        for kind in sorted(self.chosen, key=bandplan.STRICTNESS.index):
+        for kind in sorted(self.chosen, key=bandplan.PRIVACY.index):
             out += confirmations.waiting_lines(kind, self.held(kind))
         return out
 

@@ -438,7 +438,7 @@
     },
     "src/wavescribe/app.py": {
       "App.__init__": 271,
-      "App.ingest": 155,
+      "App.ingest": 154,
       "App.start_station": 81,
       "App.stations_view": 88
     },

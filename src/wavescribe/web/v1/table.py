@@ -39,7 +39,7 @@ from wavescribe.config import FILE_CONFIRM, asks_to_confirm
 from wavescribe.events import to_json
 from wavescribe.log import field_text
 from wavescribe.radio.bandplan import NOT_GIVEN
-from wavescribe.radio.confirmations import says
+from wavescribe.radio.confirmations import program_clause, says
 from wavescribe.web import feed, unexpected
 from wavescribe.web.server import CONTROL_HEADER, REMOTE_ASK_OFF
 from wavescribe.web.v1 import given
@@ -732,7 +732,7 @@ def confirming(code: str | None, words: str, extra: dict[str, Any]) -> str:
         if words.endswith(clause := asks_to_confirm(confirm)):
             words = words[: -len(clause)] + asks_to_confirm("Confirm")
             break
-    return f"{words.rstrip('.')}; a program confirms it with {call}."
+    return f"{words.rstrip('.')}{program_clause(call)}"
 
 
 def terms_refused(error: str) -> Refused:

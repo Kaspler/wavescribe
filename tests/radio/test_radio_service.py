@@ -321,7 +321,12 @@ def test_digital_services_ask_nothing_and_unknown_receivers_are_refused(radio: R
     assert radio.call("POST", "/api/v1/radio/scan", {"device": "nope", "band": "fm"})[0] == 409
     assert radio.call("POST", "/api/v1/radio/region", {"region": "mars"})[0] == 409
     status, chosen = radio.call("POST", "/api/v1/radio/region", {"region": "2"})
-    assert status == 200 and chosen == {"region": "2", "region_source": "page"}
+    assert status == 200 and chosen == {
+        "region": "2",
+        "region_source": "page",
+        "finds_not_kept": 0,
+        "says": None,
+    }
     view = radio.call("GET", "/api/v1/radio")[1]
     assert view["region"] == "2" and any(b["id"] == "frs" for b in view["bands"])
 

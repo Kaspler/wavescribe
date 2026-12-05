@@ -1341,6 +1341,40 @@ def test_a_line_said_while_a_station_was_kept_at_home_stays_unquoted_once_its_ki
         r.close()
 
 
+def test_a_line_said_before_a_station_was_kept_at_home_is_not_quoted_after(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """A line said while a station was broadcast radio, kept as broadcast radio's: once the
+    station is kept at home (``privacy_floor``), a mark's ladder quotes it only to a token that
+    reads everything kept here, by the station's kind now, though the line's own is given."""
+    monkeypatch.setattr(marking, "LINES_S", 0.0)  # every answer reads the latest line afresh
+    stations = kept_at_home()
+    stations["station"][0]["privacy_floor"] = "broadcast"
+    r = Running(make_app(tmp_path, stations=stations))
+    try:
+        app = r.app
+        monkeypatch.setattr(app, "running", lambda: {"valley"})
+        monkeypatch.setattr(app.pipeline, "sounds", lambda: {"valley": (0.9, None)})
+        now = time.time()
+        line = replace(
+            result("valley", SAID, now, lang="de-DE", en=SAID_EN), station=app.config.get("valley")
+        )
+        app.store.add_transcript(line)
+        app.store.add_translations(line)
+        assert [u["privacy"] for u in app.store.recent("valley")] == ["broadcast"]
+        app.update_station("valley", {"privacy_floor": "private"})  # kept at home
+        assert app.config.get("valley").privacy == "private"
+        app.marks.marks.seen("a", "noted", 92_400_000, 180_000, 20.0, now, None, 0)
+        url = "/radio/marks?lo=92&hi=93"
+        everything = said(call(r, "GET", url, token(r, "control", all_kept=True))[1])
+        assert SAID in everything and SAID_EN in everything  # quoted where it may be
+        status, given, _ = call(r, "GET", url, token(r, "control"))
+        assert status == 200 and [m["freq_hz"] for m in given["marks"]] == [92_400_000], given
+        assert SAID not in said(given) and SAID_EN not in said(given)
+    finally:
+        r.close()
+
+
 def test_a_name_given_to_a_find_of_a_kind_not_given_is_left_out_with_its_place(
     node: Running,
 ) -> None:

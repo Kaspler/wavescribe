@@ -1,0 +1,1 @@
+import{Ru as e}from"./index-COPJR39A.js";var t=e(),n=`Wavescribe`;function r(...e){let r=[...e,n].join(` · `);(0,t.useEffect)(()=>(document.title=r,()=>{document.title=n}),[r])}export{r as t};

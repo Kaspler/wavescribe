@@ -31,13 +31,13 @@ def test_the_page_reads_one_alert_by_its_id(tmp_path: Path) -> None:
         assert node.call("GET", "/api/alerts/999999") == (404, {"error": "no such alert"})
         assert node.call("GET", "/api/alerts/x")[0] == 404
 
-        # Another machine gets it as it may leave this one: without the words of radio that
-        # stays here.
+        # Another machine gets it as it may leave this one: by the stricter of the kind it
+        # was heard on and its station's now, whose alerts stay here until confirmed.
         app = node.app
+        assert node.call("GET", f"/api/alerts/{listed['id']}", elsewhere=True)[0] == 200
         utility = dataclasses.replace(app.config.get("a"), privacy="utility")
         stations = tuple(utility if s.id == "a" else s for s in app.hub.config.stations)
         app.hub.config = dataclasses.replace(app.hub.config, stations=stations)
-        status, there = node.call("GET", f"/api/alerts/{listed['id']}", elsewhere=True)
-        assert status == 200 and there["id"] == listed["id"] and there["quote"] == ""
+        assert node.call("GET", f"/api/alerts/{listed['id']}", elsewhere=True)[0] == 404
     finally:
         node.close()

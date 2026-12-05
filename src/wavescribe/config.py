@@ -37,12 +37,11 @@ from wavescribe.radio.bandplan import (
     AUTO,
     PRIVACY,
     REGIONS,
-    STRICTNESS,
     check_policies,
     lookup,
     may_tell_where,
     mhz_text,
-    stricter,
+    stricter_kind,
 )
 from wavescribe.refusal import Refusal
 
@@ -980,23 +979,23 @@ def _build_station(  # noqa: C901 - every key of a station checked, each with it
 
         acknowledge, floor = d.get("acknowledge", False), d.get("privacy_floor")
         _check_acknowledge(acknowledge, where)
-        if floor is not None and floor not in STRICTNESS:
-            raise ConfigError(f"{where}: 'privacy_floor' must be one of {', '.join(STRICTNESS)}")
+        if floor is not None and floor not in PRIVACY:
+            raise ConfigError(f"{where}: 'privacy_floor' must be one of {', '.join(PRIVACY)}")
         if (
             floor is not None
             and acknowledge is not True
             and acknowledged(acknowledge, floor, listening)
         ):
-            # Kept in the class it was confirmed for after a change of region, while that one
-            # is the stricter: it runs as that class, so the confirmation still holds.
+            # Kept in the stricter class it was confirmed for: it runs as that class, confirmed.
             heard_as, _ = radio_policy(policed, mode, region, True, where, width)
-            acknowledge = True if stricter(floor, heard_as) else acknowledge
+            kept = floor != heard_as and stricter_kind(floor, heard_as) == floor
+            acknowledge = True if kept else acknowledge
         privacy, band = radio_policy(
             policed, mode, region, acknowledge, where, width, listening=listening
         )
         if watch and isinstance(watch.spec, str):
             band = watch.spec
-        if floor is not None and stricter(floor, privacy):
+        if floor is not None and floor != privacy and stricter_kind(floor, privacy) == floor:
             privacy_region, privacy = privacy, floor
         sdr = SdrTuning(
             device,

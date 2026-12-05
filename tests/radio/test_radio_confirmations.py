@@ -40,7 +40,7 @@ HARBOUR_STATION = {
 
 def test_what_asks_and_its_one_sentence() -> None:
     asks = {
-        k: [a for a in confirmations.ACTS if confirmations.asks(k, a)] for k in bandplan.STRICTNESS
+        k: [a for a in confirmations.ACTS if confirmations.asks(k, a)] for k in bandplan.PRIVACY
     }
     assert asks == {
         "broadcast": [],
@@ -72,7 +72,7 @@ def test_what_asks_and_its_one_sentence() -> None:
     )
     assert all(
         confirmations.says(k, a).startswith(confirmations.ASKS_BECAUSE)
-        for k in bandplan.STRICTNESS
+        for k in bandplan.PRIVACY
         for a in confirmations.ACTS
         if confirmations.asks(k, a)
     )

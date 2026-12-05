@@ -29,6 +29,7 @@ from wavescribe.dsp import (
     frequency_hz,
     margin_hz,
 )
+from wavescribe.log import event
 from wavescribe.radio import bandplan, holders, scope
 from wavescribe.radio import scan as scanner
 from wavescribe.radio.bandplan import (
@@ -58,7 +59,9 @@ from wavescribe.radio.catalog import Catalog
 from wavescribe.radio.found import refused_at
 from wavescribe.radio.job import Job
 from wavescribe.radio.keeper import claiming, lift
+from wavescribe.radio.marks import places, reregion_kept, text_days
 from wavescribe.radio.words import (
+    finds_not_kept,
     given_names,
     joined,
     masked_serial,
@@ -662,9 +665,9 @@ class RadioService:
         radio, as long as its finds' frequencies and times are (``Catalog.prune``): the store's
         own retention where they are kept like a station's words. ``carry``: what is no longer
         kept stays in memory for this run (False at start: it is just gone)."""
-        from wavescribe.radio.marking import text_days
-
         days = text_days(getattr(self.app, "store", None))
+        if not carry:  # at start: what an earlier region, or version, filed under another kind
+            self.catalog.reregion(self.region()[0], carry=False)
         for kind in ("private", "digital"):
             try:
                 self.catalog.prune(days.get(kind, 0), self.region()[0], carry=carry, kind=kind)
@@ -680,14 +683,16 @@ class RadioService:
         apply_radio_policies(self.app.base, self.app.settings.snapshot(), self.app.policies)
         self._prune_soon()
 
-    def set_region(self, region: str | None) -> None:
+    def set_region(self, region: str | None) -> dict[str, Any]:
         """Choose the band plan. A station the new region would put in a less strict class
         keeps the one it has (``privacy_floor``) until the user confirms the new class on the
-        page, with the same acknowledgement as tuning it: a region alone never loosens."""
+        page, with the same acknowledgement as tuning it: a region alone never loosens. What was
+        found takes the stricter kind the new plan gives its place, and goes where that kind's
+        finds aren't kept: how many places went (``finds_not_kept``) and what that did, in a
+        sentence (``says``, ``words.finds_not_kept``; None when none went)."""
         if region is not None and region not in REGIONS:
             raise RadioError(f"There is no region {region!r}: choose {', '.join(REGIONS)}.")
         from wavescribe.config import ConfigError, radio_policy
-        from wavescribe.radio.bandplan import stricter
 
         floors = {}
         for s in self.app.config.stations:
@@ -698,9 +703,10 @@ class RadioService:
                 new, _ = radio_policy(hz, s.sdr.mode, region, True, s.id, width)
             except ConfigError:
                 continue
-            if stricter(s.privacy, new):
+            if s.privacy != new and bandplan.stricter_kind(s.privacy, new) == s.privacy:
                 floors[s.id] = s.privacy
         page = {e.get("id") for e in self.app.settings.get("station") or []}
+        was = self.region()[0]
 
         def mutate(d: dict[str, Any]) -> None:
             radio = d.setdefault("radio", {})
@@ -717,6 +723,19 @@ class RadioService:
 
         self.app.settings.update(mutate)
         self.app._reload()
+        # What was found takes the new kinds: the heard list, and the marks, read by their
+        # keeper or still only kept.
+        region_now = self.region()[0]
+        went = self.catalog.reregion(region_now)
+        if (marks := self.app.marks_made()) is not None:
+            went |= marks.set_region(region_now)
+        else:
+            store = getattr(self.app, "store", None)
+            went |= reregion_kept(store, was, region_now, self._clock())
+        gone = places(went)  # as Found counts places
+        if gone:
+            event(log, "region_finds_not_kept", region=region_now, finds=gone)
+        return {"finds_not_kept": gone, "says": finds_not_kept(went)}
 
     # -- what the person confirmed for each kind (radio/confirmations.py) ------------------------
 

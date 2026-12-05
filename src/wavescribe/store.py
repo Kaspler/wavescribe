@@ -271,8 +271,12 @@ class Store:
         broadcast frequency, stay unclassified: they are kept like broadcast text, and those of
         the moved station can be read from other machines. And unclassified rows that an id
         stored as a broadcast station, before it moved to another class, take that class.
+
+        A class kept on a row is never changed: what may leave is judged when it is read
+        (``bandplan.Exports``), and how long it is kept stays the class it was heard under's.
         """
         snap = self.policies.now()
+        stations = list(stations)
         classes = {s.id: snap.class_of(s) for s in stations}
         with self._database.tx() as db:
             for station_id, privacy in classes.items():
@@ -2295,15 +2299,22 @@ def _like_literal(text: str) -> str:
 
 def _exports_sql(exports: Exports | None, table: str = "s") -> tuple[str, list[Any]]:
     """SQL conditions on ``table`` (segments as ``s``, or catches) for rows that may leave this
-    machine (``Exports.heard``); none for None, which is this machine reading its own store."""
+    machine (``Exports.heard``, and ``Exports.kept_as`` for what was kept); none for None,
+    which is this machine reading its own store."""
     if exports is None:
         return "", []
-    stations, classes = sorted(exports.stations), sorted(exports.classes)
-    return (
+    stations, classes = sorted(exports.leaving), sorted(exports.classes)
+    sql = (
         f" AND {table}.station_id IN ({','.join('?' * len(stations))})"
-        f" AND ({table}.privacy IS NULL OR {table}.privacy IN ({','.join('?' * len(classes))}))",
-        [*stations, *classes],
+        f" AND ({table}.privacy IS NULL OR {table}.privacy IN ({','.join('?' * len(classes))}))"
     )
+    unsaid = sorted(exports.unsaid) if "private" not in exports.classes else []
+    if unsaid:
+        sql += (
+            f" AND NOT ({table}.station_id IN ({','.join('?' * len(unsaid))})"
+            f" AND ({table}.privacy IS NULL OR {table}.privacy = 'digital'))"
+        )
+    return sql, [*stations, *classes, *unsaid]
 
 
 def _window_sql(

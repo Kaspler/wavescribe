@@ -48,7 +48,7 @@ from wavescribe.config import _BCP47, Station
 from wavescribe.events import Seen, resume_point
 from wavescribe.log import event
 from wavescribe.pipeline import MT_STALE_S, Result
-from wavescribe.radio.bandplan import PRIVACY, STRICTNESS
+from wavescribe.radio.bandplan import PRIVACY, stricter_kind
 from wavescribe.retry import Backoff
 from wavescribe.segment import Utterance
 
@@ -233,8 +233,10 @@ def _number(value: object, what: str, low: float, high: float, *, whole: bool = 
 
 def held_as(said: str, station: Station) -> str:
     """The class a remote station's text is handled by when its sender says ``said``: that,
-    unless the station's config gives a stricter one (``privacy`` in stations.toml)."""
-    return max(said, station.privacy_set or said, key=STRICTNESS.index)
+    unless the station's config gives a stricter one (``privacy`` in stations.toml, or the
+    person's choice), by ``stricter_kind``: a station set private stays so when its sender
+    says digital."""
+    return stricter_kind(said, station.privacy_set or said)
 
 
 def to_result(heard: Heard, station: Station, *, clock_ahead_s: float = 0.0) -> Result:

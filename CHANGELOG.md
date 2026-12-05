@@ -36,8 +36,9 @@ What changed in Wavescribe, newest first, by theme. The guides say how each part
   demodulated yet: it gives a garbled hiss, not words.
 - A receiver no longer listens for a moment to a find in a single-sideband band: heard as AM,
   its hiss could be taken for speech. The find says the single-sideband note instead.
-- A find on medium wave or shortwave broadcasting is listened to for a moment as AM, one 9 kHz
-  channel, on a receiver whose window takes it in. A look around doesn't go to shortwave yet:
+- A find on medium wave or shortwave broadcasting is listened to for a moment as AM, on the
+  band's own AM channel (9 kHz wide; 10 kHz on medium wave in the Americas), on a receiver
+  whose window takes it in. A look around doesn't go to shortwave yet:
   a receiver you put there, or asking, is the way.
 - You can ask for a moment's listening to a signal (`POST /api/v1/radio/moment`,
   `radio moment`): it says speech, music or neither, and with speech offers to add it, "Sounds
@@ -200,9 +201,36 @@ What changed in Wavescribe, newest first, by theme. The guides say how each part
 
 ### Faster and fixed
 
+- Asking for a moment goes by the find's own kind of radio, the one it is held and shown under,
+  where it is stricter than its place's: a token not given that kind is refused, and told
+  nothing of what was heard. That kind's confirmation is asked, instead of the place's (which
+  could say its shape holds no sound), and `radio moment` names the `radio confirm` command
+  that gives it.
 - A scan naming FM stations waits up to 10 seconds for the receiver to open, as a sweep does,
   instead of 5, so a slow open no longer leaves a stretch of stations unnamed. Where no sound
   came at all, the scan's warnings say which stations stay unnamed, and the log says `no_iq`.
+- A find takes the stricter kind a new region gives its place, at once, in the marks, the list
+  of what scans heard and the saved scans: it is shown, kept and listened to for a moment as that
+  kind, never as the kind it was first found as. A saved scan's spectrum goes flat where the new
+  region has private radio. The change says so as it is made, on the page, in the API's answer and
+  by `setup where`: how many finds now count as private radio, and that where they were heard is
+  no longer kept.
+- With digital radio let out and private radio not, words the person meant to keep private
+  left as digital radio's: from a station of another machine set private once its sender said
+  digital, and a line its sender said was private on a station classed digital. Anything
+  digital radio was let out to had them: a token given digital radio but not private, the
+  feed's readers, pushes to another Wavescribe, and webhooks sent the alert. A watch
+  reaching private radio could be made, and the log could write the edges of a range reaching
+  both. Private radio now counts as the stricter of the two for keeping, showing and giving.
+- What was kept before goes by the same rule as it is read: a line or an alert leaves only
+  where both the kind it was kept as and its station's kind now may. What an earlier version
+  kept of a station of another machine classed digital, with no kind or as digital radio's,
+  leaves only where private radio may, since some of it may be what its sender said was
+  private, and an alert kept so stays here as private radio's does; so does an alert raised
+  now on such a station, unless private radio may be sent out. No line or alert kept
+  here is removed, and the kind a line was kept under is not rewritten: each line is kept as
+  long as the kind it was heard as keeps it, whatever its station's kind is now. A delivery
+  of an alert that now stays here, still waiting for a webhook or a push, is let go unsent.
 - Commands start faster: scipy's FFT loads only when it is first needed.
 - A short listen to a find may say which language it sounds like, where a speech model that
   tells languages apart already runs: a guess, never the station's language. It never loads a

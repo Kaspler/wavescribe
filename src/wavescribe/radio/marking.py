@@ -51,7 +51,7 @@ from wavescribe.log import event
 from wavescribe.radio import bandplan, ladder
 from wavescribe.radio.ear import EarOn
 from wavescribe.radio.ladder import WIDE_HZ
-from wavescribe.radio.marks import (
+from wavescribe.radio.marks import (  # text_days: read from here too
     GHOST_LOOKS,
     STICKY_HZ,
     WIDE,
@@ -60,7 +60,9 @@ from wavescribe.radio.marks import (
     Look,
     Mark,
     Marks,
+    Went,
     out_of_place,
+    text_days,
 )
 from wavescribe.radio.offers import (
     QUIET_UNTIL_CONFIRMED,  # one list, as kind_rules says it
@@ -143,14 +145,6 @@ def too_weak_words(listens: int) -> str:
 UNHEARD = ("data_bursts", "flat_block")  # shapes a probe has nothing to listen to in
 
 
-def text_days(store: Store | None) -> dict[str, float | None]:
-    """How long each class's marks are kept, in days (0: not written; None: for good):
-    ``bandplan.where_days``, the store's own where the class has none."""
-    own = store.max_text_age_s / 86_400 if store is not None and store.max_text_age_s else None
-    days = {c: bandplan.where_days(c) for c in bandplan.POLICIES}
-    return {c: own if d is None else d for c, d in days.items()}
-
-
 def restored(store: Store | None, region: str, now: float | None = None) -> Marks:
     """The marks kept in ``store``, without those their class no longer keeps."""
     marks = Marks.restore(store.marks() if store is not None else [], region=region)
@@ -231,8 +225,8 @@ class MarkKeeper:
             # As it may be heard now: a kind's listening confirmation taken back meanwhile.
             again = self._target(asked.freq_hz, asked.fm, self._mark_at(asked))
             if again is not None and in_band(asked.freq_hz, centre, rate, asked.mode):
-                self.probes.started(receiver, asked)
-                return asked
+                self.probes.started(receiver, again)  # of the kind it is now
+                return again
         picks = []
         for m in self.marks.between(lo_hz, hi_hz):
             wide = m.kind == WIDE
@@ -733,6 +727,16 @@ class MarkKeeper:
             self._saver.join()
         self.save()
 
+    def set_region(self, region: str) -> set[Went]:
+        """The band plan chosen anew: every find placed in it, a stricter kind its place has
+        there taking over at once (``Marks.reregion``), with what probes hold of each place
+        (``Prober.rekind``), and written so: a find that is private radio now leaves the store
+        unless private radio's finds are kept. Those finds, as ``Marks.reregion`` gives them."""
+        went = self.marks.reregion(region)
+        self.probes.rekind(lambda hz, fm: bandplan.privacy_of(hz, region, WIDE_HZ if fm else None))
+        self.save()
+        return went
+
     def save(self) -> None:
         if self.store is None:
             return
@@ -981,7 +985,7 @@ class MarkKeeper:
         """What one of the person's stations running on a find gave: its gate's speech and
         music, the language set on it (never a guess), and its latest line with a translation."""
         talk, music = facts["sounds"].get(station.id, (None, None))
-        line = self._line(station.id, facts.get("kinds")) if cls != "digital" else None
+        line = self._line(station, facts.get("kinds")) if cls != "digital" else None
         tr = next(iter((line or {}).get("translations", {}).items()), (None, None))
         return ladder.Heard(
             speech=talk is not None,
@@ -1032,11 +1036,15 @@ class MarkKeeper:
             "to listen yourself, or free a receiver."
         )
 
-    def _line(self, station_id: str, kinds: Collection[str] | None = None) -> dict[str, Any] | None:
+    def _line(
+        self, station: Station, kinds: Collection[str] | None = None
+    ) -> dict[str, Any] | None:
         """A kept station's latest line, read at most every ``LINES_S``; to a caller given the
         kinds of radio ``kinds`` (None: every kind), only where it may be given it by the kind
-        it was heard under (``Exports.heard``), as every other line read out: one heard while
-        the station was kept at home stays unquoted after its kind changes."""
+        it was heard under and the station's now (``Exports.heard``), as every other line read
+        out: one heard while the station was kept at home stays unquoted after its kind
+        changes, and one heard before it was kept at home too."""
+        station_id = station.id
         at, line = self._lines.get(station_id, (0.0, None))
         if not at or self._clock.monotonic() - at >= LINES_S:
             try:
@@ -1047,7 +1055,7 @@ class MarkKeeper:
             self._lines[station_id] = (self._clock.monotonic(), line)
         if line is None or kinds is None:
             return line
-        leaving = bandplan.Exports(frozenset({station_id}), frozenset(kinds))
+        leaving = bandplan.given_to([station], kinds)
         return line if leaving.heard(station_id, line.get("privacy")) else None
 
     def _name(self, m: Mark, names: dict[int, dict[str, Any]]) -> str | None:

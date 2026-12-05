@@ -57,7 +57,7 @@ from wavescribe.dsp.channel import make_demod
 from wavescribe.dsp.rds import RdsDecoder
 from wavescribe.dsp.wfm import AUDIO_RATE, WfmDemodulator
 from wavescribe.log import event
-from wavescribe.radio import ladder
+from wavescribe.radio import bandplan, ladder
 from wavescribe.radio.bandplan import logged_where
 
 log = logging.getLogger(__name__)
@@ -187,6 +187,11 @@ class Moment:
 Identify = Callable[["Target", np.ndarray, Callable[[dict[str, float]], None]], bool]
 
 
+def _rekinded(target: Target, kind_of: Callable[[int, bool], str]) -> Target:
+    kind = bandplan.stricter_kind(target.privacy, kind_of(target.freq_hz, target.fm))
+    return replace(target, privacy=kind)
+
+
 def _where(privacy: str, freq_hz: int) -> dict[str, Any]:
     """Where a probe listens, for the log: nothing on a kind whose frequency the log never
     says (private radio by default), since probes run there once listening is confirmed."""
@@ -244,6 +249,18 @@ class Prober:
             while len(self._moments) > MOMENTS:
                 del self._moments[next(iter(self._moments))]
             return replace(moment)
+
+    def rekind(self, kind_of: Callable[[int, bool], str]) -> None:
+        """Each place's kind of radio as ``kind_of(freq_hz, fm)`` says it is now, where that is
+        stricter (``bandplan.stricter_kind``: a new region): what was learnt there, a moment
+        asked for there, and what a receiver listens to there now, which its end is logged
+        by."""
+        with self._lock:
+            for got in self._learnt.values():
+                got.privacy = bandplan.stricter_kind(got.privacy, kind_of(got.freq_hz, got.fm))
+            for m in self._moments.values():
+                m.target = _rekinded(m.target, kind_of)
+            self.now = {r: _rekinded(t, kind_of) for r, t in self.now.items()}
 
     def asked_in(self, lo_hz: float, hi_hz: float, now: float) -> list[Target]:
         """The places asked for between ``lo_hz`` and ``hi_hz`` still waiting, the first asked
@@ -396,7 +413,9 @@ class Prober:
     ) -> None:
         """A probe ended (``probe``) or was stopped (None: nothing learnt, nothing counted)."""
         with self._lock:
-            self.now.pop(receiver, None)
+            listened = self.now.pop(receiver, None)
+            if listened is not None and listened == target:  # its kind now (``rekind``)
+                target = listened
             if probe is None:  # asked for: at the receiver's next chance
                 self._moment_is(target, "waiting", was=("listening",))
         if probe is None:  # the receiver was needed, moved or fell behind
@@ -475,6 +494,8 @@ class Prober:
     def _run(self) -> None:
         while (job := self._q.get()) is not None:
             got, target, audio = job
+            # Of the kind its place is now: a new region may have made it stricter meanwhile.
+            target = replace(target, privacy=bandplan.stricter_kind(target.privacy, got.privacy))
             began = time.perf_counter()
             try:
                 if self._scorer is None:

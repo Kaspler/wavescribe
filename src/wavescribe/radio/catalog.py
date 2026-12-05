@@ -28,6 +28,7 @@ from wavescribe import damaged
 from wavescribe.files import write_atomic
 from wavescribe.home import DATA_DIR
 from wavescribe.radio import bandplan, offers
+from wavescribe.radio.marks import Went, heard_reach
 from wavescribe.radio.scan import SPUR_BIN_HZ, Signal, Sweep
 
 
@@ -78,6 +79,22 @@ def _hear_note(e: Mapping[str, Any]) -> str | None:
     return offers.hear_note(
         kind if isinstance(kind, str) else None, wide=bool(e.get("wide")), fm=fm
     )
+
+
+def _went(find: Mapping[str, Any]) -> Went:
+    """What scans heard (a heard entry, a saved scan's find), as a change of region that took
+    it out counts it."""
+    return Went(str(find["privacy"]), int(find["freq_hz"]), heard_reach(find), False)
+
+
+def _kind_in(find: Mapping[str, Any], region: str) -> str:
+    """The kind a heard entry or a saved scan's find is of under ``region``: the stricter of
+    the one it was found as and the one its place has there (a wide one's by its width, where
+    it was kept)."""
+    hz = float(find["freq_hz"])
+    width = find.get("width_hz") if find.get("wide") else None
+    here = bandplan.privacy_of(hz, region, float(width) if width else None)
+    return bandplan.stricter_kind(str(find.get("privacy")), here)
 
 
 def _set(d: dict[str, Any], key: str, value: object) -> None:
@@ -406,6 +423,63 @@ class Catalog:
         there is none), by file name: what the stills show while Wavescribe runs."""
         with self._lock:
             return sorted(self._recent.items())
+
+    def reregion(self, region: str, *, carry: bool = True) -> set[Went]:
+        """Every heard entry, and every find in the saved scans, of the stricter of its kind
+        and the one its place has under ``region`` (``bandplan.stricter_kind``): one whose kind
+        is no longer kept goes from heard.json, and from the saved scans, whose spectrum goes flat
+        where the new plan has private radio (``_reregion_scans``); with ``carry`` it is held in
+        memory for this run, as a scan would file it now (``prune``'s ``carry``). The finds that
+        went (``marks.Went``)."""
+        with self._lock:
+            data = self._read()
+            entries: dict[str, Any] = data["entries"]
+            changed = False
+            for held in (entries, self._unkept):
+                for e in held.values():
+                    now = _kind_in(e, region)
+                    changed |= held is entries and now != e.get("privacy")
+                    e["privacy"] = now
+            went: set[Went] = set()
+            for key in [k for k, e in entries.items() if not keeps(e.get("privacy"))]:
+                e = entries.pop(key)
+                went.add(_went(e))
+                if carry:
+                    self._unkept.setdefault(key, e)
+            self._bound_unkept()
+            if changed:
+                self._write(data)
+            return went | self._reregion_scans(region, carry)
+
+    def _reregion_scans(self, region: str, carry: bool) -> set[Went]:
+        """``reregion`` for the saved scans, under the lock: each find of its stricter kind,
+        the ones no longer kept taken out; and, while private radio isn't kept or the scan
+        already left it out, left out again for ``region`` (``left_out``: its spectrum flat
+        where the new plan has private radio). With ``carry`` the whole scan is held in memory
+        for this run; one left with nothing to show goes. The finds taken out, as
+        ``reregion`` gives them."""
+        d, went = self._scans(), set[Went]()
+        for path in sorted(d.glob("*.json")) if d.is_dir() else []:
+            try:
+                scan = json.loads(path.read_text("utf-8"))
+                signals = [dict(s, privacy=_kind_in(s, region)) for s in scan["signals"]]
+                now = {**scan, "signals": [s for s in signals if keeps(s["privacy"])]}
+                out = [s for s in signals if not keeps(s["privacy"])]
+                if scan.get(LEFT_OUT) or not keeps_private():
+                    now = left_out(now, region) or now
+            except (OSError, ValueError, TypeError, KeyError, AttributeError):
+                continue  # one written by hand, or broken: the others are still seen to
+            went |= {_went(s) for s in out}
+            if now == scan:
+                continue
+            if carry and now.get(LEFT_OUT) and not scan.get(LEFT_OUT):
+                self._recent.setdefault(path.name, scan)
+            if now.get(LEFT_OUT) and now["spectrum"] is None:
+                path.unlink(missing_ok=True)
+            else:
+                self._write_scan(path.name, now)
+        self._bound_recent()
+        return went
 
     # -- what is kept of private radio, as its rules change and its days pass -----------------
 

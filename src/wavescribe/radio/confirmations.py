@@ -177,6 +177,12 @@ def route(kind: str, act: str) -> str:
     return f"POST /api/v1/radio/confirmations/{kind}/{act}"
 
 
+def program_clause(call: str) -> str:
+    """What ends a refusal to listen that the API gives: the call a program confirms it with.
+    A command says its own way instead (``agent.home_cli.run``)."""
+    return f"; a program confirms it with {call}."
+
+
 def needs(kind: str, act: str) -> None:
     """``Snapshot.needs`` (radio/policies.py), by the process's tables."""
     _now().needs(kind, act)
@@ -551,7 +557,7 @@ def view_of(
     from wavescribe.radio import offers
 
     out: dict[str, Any] = {}
-    for kind in bandplan.STRICTNESS:
+    for kind in bandplan.PRIVACY:
         acts = {
             a: (g.view() if (g := given.get(kind, {}).get(a)) is not None else None)
             for a in ACTS

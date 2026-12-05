@@ -452,7 +452,9 @@ def where_view(app: App, lang: str | None = None) -> dict[str, Any]:
 
 def set_country(app: App, country: object) -> dict[str, Any]:
     """Choose the country (an ISO 3166 code), or None to clear it. A country also chooses the
-    band plan's region, as the Radio tab's region does; clearing it leaves the region as it is."""
+    band plan's region, as the Radio tab's region does, and says what that did to what was found
+    (``RadioService.set_region``: ``finds_not_kept``, ``says``); clearing it leaves the region
+    as it is."""
     names = countries()
     if country is not None:
         if not isinstance(country, str) or country.upper() not in names:
@@ -469,10 +471,11 @@ def set_country(app: App, country: object) -> dict[str, Any]:
             table["country"] = country
 
     app.settings.update(mutate)
+    went = {"finds_not_kept": 0, "says": None}
     if country is not None:
-        app.radio.set_region(bandplan.region_for_country(country))
+        went = app.radio.set_region(bandplan.region_for_country(country))
     event(log, "setup_country", country=country)
-    return where_view(app)
+    return {**where_view(app), **went}
 
 
 # -- languages --------------------------------------------------------------------------------

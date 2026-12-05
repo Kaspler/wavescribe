@@ -305,7 +305,7 @@ def test_a_thing_is_given_only_in_a_kind_given_and_an_unknown_kind_counts_as_pri
 
 
 def test_a_range_is_told_only_when_every_kind_anywhere_in_it_is_given() -> None:
-    from wavescribe.radio.bandplan import STRICTNESS, may_tell_range, strictest_over
+    from wavescribe.radio.bandplan import kinds_over, may_tell_range, stricter_kind, strictest_over
 
     fm = (88_000_000, 107_000_000)  # broadcast FM, whole
     two_m = (144_100_000, 145_900_000)  # amateur, inside the 2 m band
@@ -317,11 +317,16 @@ def test_a_range_is_told_only_when_every_kind_anywhere_in_it_is_given() -> None:
     assert may_tell_range(given | {"private"}, *past, "cept")
     assert may_tell_range(None, *past, "cept")  # every kind given
     assert not may_tell_range(given, 146_200_000, 146_200_000, "cept")  # one point, private
-    # One walk with the log's: a range is told just when its strictest kind is given.
-    for lo, hi in (fm, two_m, past, (87_400_000, 88_000_000), (443_000_000, 447_000_000)):
-        worst = STRICTNESS.index(strictest_over(lo, hi, "cept")[0])
-        assert may_tell_range(set(STRICTNESS[: worst + 1]), lo, hi, "cept"), (lo, hi)
-        assert not may_tell_range(set(STRICTNESS[:worst]), lo, hi, "cept"), (lo, hi)
+    # One walk with the log's: a range is told just when every kind it reaches is given, and
+    # the log's is the strictest of them, private radio over digital (379 to 381 MHz).
+    tetra = (379_000_000, 381_000_000)
+    for lo, hi in (fm, two_m, past, (87_400_000, 88_000_000), (443_000_000, 447_000_000), tetra):
+        kinds = {k for k, _ in kinds_over(lo, hi, "cept")}
+        worst = strictest_over(lo, hi, "cept")[0]
+        assert may_tell_range(kinds, lo, hi, "cept"), (lo, hi)
+        assert not may_tell_range(kinds - {worst}, lo, hi, "cept"), (lo, hi)
+        assert all(stricter_kind(k, worst) == worst for k in kinds), (lo, hi)
+    assert {k for k, _ in kinds_over(*tetra, "cept")} == {"private", "digital"}
 
 
 def test_medium_wave_and_shortwave_are_on_their_regions_rasters_and_the_rest_of_hf_says_ssb() -> (

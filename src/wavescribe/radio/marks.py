@@ -48,9 +48,9 @@ what a short listen heard (speech or music: ``KEPT_SOUNDS``) are written with it
 from __future__ import annotations
 
 import threading
-from collections.abc import Iterable, Mapping, Sequence
-from dataclasses import dataclass, field
-from typing import Any
+from collections.abc import Callable, Iterable, Mapping, Sequence
+from dataclasses import dataclass, field, replace
+from typing import Any, NamedTuple, Protocol
 
 from wavescribe.radio import bandplan, ladder
 
@@ -59,6 +59,7 @@ KINDS = (WIDE, NARROW, AM)
 STICKY_HZ = 2_000.0  # a narrow sighting this close to a mark is that mark
 WIDE_STICKY = 0.25  # of a wide mark's width
 WIDE_MIN_HZ = 40_000.0  # a wide signal's width when the detector gives none
+HEARD_WIDE_HZ = 200_000.0  # the width an FM station scans heard is taken to have, as a place
 STEADY_SHARE = 0.8
 STEADY_SPAN_S = 600.0
 GHOST_LOOKS = 3
@@ -435,6 +436,33 @@ class Marks:
                 key=lambda m: m.freq_hz,
             )
 
+    def reregion(self, region: str) -> set[Went]:
+        """Every mark placed in ``region``'s band plan, its kind the stricter of the one it has
+        and the one its place has there: a region alone never loosens a find, and one that
+        makes it stricter rules how it is shown, kept and listened to from now on. The marks
+        it put in a kind whose finds aren't kept (``bandplan.where_days`` 0)."""
+        went: set[Went] = set()
+
+        def kind(was: str, now: str, hz: int, wide: bool, width_hz: float) -> str:
+            if now != was and bandplan.where_days(now) == 0:
+                went.add(Went(now, hz, reach_hz(wide, width_hz), True))
+            return now
+
+        with self._lock:
+            self.region = region
+            for m in self.marks.values():
+                m.place = ladder.place(m.freq_hz, region, m.width_hz if m.kind == WIDE else None)
+                stricter = bandplan.stricter_kind(m.privacy, m.place.privacy)
+                m.privacy = kind(m.privacy, stricter, m.freq_hz, m.kind == WIDE, m.width_hz)
+            for key, g in self._gone.items():
+                width = g.width_hz if key[0] == WIDE else None
+                stricter = bandplan.stricter_kind(
+                    g.privacy, bandplan.privacy_of(g.freq_hz, region, width)
+                )
+                now = kind(g.privacy, stricter, g.freq_hz, key[0] == WIDE, g.width_hz)
+                self._gone[key] = replace(g, privacy=now)
+        return went
+
     # What may be written, and reading it back.
 
     def rows(self, now: float, text_days: Mapping[str, float | None] | None = None) -> list[dict]:
@@ -492,12 +520,12 @@ class Marks:
                 r.get("last_active"),
                 bool(r.get("dismissed")),
             )
-            m.place = ladder.place(m.freq_hz, region, m.width_hz if m.kind == WIDE else None)
             m.looks_like, m.name = r.get("looks_like"), r.get("name")
             m.ignored = bool(r.get("ignored"))
             m.sound = _sound_of(r.get("sound"))  # what a short listen heard, before
             m.new, m.appeared, m.since_start, m.kept = False, False, False, True
             marks.marks[m.id] = m
+        marks.reregion(region)  # each in its place, and of the kind it is there now
         return marks
 
     # Inside.
@@ -813,3 +841,80 @@ def _gone_row(key: tuple[str, int], g: Gone) -> dict:
         let_go=True,
     )
     return row
+
+
+class Kept(Protocol):
+    """Where marks are kept, as these read and write them (the store)."""
+
+    @property
+    def max_text_age_s(self) -> float | None: ...
+
+    def marks(self) -> list[dict[str, Any]]: ...
+
+    def save_marks(self, rows: list[dict[str, Any]]) -> None: ...
+
+
+def text_days(store: Kept | None) -> dict[str, float | None]:
+    """How long each class's marks are kept, in days (0: not written; None: for good):
+    ``bandplan.where_days``, the store's own where the class has none."""
+    own = store.max_text_age_s / 86_400 if store is not None and store.max_text_age_s else None
+    days = {c: bandplan.where_days(c) for c in bandplan.POLICIES}
+    return {c: own if d is None else d for c, d in days.items()}
+
+
+def reregion_kept(store: Kept | None, was: str, region: str, now: float) -> set[Went]:
+    """``MarkKeeper.set_region`` (radio/marking.py) for the marks no keeper has read yet: those
+    kept in ``store`` (placed in ``was``, the region before), placed in ``region`` and written
+    back so at ``now``. The ones it put in a kind whose finds aren't kept, as
+    ``Marks.reregion`` gives them."""
+    if store is None:
+        return set()
+    marks = Marks.restore(store.marks(), region=was)
+    went = marks.reregion(region)
+    if went:
+        store.save_marks(marks.rows(now, text_days(store)))
+    return went
+
+
+def reach_hz(wide: bool, width_hz: float) -> float:
+    """How near something found must be to a place to be that place: ``STICKY_HZ``, or
+    ``WIDE_STICKY`` of a wide place's width. Found merges by it (radio/found.py), and so does
+    the count of what a change of region took out (``places``)."""
+    return WIDE_STICKY * width_hz if wide else STICKY_HZ
+
+
+def heard_reach(found: Mapping[str, Any]) -> float:
+    """``reach_hz`` of what scans heard (a heard entry, a saved scan's find): an FM station
+    is a wide place ``HEARD_WIDE_HZ`` across, anything else a narrow one."""
+    return reach_hz(found.get("mode") == "wfm", HEARD_WIDE_HZ)
+
+
+def nearest[P](
+    places: Sequence[P], freq_hz: float, at: Callable[[P], tuple[float, float]]
+) -> P | None:
+    """The place ``freq_hz`` is part of: the nearest of ``places`` within its reach (``at``
+    gives a place's frequency and ``reach_hz``), or None."""
+    near = [p for p in places if abs(at(p)[0] - freq_hz) <= at(p)[1]]
+    return min(near, key=lambda p: abs(at(p)[0] - freq_hz)) if near else None
+
+
+class Went(NamedTuple):
+    """A find a change of region took out, where its new kind's finds aren't kept: that kind,
+    its frequency, its ``reach_hz``, and whether it was a mark (else what scans heard)."""
+
+    kind: str
+    freq_hz: int
+    reach_hz: float
+    mark: bool
+
+
+def places(went: Iterable[Went]) -> int:
+    """How many places ``went`` are, as Found lists them (radio/found.py ``rows``): each mark
+    a place of its own, and what scans heard the place of the ``nearest`` mark or earlier find
+    whose reach it is within, else a place of its own."""
+    finds = sorted(set(went), key=lambda w: (not w.mark, w.freq_hz))
+    counted: list[Went] = []
+    for w in finds:
+        if w.mark or nearest(counted, w.freq_hz, lambda c: (c.freq_hz, c.reach_hz)) is None:
+            counted.append(w)
+    return len(counted)

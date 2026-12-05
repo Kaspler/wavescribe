@@ -379,8 +379,10 @@ The page's rules read it with its own parser, so a commit that changes the page 
 Some jobs are done in one place, and `scripts/one_home.toml` names each with its home: the page's
 requests (`lib/http.ts` and `lib/auth.ts`), the API's routes (`@route` in `web/v1/table.py`, and
 `web/api.py`), files written whole (`files.write_atomic`), waits in the parts that keep time
-(`clock.pause`), frequency text in the page (`fmtMhz` in `radio/words.ts`) and the page's radio
-confirmations (`confirmKind` and `takeBack` in `lib/confirmations.ts`).
+(`clock.pause`), frequency text in the page (`fmtMhz` in `radio/words.ts`), the page's radio
+confirmations (`confirmKind` and `takeBack` in `lib/confirmations.ts`) and which kind of radio
+is the stricter (`stricter_kind` in `radio/bandplan.py`: private radio, though digital comes
+after it in the list of kinds).
 Doing one elsewhere is counted per file, as the older faults are (below): what older code does
 is listed, and a file that starts doing it fails with its lines, why, and how to fix it. A
 helper that becomes the way to do a job adds its entry in the same commit, with a line that
@@ -553,7 +555,7 @@ Every pull request runs the same checks on GitHub, each job its steps of `script
 - the tests that need no models and aren't slow, in parallel, each stopped after three minutes,
   with the 50 slowest listed (`TEST_WORKERS: 0` in `.github/workflows/ci.yml` runs them in one
   process);
-- the same tests on Linux, which may fail for now without failing the checks;
+- the same tests on Linux;
 - the page's own tests, Prettier, ESLint (what it finds is shown without failing yet; the step
   fails when its tools don't install, ESLint can't run, or its config reaches no .ts or .tsx
   file of the page), and a fresh build of the page compared with the committed one;

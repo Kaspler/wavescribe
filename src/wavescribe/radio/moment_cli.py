@@ -20,6 +20,7 @@ GOING = ("waiting", "listening")
 
 
 def _moment(args: argparse.Namespace, client: object) -> int:
+    # a refusal is said by home_cli.run: a kind to confirm, with the command that confirms it
     answer = home_cli.ask(client, "POST", "/api/v1/radio/moment", {"mhz": args.mhz})
     got: dict[str, Any] = answer["moment"]
     said = None

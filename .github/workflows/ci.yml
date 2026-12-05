@@ -74,10 +74,9 @@ jobs:
         run: python3 scripts/check.py types
 
   tests-linux:
-    # Wavescribe runs on macOS today; this run shows what stands in the way on Linux, so it may
-    # fail for now without failing the checks. No MLX here: the tests that need no model only.
+    # The same tests on Linux, which gate as macOS's do. No MLX here: the tests that need no
+    # model only.
     runs-on: ubuntu-latest
-    continue-on-error: true
     timeout-minutes: 45
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1

@@ -1,0 +1,33 @@
+# A token given digital radio but not private radio, under the European plan, by each way it
+# could reach what private radio said or where it is: what it gets (tests/web/
+# test_given_not_private.py). Chosen by hand, never regenerated (tests/support/matrix.py).
+# Digital radio comes after private radio in the list of kinds, and each of these once took
+# that order for which is the stricter: the remote station set private was digital's when its
+# sender said so, the line its sender said is private went by its station's digital, the watch
+# was made, and the range was taken as digital radio's, so the log wrote its edges (as it does
+# for a kind whose words are kept). The rows that show a line or a range as digital radio's are
+# there to show the token is given digital radio.
+# The same lines judged where they leave without a token, with digital radio let out and
+# private radio not: the feed's live events, a push of every line to another Wavescribe, and a
+# webhook of alerts. A webhook is told of an alert heard only on private radio not at all
+# until private radio may leave: both of private radio's lines once went out without their
+# words. An alert on a station classed digital whose sender says nothing reads as private
+# radio's, as what was kept of such a station does (its sender may have meant private), so it
+# stays here too: it once went out without its words.
+station  a line kept as private radio              line withheld
+remote   set private, its sender says digital      line withheld
+remote   classed digital, its sender says private  line withheld
+remote   classed digital, its sender says nothing  line shown
+feed     set private, its sender says digital      line withheld
+feed     classed digital, its sender says private  line withheld
+feed     classed digital, its sender says nothing  line shown
+push     set private, its sender says digital      line withheld
+push     classed digital, its sender says private  line withheld
+push     classed digital, its sender says nothing  line sent
+webhook  set private, its sender says digital      nothing sent
+webhook  classed digital, its sender says private  nothing sent
+webhook  classed digital, its sender says nothing  nothing sent
+watch    379-381 MHz, private below 380            refused not_given
+range    379-381 MHz                               taken as private radio
+range    390-392 MHz                               taken as digital radio
+moment   a find held private at a broadcast place  refused not_given

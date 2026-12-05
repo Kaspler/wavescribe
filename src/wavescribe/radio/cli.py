@@ -1289,7 +1289,6 @@ def cmd_confirm(args: argparse.Namespace) -> int:
 
 
 def _kept(args: argparse.Namespace, client: Any) -> int:
-    from wavescribe.agent.client import Refused
     from wavescribe.agent.home_cli import ask
     from wavescribe.events import to_json
 
@@ -1310,19 +1309,8 @@ def _kept(args: argparse.Namespace, client: Any) -> int:
             file=sys.stderr,
         )
         return 2
-    if changes:
-        try:
-            ask(client, "POST", f"/api/v1/radio/policy/{args.kind}", changes)
-        except Refused as e:
-            if e.code != "unconfirmed":
-                raise
-            act = "send-out" if changes.get("export") else "keep-more"
-            print(
-                f"wavescribe: {e.message} To confirm it: "
-                f"`{typed(f'radio confirm {args.kind} {act}')}`",
-                file=sys.stderr,
-            )
-            return 1
+    if changes:  # one waiting for its confirmation is said with its command (home_cli.run)
+        ask(client, "POST", f"/api/v1/radio/policy/{args.kind}", changes)
     answer = ask(client, "GET", "/api/v1/radio/confirmations")
     rules = {k: r for k, r in answer["kind_rules"].items() if args.kind in (None, k)}
     if args.json:

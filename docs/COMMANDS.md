@@ -512,8 +512,9 @@ languages apart is loaded already, else "Speech heard. Which language is spoken?
 on for two minutes at home, so one not heard within the minute may still be heard after. Nothing
 is added, and no words or sound are kept; what it heard is kept with the find, as a probe's is.
 Adding it stays yours, on Radio or with `stations`. Exit code 1 when it wasn't heard, or was
-refused: single sideband, digital radio, a kind not confirmed for listening, listening paused,
-no receiver there, or none free, each said with its way out.
+refused: single sideband, digital radio, a kind not confirmed for listening (the find's own,
+with the `wavescribe radio confirm` that gives it), listening paused, no receiver there, or
+none free, each said with its way out.
 
 | Option | What it does |
 |---|---|
@@ -944,7 +945,8 @@ the screen that opens first.
 ### `wavescribe setup where`
 
 The country chosen and its band plan; `setup where NZ` chooses a country by its two-letter code,
-which also chooses the band plan's region. Nothing detects it: this Mac's time zone and its
+which also chooses the band plan's region, and says how many finds the new plan puts in a kind
+whose finds aren't kept, as the Radio tab does. Nothing detects it: this Mac's time zone and its
 region setting may each suggest one, the time zone's first, said as suggestions and never
 applied.
 

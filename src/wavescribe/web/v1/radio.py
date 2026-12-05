@@ -2776,18 +2776,32 @@ def _reset_policies(call: Call) -> Any:
     tag="radio",
     summary="Choose the region's band plan (null: from this Mac's locale)",
     body=obj(["region"], region=nullable(s("a region, as GET /radio lists them"))),
-    response=obj(["region"], region=s(), region_source=s()),
-    example={"region": "cept", "region_source": "chosen"},
+    response=obj(
+        ["region"],
+        region=s(),
+        region_source=s(),
+        finds_not_kept={"type": "integer"},
+        says=nullable(s("what the change did to what was found")),
+    ),
+    example={
+        "region": "cept",
+        "region_source": "chosen",
+        "finds_not_kept": 2,
+        "says": "2 finds now count as private radio; where they were heard is no longer kept.",
+    },
     refusals=("stopping",),
 )
 def _region(call: Call) -> Any:
     """A setting, an admin token's own call (``act=region``). A station the new region would
     put in a less strict kind keeps the one it has until that kind is confirmed: a region alone
-    never loosens."""
+    never loosens. A find whose place the new region puts in a stricter kind is that kind at
+    once, and where that kind's finds aren't kept (private radio's, by default) where it was
+    heard is no longer kept: ``finds_not_kept`` counts those places and ``says`` says so (null
+    when there are none)."""
     call.acts.append("region")
-    call.app.radio.set_region((call.body or {}).get("region") or None)
+    went = call.app.radio.set_region((call.body or {}).get("region") or None)
     view = call.app.radio.view()
-    return {"region": view["region"], "region_source": view["region_source"]}
+    return {"region": view["region"], "region_source": view["region_source"], **went}
 
 
 # -- set aside, check my setup, what happened -------------------------------------------------

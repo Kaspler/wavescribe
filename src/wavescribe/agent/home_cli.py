@@ -20,10 +20,14 @@ import time
 import tomllib
 import urllib.parse
 from pathlib import Path
-from typing import Any
+from typing import TYPE_CHECKING, Any
 
 from wavescribe.home import CONFIG_DIR, READY_PATH  # serve's ready file in its home
 from wavescribe.invocation import typed
+from wavescribe.radio.confirmations import program_clause
+
+if TYPE_CHECKING:
+    from wavescribe.agent.client import Refused
 
 USAGE = 2  # as cli.USAGE: an option or a value that can't be used
 NO_LANGUAGE = (
@@ -129,8 +133,19 @@ def run(work: Any, args: argparse.Namespace) -> int:  # allowed: any command, on
         print(f"wavescribe: {e}", file=sys.stderr)
         return 1
     except Refused as e:
-        print(f"wavescribe: {e.message}", file=sys.stderr)
+        print(f"wavescribe: {_refused(e)}", file=sys.stderr)
         return 1
+
+
+def _refused(e: Refused) -> str:
+    """A refusal's words; one waiting for a confirmation (``acknowledge``, ``unconfirmed``, with
+    its kind and act) ends with the command that gives it, not the call a program makes."""
+    kind, act, call = (e.fields.get(k) for k in ("kind", "act", "confirm"))
+    if e.code not in ("acknowledge", "unconfirmed") or not (kind and act and call):
+        return e.message
+    said = e.message.removesuffix(program_clause(str(call))).rstrip(".")
+    command = typed(f"radio confirm {kind} {str(act).replace('_', '-')}")
+    return f"{said}. To confirm it: `{command}`"
 
 
 def _clock(t: float) -> str:

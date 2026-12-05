@@ -191,15 +191,21 @@ def _where(call: Call) -> Any:
         additional=False,
         country={"type": ["string", "null"], "pattern": "^[A-Za-z]{2}$"},
     ),
-    response=obj(description=PAGE, country={"type": ["string", "null"]}),
-    example={"country": "NZ"},
+    response=obj(
+        description=PAGE,
+        country={"type": ["string", "null"]},
+        finds_not_kept={"type": "integer"},
+        says={"type": ["string", "null"]},
+    ),
+    example={"country": "NZ", "finds_not_kept": 0, "says": None},
     refusals=("bad_country", "scope", "stopping"),
 )
 def _set_where(call: Call) -> Any:
     """Named in the audit line as ``act=region``, as ``POST /radio/region`` is. A station the new
     region's plan would put in a less strict kind of radio keeps the one it has until that kind
-    is confirmed; clearing the country leaves the region as it is. Two letters that name no
-    country are 400 ``bad_country``."""
+    is confirmed; clearing the country leaves the region as it is. What was found takes the
+    stricter kind the new plan gives its place, as there: ``finds_not_kept`` and ``says``. Two
+    letters that name no country are 400 ``bad_country``."""
     call.acts.append("region")
     country = (call.body or {})["country"]
     return _never(lambda: _journey().set_country(call.app, country), "bad_country")

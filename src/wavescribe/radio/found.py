@@ -24,20 +24,19 @@ from typing import Any
 
 from wavescribe.radio import bandplan
 from wavescribe.radio.kinds import name as kind_name
-from wavescribe.radio.marks import STICKY_HZ, WIDE, WIDE_STICKY
+from wavescribe.radio.marks import HEARD_WIDE_HZ, WIDE, nearest, reach_hz
 from wavescribe.refusal import Refusal
 
 LIMIT, LIMIT_MAX = 200, 1000
 STATES = ("here", "active", "quiet", "seen", "ghost", "saved")
 
 
-def _reach(row: Mapping[str, Any]) -> float:
-    return WIDE_STICKY * float(row["_width"]) if row["kind"] == WIDE else STICKY_HZ
-
-
 def _near(rows: Sequence[dict[str, Any]], freq_hz: int) -> dict[str, Any] | None:
-    near = [r for r in rows if abs(r["freq_hz"] - freq_hz) <= _reach(r)]
-    return min(near, key=lambda r: abs(r["freq_hz"] - freq_hz)) if near else None
+    """The row ``freq_hz`` is part of (``marks.nearest``), as a change of region counts the
+    finds it took out (``marks.places``)."""
+    return nearest(
+        rows, freq_hz, lambda r: (r["freq_hz"], reach_hz(r["kind"] == WIDE, float(r["_width"])))
+    )
 
 
 def rows(
@@ -99,7 +98,7 @@ def rows(
                 "last_active": None,
                 "mark": None,
                 "saved": None,
-                "_width": 200_000.0 if wide else 0.0,
+                "_width": HEARD_WIDE_HZ if wide else 0.0,
                 "_heard": f,
                 "_saved": None,
             }
