@@ -33,7 +33,7 @@ from wavescribe.sources import sdr
 
 pytestmark = pytest.mark.usefixtures("sky")  # the stand-in rtl_sdr, from test_radio_keeper
 
-URL = "/api/manage/ear"
+URL = "/api/v1/radio/ear"
 RIVER = 98.3  # on the air, in neither receiver's window where it is saved
 
 
@@ -43,7 +43,7 @@ def play(r: Running, **body: object) -> dict:
     return got["ear"]
 
 
-def refused(r: Running, status: int = 400, **body: object) -> dict:
+def refused(r: Running, status: int = 409, **body: object) -> dict:
     got_status, got = r.call("POST", URL, body)
     assert got_status == status, got
     return got
@@ -83,7 +83,7 @@ def test_a_receiver_that_writes_nothing_is_borrowed_at_once_and_goes_back(tmp_pa
         assert [d.center_hz for d in r.app.config.devices] == [92_000_000, 145_000_000]
         assert r.app.keeper.held_by("b") == "Hear it" and r.app.running() == {"valley"}
         # A person's Move waits for it; Keep is the way to make it stay.
-        status, err = r.call("POST", "/api/manage/receivers/b/move", {"center_mhz": 98.0})
+        status, err = r.call("POST", "/api/v1/receivers/b/move", {"center_mhz": 98.0})
         assert (status, err["code"]) == (409, "held") and "Hear it" in err["error"]
         # Another frequency it can reach from there: it goes on there, no second loan.
         assert play(r, mhz=98.1)["loan"]["center_mhz"] == 98.0
@@ -187,7 +187,7 @@ def test_the_remembered_choice_takes_it_without_asking(tmp_path: Path) -> None:
     try:
         assert r.call("GET", f"{URL}/take")[1] == {"take": "ask"}
         status, err = r.call("POST", f"{URL}/take", {"take": "sometimes"})
-        assert (status, err["code"]) == (400, "bad_take")
+        assert (status, err["code"]) == (400, "bad_request")
         assert r.call("POST", f"{URL}/take", {"take": "always"})[1] == {"take": "always"}
         assert r.app.settings.get("radio")["ear"]["take"] == "always"
         wait_for(lambda: r.app.running() == {"valley"})
@@ -296,7 +296,7 @@ def test_keep_makes_the_loan_a_move_and_says_once_what_stops(tmp_path: Path) -> 
     r = radio_app(tmp_path, stations(), ["valley"])
     try:
         status, err = r.call("POST", f"{URL}/keep", {})
-        assert (status, err["code"]) == (400, "no_loan")
+        assert (status, err["code"]) == (409, "no_loan")
         lent_a(r)
         status, kept = r.call("POST", f"{URL}/keep", {})
         assert status == 200, kept

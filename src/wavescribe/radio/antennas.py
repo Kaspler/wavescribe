@@ -216,7 +216,7 @@ class Kind:
         return _legacy(self.shape(size_cm))
 
     def legacy_view(self) -> dict[str, Any]:
-        """As ``GET /api/manage/radio`` gives it (``antenna_kinds``), with the fields it has
+        """As ``GET /api/v1/radio`` gives it (``antenna_kinds``), with the fields it has
         always had: ``group`` is the group's name, as the page compares it; ``suits_mhz`` and
         ``weak_mhz`` are where it is tuned and near (None for an element: by its length)."""
         s = self.size
@@ -555,7 +555,7 @@ class Antenna:
         }
 
     def view(self, receivers: Sequence[str] = (), bands: Sequence[Band] = ()) -> dict[str, Any]:
-        """As ``GET /api/manage/radio`` gives it (``antennas``), with the receivers it feeds,
+        """As ``GET /api/v1/radio`` gives it (``antennas``), with the receivers it feeds,
         where it is tuned (``tuned_mhz``), and with ``bands`` how likely each is with it
         (``reach``, on the common tuner)."""
         suits, weak = self.ranges()
@@ -800,7 +800,7 @@ def reach(
 def receiver_view(
     tuner: Tuner, checked: bool, antenna: Antenna | None, bands: Sequence[Band] = ()
 ) -> dict[str, Any]:
-    """What ``GET /api/manage/radio`` adds to a receiver: its antenna and where it stands, its
+    """What ``GET /api/v1/radio`` adds to a receiver: its antenna and where it stands, its
     tuner (None and not ``checked`` until the dongle has been opened once, or when librtlsdr
     named a tuner not listed; it is then taken as an R820T), what it tunes and the gains it
     takes; and with an antenna, how likely each of ``bands`` is on it (``reach``), where the

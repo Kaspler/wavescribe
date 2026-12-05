@@ -147,7 +147,7 @@ def test_the_header_health_and_the_api_say_it_and_stop_once_there_is_room(
         reader = token(r, "read")
 
         def how() -> tuple:
-            hello, health = r.call("GET", "/api/hello")[1], r.call("GET", "/api/manage/status")[1]
+            hello, health = r.call("GET", "/api/hello")[1], r.call("GET", "/api/v1/health")[1]
             status, v1, _ = call(r, "GET", "/status", reader)
             assert status == 200, v1
             return (

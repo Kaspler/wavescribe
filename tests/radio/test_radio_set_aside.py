@@ -1,5 +1,5 @@
 # SPDX-License-Identifier: Apache-2.0
-"""A receiver set aside for another program (``POST /api/manage/receivers/<id>/set-aside``,
+"""A receiver set aside for another program (``POST /api/v1/receivers/<id>/set-aside``,
 radio/keeper.py): Wavescribe ends what it ran there and doesn't open it again until it is taken
 back. Its kept stations are covered by another receiver and come back to it, a station pinned
 to it waits, a band watch on it stops; a look around hands its stretch on and goes on, the ear
@@ -44,7 +44,7 @@ from wavescribe.radio import keeper
 from wavescribe.radio import scan as S
 from wavescribe.sources import sdr
 
-ASIDE = "/api/manage/receivers/{}/set-aside"
+ASIDE = "/api/v1/receivers/{}/set-aside"
 SAID_A = "Receiver A is set aside: Wavescribe isn't using it."
 TALKING = {"kind": "nfm", "mhz": 145.5, "tone_hz": 1000, "level": 0.05}
 
@@ -71,7 +71,7 @@ def set_aside(r: Running, rid: str, on: bool = True) -> dict:
 
 
 def row(r: Running, rid: str) -> dict:
-    return next(x for x in r.call("GET", "/api/manage/radio")[1]["receivers"] if x["id"] == rid)
+    return next(x for x in r.call("GET", "/api/v1/radio")[1]["receivers"] if x["id"] == rid)
 
 
 def in_use(serial: str) -> bool:
@@ -106,7 +106,8 @@ def test_its_stations_are_covered_and_come_back_once_it_is_taken_back(
             out = set_aside(r, "a")
             assert ended == []  # its stations stopped as stations stop: nothing was killed
             assert out["stopped"] == ["station"]
-            rx = out["receiver"]
+            rx = row(r, "a")  # as the radio view lists it
+            assert out["receiver"]["id"] == "a"
             assert (rx["id"], rx["state"], rx["trouble"], rx["busy_code"], rx["busy"]) == (
                 "a",
                 "set_aside",
@@ -209,7 +210,7 @@ def test_it_stays_set_aside_over_a_restart_and_nothing_opens_it(
         wait_for(lambda: heard(r, "valley") == "VALLEY", 20)  # through B
         assert row(r, "a")["state"] == "set_aside"
         # Nothing opens it: not its picture, not the spectrum monitor.
-        r.call("GET", "/api/manage/radio/receivers/a/waterfall")
+        r.call("GET", "/api/v1/receivers/a/waterfall")
         status, err = r.call("POST", "/api/v1/receivers/a/monitor", {"on": True})
         assert status == 400 and "set aside" in err["error"]
         time.sleep(1.5)
@@ -229,13 +230,13 @@ def test_the_ear_on_it_stops_and_says_why_and_everything_refuses_it_after(
     r = radio_app(tmp_path, stations(devices=(A, B)), ["valley"])
     try:
         wait_for(lambda: r.app.running() == {"valley"})
-        status, got = r.call("POST", "/api/manage/ear", {"mhz": 145.5})
+        status, got = r.call("POST", "/api/v1/radio/ear", {"mhz": 145.5})
         assert status == 200 and got["ear"]["receiver"] == "b", got
         wait_for(lambda: spawns(started, "SIM00002") == 1)
         assert in_use("SIM00002")
         out = set_aside(r, "b")
         assert out["stopped"] == ["hear"]
-        ear = r.call("GET", "/api/manage/ear")[1]["ear"]
+        ear = r.call("GET", "/api/v1/radio/ear")[1]["ear"]
         assert (ear["stopped"], ear["receiver"]) == ("set_aside", "b")
         assert sdr.find_device("SIM00002") is None and r.app.running() == {"valley"}
 
@@ -245,21 +246,21 @@ def test_the_ear_on_it_stops_and_says_why_and_everything_refuses_it_after(
             assert (status, err.get("code")) == (refusal, "set_aside"), (path, status, err)
             return err
 
-        assert refused("POST", "/api/manage/ear", {"mhz": 145.5})["receiver"] == "b"
-        refused("POST", "/api/manage/ear", {"mhz": 92.4, "receiver": "b"})
+        assert refused("POST", "/api/v1/radio/ear", {"mhz": 145.5})["receiver"] == "b"
+        refused("POST", "/api/v1/radio/ear", {"mhz": 92.4, "receiver": "b"})
         refused("POST", "/api/v1/radio/ear/scan", {"freqs_mhz": [145.5]})
         refused("POST", "/api/v1/radio/hand/b", {"mhz": 145.5})
-        refused("POST", "/api/manage/radio/scan", {"device": "b", "band": "fm"})
-        refused("POST", "/api/manage/receivers/b/move", {"center_mhz": 100.0})
+        refused("POST", "/api/v1/radio/scan", {"device": "b", "band": "fm"})
+        refused("POST", "/api/v1/receivers/b/move", {"center_mhz": 100.0})
         refused(
             "POST",
-            "/api/manage/receivers/b/move",
+            "/api/v1/receivers/b/move",
             {"center_mhz": 100.0, "look": True, "take": True},
         )  # nor lent to look
         refused("POST", "/api/v1/radio/receivers/b/check")  # Check my setup
         err = refused("POST", LOOK, {})  # A writes Valley: B would have been the free one
         assert err["receivers"] == ["b"] and "receiver B is set aside" in err["error"]
-        assert r.call("GET", "/api/manage/radio")[1]["look_around"]["set_aside"] == ["b"]
+        assert r.call("GET", "/api/v1/radio")[1]["look_around"]["set_aside"] == ["b"]
         assert not in_use("SIM00002") and spawns(started, "SIM00002") == 1  # the ear's
     finally:
         r.close()
@@ -317,7 +318,7 @@ def test_a_look_hands_the_stretch_of_a_receiver_set_aside_on_and_goes_on(
     assert {p["receiver"] for p in swept} == {"y"}
     assert job["runs_done"] == job["runs_total"] == len(swept)
     assert two.app.keeper.held_by("x") == keeper.SET_ASIDE
-    look = two.call("GET", "/api/manage/radio")[1]["look_around"]
+    look = two.call("GET", "/api/v1/radio")[1]["look_around"]
     assert (look["free"], look["set_aside"]) == (["y"], ["x"])
     # Deleted, it is forgotten: one added again under its id isn't set aside.
     assert two.call("DELETE", "/api/v1/receivers/x")[0] == 200

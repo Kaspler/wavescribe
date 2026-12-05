@@ -55,46 +55,38 @@ test("only a 409 with code terms asks for the terms", () => {
 });
 
 test("the panel names what the person tried, from the refused address", () => {
-  assert.equal(whatFor("/api/manage/stations/rte1/start"), "hear or add a station");
+  assert.equal(whatFor("/api/v1/stations/rte1/start"), "hear or add a station");
   assert.equal(whatFor("/api/v1/stations/r%C3%A1dio/start"), "hear or add a station");
-  assert.equal(whatFor("/api/manage/radio/look"), "look around with a receiver");
-  assert.equal(whatFor("/api/manage/radio/scan"), "look around with a receiver");
-  assert.equal(whatFor("/api/manage/live/a/scan"), "look around with a receiver");
+  assert.equal(whatFor("/api/v1/radio/look"), "look around with a receiver");
+  assert.equal(whatFor("/api/v1/radio/scan"), "look around with a receiver");
   assert.equal(whatFor("/api/v1/radio/tune"), "listen with a receiver");
-  assert.equal(whatFor("/api/manage/live/a"), "listen with a receiver");
-  assert.equal(whatFor("/api/manage/models/parakeet/fetch"), "download a model");
-  assert.equal(whatFor("/api/manage/setup/downloads"), "download a model");
+  assert.equal(whatFor("/api/v1/models/parakeet/fetch"), "download a model");
+  assert.equal(whatFor("/api/v1/setup/downloads"), "download a model");
   assert.equal(whatFor("/api/v1/ask"), "ask about what was said");
   assert.equal(whatFor("/api/v1/digest?station=x"), "make a summary");
   assert.equal(whatFor("/api/v1/digest/abcdefgh/cancel"), "make a summary");
   assert.equal(whatFor("/api/v1/outputs/hook/test"), "send a test");
-  assert.equal(whatFor("http://127.0.0.1:8750/api/manage/models/x/fetch"), "download a model");
-  assert.equal(whatFor("/api/manage/hear"), "hear a station");
+  assert.equal(whatFor("http://127.0.0.1:8750/api/v1/models/x/fetch"), "download a model");
   assert.equal(whatFor("/api/v1/hear"), "hear a station");
-  assert.equal(
-    whatFor("/api/manage/stations/x/translate-later"),
-    "translate what was already heard",
-  );
-  assert.equal(whatFor("/api/manage/receivers/a/move"), "move a receiver");
+  assert.equal(whatFor("/api/v1/stations/x/translate-later"), "translate what was already heard");
+  assert.equal(whatFor("/api/v1/receivers/a/move"), "move a receiver");
   assert.equal(whatFor("/api/v1/receivers/a/monitor"), "listen with a receiver");
   assert.equal(whatFor("/api/v1/radio/receivers/a/check"), "check a receiver");
-  assert.equal(whatFor("/api/manage/ear"), "listen with a receiver");
+  assert.equal(whatFor("/api/v1/radio/ear"), "listen with a receiver");
+  assert.equal(whatFor("/api/v1/radio/hand/a"), "listen with a receiver");
+  assert.equal(whatFor("/api/v1/radio/hand/a/scan"), "look around with a receiver");
   assert.equal(whatFor("/api/v1/radio/ear/scan"), "listen with a receiver");
-  assert.equal(whatFor("/api/manage/catalog/stations/refresh"), "download the station directory");
   assert.equal(whatFor("/api/v1/catalog/stations/refresh"), "download the station directory");
   assert.equal(
-    whatFor("/api/manage/catalog/stations?q=x&online=1"),
+    whatFor("/api/v1/catalog/stations?q=x&online=1"),
     "search the station directory online",
   );
-  assert.equal(whatFor("/api/manage/catalog/models?q=x"), "find a model online");
-  assert.equal(whatFor("/api/manage/playlist"), "read a playlist from its address");
+  assert.equal(whatFor("/api/v1/catalog/models?q=x"), "find a model online");
   assert.equal(whatFor("/api/v1/playlist"), "read a playlist from its address");
-  assert.equal(whatFor("/api/manage/remote/probe"), "reach another Wavescribe");
-  assert.equal(whatFor("/api/manage/probe"), "check a stream address");
-  assert.equal(whatFor("/api/v1/probe"), "check a stream address");
   assert.equal(whatFor("/api/v1/remote/probe"), "reach another Wavescribe");
-  assert.equal(whatFor("/api/manage/rules/suggest"), "suggest words for a rule");
-  assert.equal(whatFor("/api/manage/somewhere"), "do this");
+  assert.equal(whatFor("/api/v1/probe"), "check a stream address");
+  assert.equal(whatFor("/api/v1/rules/suggest"), "suggest words for a rule");
+  assert.equal(whatFor("/api/v1/somewhere"), "do this");
   assert.equal(
     W.ask("download a model"),
     "To download a model, read and accept the terms of use, once.",
@@ -202,14 +194,14 @@ test("every refusal with code terms reaches the one panel; a station start doesn
   globalThis.fetch = async () => answers.shift();
   const answer = (status, body) => answers.push(new Response(JSON.stringify(body), { status }));
   const { TS, watchTerms } = await import("../src/terms/state.ts");
-  const { ApiError, TERMS_WAIT, post } = await import("../src/lib/http.ts");
+  const { ApiError, TERMS_WAIT, request } = await import("../src/lib/http.ts");
   const { fetchRead } = await import("../src/lib/auth.ts");
   const { S, pressStart } = await import("../src/lib/live.ts");
   watchTerms();
   const TERMS = { error: "Run `terms accept` first.", code: "terms" };
 
   answer(409, TERMS);
-  const e = await post("/stations/one/start").catch((x) => x);
+  const e = await request("POST", "/api/v1/stations/one/start").catch((x) => x);
   assert.ok(e instanceof ApiError);
   assert.equal(e.code, "terms");
   assert.equal(e.message, TERMS_WAIT, "the page's words, never the Terminal's");

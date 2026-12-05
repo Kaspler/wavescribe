@@ -30,7 +30,7 @@ def test_the_hand_tuner_inside_the_window_shares_the_receiver(tmp_path: Path) ->
         wait_for(lambda: r.app.running() == {"valley"})
         assert view(r, "valley")["waiting"] is None
         # Sharing still holds it against a move: 409, as while a scan has it.
-        status, err = r.call("POST", "/api/manage/receivers/a/move", {"center_mhz": 93.0})
+        status, err = r.call("POST", "/api/v1/receivers/a/move", {"center_mhz": 93.0})
         assert status == 409 and err["code"] == "held", err
         assert err["holder"] == "the hand tuner" and r.app.config.devices[0].center_hz == 92_000_000
 
@@ -166,7 +166,7 @@ def test_a_scan_started_during_a_move_pauses_what_the_move_starts(
         time.sleep(1.0)
         assert r.app.running() == set()  # nothing on the receiver the scan has
         assert view(r, "river")["waiting"] == "held"
-        status, err = r.call("POST", "/api/manage/receivers/a/move", {"center_mhz": 93.0})
+        status, err = r.call("POST", "/api/v1/receivers/a/move", {"center_mhz": 93.0})
         assert status == 409 and err["code"] == "held" and err["holder"] == "a scan", err
         r.app.radio.cancel_scan()
         r.app.radio.wait_scan(10)

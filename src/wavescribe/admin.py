@@ -42,6 +42,7 @@ from wavescribe.units import GB
 if TYPE_CHECKING:
     from wavescribe.app import App
     from wavescribe.catalog.models import Machine
+    from wavescribe.sources.sdr import RtlSdrDevice
 
 log = logging.getLogger(__name__)
 
@@ -1237,8 +1238,8 @@ def receivers_view(app: App, scan: bool = False) -> dict[str, Any]:
             {
                 **device_dict(d),
                 # The gain it runs at where it is tuned now, and why lower than its own: below
-                # 30 MHz the band's measured gain caps it (``bandplan.gain_at``); else None.
-                **_gain_now(dev.config if dev is not None else d),
+                # 30 MHz the band's cap (``bandplan.gain_at``) or a step down while overloading.
+                **_gain_now(dev.config if dev is not None else d, dev),
                 "origin": "page" if d.id in page_devices else "file",
                 "overridden": sorted(
                     k for k in overrides.get(d.id, {}) if k in DEVICE_OVERRIDE_KEYS
@@ -1386,7 +1387,7 @@ SET_ASIDE_LET_GO_S = 5.0  # how long setting a receiver aside waits for rtl_sdr 
 
 def set_aside(app: App, device_id: str, on: Any) -> dict[str, Any]:
     """Set receiver ``device_id`` aside for another program, or take it back
-    (``POST /api/manage/receivers/<id>/set-aside``, radio/keeper.py). Saved, so it outlasts a
+    (``POST /api/v1/receivers/{id}/set-aside``, radio/keeper.py). Saved, so it outlasts a
     restart. Set aside, Wavescribe ends what it runs there and doesn't open it again until it
     is taken back: a look around hands the stretch it sweeps on to another receiver, the ear
     stops (``stopped`` ``set_aside``), the hand tuner, the spectrum monitor, a scan and the
@@ -1447,6 +1448,19 @@ def set_aside(app: App, device_id: str, on: Any) -> dict[str, Any]:
                 dev.wait_closed(SET_ASIDE_LET_GO_S)
             sdr.forget_device(d.serial)
     return {"receiver": app.radio.receiver_row(device_id), "stopped": list(dict.fromkeys(stopped))}
+
+
+def retunes(app: App, device_id: str, b: dict[str, object]) -> bool:
+    """Whether a change to receiver ``device_id`` gives it a new centre or sample rate (the
+    page sends both with every change, as they are when unchanged): a new start, which waits
+    for the terms of use as they are now. A gain, ppm or antenna only adjusts what runs, so an
+    overloading receiver can be turned down before a changed text is read."""
+    d = next((x for x in app.config.devices if x.id == device_id), None)
+    if d is None:
+        return False  # refused as unknown where it is changed
+    centre, rate = b.get("center_mhz"), b.get("sample_rate")
+    moved = isinstance(centre, int | float) and round(centre * 1e6) != d.center_hz
+    return moved or (isinstance(rate, int | float) and round(rate) != d.sample_rate)
 
 
 def update_device(
@@ -1538,11 +1552,14 @@ def update_device(
     return next(x for x in receivers_view(app)["devices"] if x["id"] == device_id)
 
 
-def _gain_now(c: SdrDevice) -> dict[str, object]:
+def _gain_now(c: SdrDevice, dev: RtlSdrDevice | None) -> dict[str, object]:
+    """The gain a receiver tuned as ``c`` runs at, why it is lower than its own, and whether
+    it stepped down by itself (``dev``: its dongle, while one is open)."""
     from wavescribe.radio.bandplan import device_gain
 
-    gain, capped = device_gain(c)
-    return {"gain_in_use_db": gain, "gain_capped": capped}
+    lowered = dev.lowered_db if dev is not None else None
+    gain, capped = device_gain(c, lowered)
+    return {"gain_in_use_db": gain, "gain_capped": capped, "gain_lowered": lowered is not None}
 
 
 def _tuning(d: Any) -> tuple[Any, ...]:
@@ -1576,7 +1593,7 @@ def move_receiver(
     force: bool = False,
     kinds: Collection[str] | None = None,
 ) -> dict[str, Any]:
-    """Move a receiver (``POST /api/manage/receivers/<id>/move``): it goes, and the answer
+    """Move a receiver (``POST /api/v1/receivers/{id}/move``): it goes, and the answer
     says what that changed, for one line with Undo: the kept stations it stopped writing
     (they stay kept, and start again when a receiver hears them), those it started writing,
     those another receiver writes now (``handed``, with ``to``), those that should have
@@ -1751,7 +1768,7 @@ def antenna_setup(app: App) -> Any:
 
 
 def antennas_view(app: App, setup: Any = None, region: str | None = None) -> dict[str, Any]:
-    """What ``GET /api/manage/radio`` shows of antennas and tuners: the kinds there are
+    """What ``GET /api/v1/radio`` shows of antennas and tuners: the kinds there are
     (``antenna_kinds``, the fields they have always had), the version of the catalogue that
     goes with them (``antenna_catalogue``: ``GET /api/v1/radio/antenna_kinds`` gives it),
     the antennas with the receivers each feeds (``antennas``), and per receiver id its antenna,

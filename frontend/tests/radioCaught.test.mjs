@@ -314,14 +314,10 @@ test("its words: what it is, and each kind it doesn't show now with why, in the 
 });
 
 test("the same data as Find's Caught here: its catches and notes, grouped by its helpers, not a copy", () => {
-  const c = src("caught.ts"),
-    d = src("data.ts");
+  const c = src("caught.ts");
   assert.match(c, /from "\.\.\/manage\/catches"/);
   assert.match(c, /groupCatches\(/);
   assert.match(c, /filterCatches\(/);
-  assert.match(d, /fetchRead\(`\/api\/catches\?hours=\$\{hours\}&limit=500`\)/);
-  assert.match(d, /api<\{ notes\?: Note\[\] \}>\("GET", "\/radio\/notes"\)/);
-  assert.match(d, /api\("POST", `\/radio\/notes\/\$\{freq_hz\}`, n\)/);
 });
 
 test("the catches and notes as the server gives them; none watched is nothing caught", async () => {

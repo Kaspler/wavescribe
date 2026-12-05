@@ -495,15 +495,15 @@ def test_while_every_station_waits_hello_status_and_the_page_say_why(
         assert river and river != "Receiver A isn't plugged in."
         several = ("problem", "Receiver A isn't plugged in (and 1 more).")
         assert how(r) == several and r.call("GET", "/api/hello")[1]["listening"] == 0
-        assert how(r, "/api/manage/status") == several
+        assert how(r, "/api/v1/health") == several
         assert how(r, "/api/state", "status") == several
         # Another machine reads the stations it may see: these broadcast ones (held on its own
         # clock: said once it has lasted 5 s there too).
         until(clock, lambda: how(r, **{"X-Forwarded-For": "192.0.2.7"}) == several)
 
-        assert r.call("POST", "/api/manage/stations/river/stop")[0] == 200
+        assert r.call("POST", "/api/v1/stations/river/stop")[0] == 200
         one = ("problem", "Receiver A isn't plugged in.")  # Valley's and Hill's, said once
-        assert how(r) == one and how(r, "/api/manage/status") == one
+        assert how(r) == one and how(r, "/api/v1/health") == one
         assert how(r, "/api/state", "status") == one
         # The person's own scan or hand tuner having the receiver is no problem.
         r.app.keeper.held_by = lambda rid: "a scan" if rid == "a" else None  # type: ignore[method-assign]
@@ -514,7 +514,7 @@ def test_while_every_station_waits_hello_status_and_the_page_say_why(
         plug("SIM00001", "")  # plugged in again: they run, and it clears
         until(clock, lambda: r.app.running() == {"valley", "hill"})
         until(clock, lambda: how(r) == ("listening", None))
-        assert how(r, "/api/manage/status") == ("listening", None)
+        assert how(r, "/api/v1/health") == ("listening", None)
         assert how(r, "/api/state", "status") == ("listening", None)
     finally:
         r.close()
@@ -677,9 +677,9 @@ def test_a_receiver_sent_to_cover_goes_back_when_its_stations_stop(
         until(clock, lambda: heard(r, "valley") == "VALLEY", 20)
         unplug(plug, usb, "SIM00001")
         until(clock, lambda: written_by(r, "b", "valley", "hill"), 20)
-        assert r.call("POST", "/api/manage/stations/valley/stop")[0] == 200
+        assert r.call("POST", "/api/v1/stations/valley/stop")[0] == 200
         assert covering(r, "b") is not None  # it still writes Hill
-        assert r.call("POST", "/api/manage/stations/hill/stop")[0] == 200  # answers at once
+        assert r.call("POST", "/api/v1/stations/hill/stop")[0] == 200  # answers at once
         # Decided on the keeper's own thread once Hill has let go of the receiver.
         until(clock, lambda: centre(r, "b") == 145_000_000, 10)
         assert covering(r, "b") is None
@@ -696,7 +696,7 @@ def test_a_receiver_the_person_moves_while_it_covers_stays_where_they_put_it(
         unplug(plug, usb, "SIM00001")
         until(clock, lambda: written_by(r, "b", "valley", "hill"), 20)
         to = round(centre(r, "b") / 1e6 - 0.05, 3)  # still hears both
-        status, moved = r.call("POST", "/api/manage/receivers/b/move", {"center_mhz": to})
+        status, moved = r.call("POST", "/api/v1/receivers/b/move", {"center_mhz": to})
         assert status == 200 and moved["stopped"] == [], moved
         assert covering(r, "b") is None
         assert "covering_from_mhz" not in r.app.settings.get("device_overrides")["b"]
@@ -740,12 +740,12 @@ def test_a_receiver_given_other_work_where_it_covers_stays_there(
         unplug(plug, usb, "SIM00001")
         until(clock, lambda: written_by(r, "b", "valley", "hill"), 20)
         there = centre(r, "b")
-        assert r.call("POST", "/api/manage/stations/extra/start")[0] == 200
+        assert r.call("POST", "/api/v1/stations/extra/start")[0] == 200
         until(clock, lambda: written_by(r, "b", "extra"), 20)
         assert covering(r, "b") is None
         plug_in(plug, usb, "SIM00001")
         until(clock, lambda: written_by(r, "a", "valley", "hill"), 20)
-        assert r.call("POST", "/api/manage/stations/extra/stop")[0] == 200
+        assert r.call("POST", "/api/v1/stations/extra/stop")[0] == 200
         r.app.keeper.reconcile()  # whatever reconciles next: B has nothing to go back for
         assert centre(r, "b") == there and covering(r, "b") is None
     finally:

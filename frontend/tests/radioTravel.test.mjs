@@ -16,6 +16,7 @@ import {
   toKhz,
   travelTo,
   widthOf,
+  windowArrow,
 } from "../src/radio/travel.ts";
 import { reachOf } from "../src/lib/reach.ts";
 
@@ -60,6 +61,18 @@ test("the arrow keys move half a window, up for higher (Page Up and Page Down go
   assert.equal(keyTravel(92, "ArrowUp", 2.4, TUNES), 93.2);
   assert.equal(keyTravel(92, "ArrowDown", 2.4, TUNES), 90.8);
   assert.equal(keyTravel(92, "Home", 2.4, TUNES), null);
+});
+
+test("on a window, plain ↑ ↓ travel; with ⇧ or ⌥ they are the listening bar's", () => {
+  const k = (key, o = {}) => ({ key, shiftKey: false, altKey: false, ...o });
+  assert.equal(windowArrow(k("ArrowUp")), "window");
+  assert.equal(windowArrow(k("ArrowDown")), "window");
+  assert.equal(windowArrow(k("ArrowUp", { altKey: true })), "bar");
+  assert.equal(windowArrow(k("ArrowDown", { altKey: true })), "bar");
+  assert.equal(windowArrow(k("ArrowUp", { shiftKey: true })), "bar");
+  assert.equal(windowArrow(k("ArrowDown", { shiftKey: true, altKey: true })), "bar");
+  assert.equal(windowArrow(k("PageUp")), null);
+  assert.equal(windowArrow(k("Enter", { altKey: true })), null);
 });
 
 test("keys stop at the tuner's ends", () => {

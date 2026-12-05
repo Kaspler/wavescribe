@@ -3,7 +3,7 @@
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { test } from "node:test";
-import { elements, page, render } from "./render.mjs";
+import { elements, page, render, text } from "./render.mjs";
 import {
   CAP_PX,
   DESK,
@@ -543,5 +543,243 @@ test("every band is drawn as one that can be heard, digital radio too: none outl
   assert.deepEqual(
     classes.filter((c) => c.includes("unheard")),
     [],
+  );
+});
+
+test("a close-up opens on the receiver whose window holds the band, or the station", async () => {
+  const { closeupFor, chipsIn } = await import("../src/radio/closeup.ts");
+  const band = (id, start_mhz, stop_mhz) => ({ id, start_mhz, stop_mhz, tunable: true });
+  const B49 = band("sw-49m", 5.9, 6.2),
+    B41 = band("sw-41m", 7.2, 7.45),
+    FM = band("fm", 87.5, 108),
+    PMR = band("pmr446", 446.0, 446.2);
+  const bands = [B49, B41, FM, PMR];
+  const rx = (id, lo, hi, more = {}) => ({ id, span_mhz: [lo, hi], ...more });
+  const A = rx("a", 5.2, 7.6),
+    B = rx("b", 444.8, 447.2);
+  // a band inside a window: that receiver, the band whole
+  assert.deepEqual(closeupFor([A, B], { band: B49 }, bands), {
+    rx: "a",
+    band: "sw-49m",
+    window: { lo: 5.2, hi: 7.6 },
+    shown: { lo: 5.9, hi: 6.2 },
+    asked: { lo: 5.9, hi: 6.2 },
+    inPart: false,
+  });
+  // past the window's edge: shown whole, asked for what the receiver sees, in part
+  const edge = closeupFor([rx("a", 5.0, 7.4)], { band: B41 }, bands);
+  assert.deepEqual(
+    [edge.shown, edge.asked, edge.inPart],
+    [{ lo: 7.2, hi: 7.45 }, { lo: 7.2, hi: 7.4 }, true],
+  );
+  // in two windows: the one that holds more of it; in none, or set aside: no close-up
+  assert.equal(closeupFor([rx("x", 5.0, 6.0), rx("y", 5.95, 8)], { band: B49 }, bands).rx, "y");
+  assert.equal(closeupFor([A], { band: PMR }, bands), null);
+  assert.equal(closeupFor([{ ...B, state: "set_aside" }], { band: PMR }, bands), null);
+  // a station: its band where a window holds it, else 300 kHz round it, cut to the window
+  assert.equal(closeupFor([A], { mhz: 6.03 }, bands).band, "sw-49m");
+  // among the windows that hold the station first, then the one holding more of its band
+  assert.equal(closeupFor([rx("x", 5.0, 5.94), rx("y", 5.95, 8)], { mhz: 5.92 }, bands).rx, "x");
+  const fm = closeupFor([rx("f", 92, 94.4)], { mhz: 94.3 }, bands);
+  assert.deepEqual([fm.band, fm.shown, fm.inPart], [null, { lo: 94.15, hi: 94.4 }, false]);
+  // a band wider than the window: its part in the window
+  const wide = closeupFor([rx("f", 92, 94.4)], { band: FM }, bands);
+  assert.deepEqual([wide.shown, wide.inPart], [{ lo: 92, hi: 94.4 }, true]);
+  // the chips: the bands in the window, in part where one runs past it
+  assert.deepEqual(chipsIn({ lo: 5.0, hi: 7.4 }, bands), [
+    { id: "sw-49m", inPart: false },
+    { id: "sw-41m", inPart: true },
+  ]);
+});
+
+test("an open close-up's lane takes the dial's height, the others fold to a line", async () => {
+  const { foldLanes, FOLD_PX, closeTargetAfter, closeLanes } =
+    await import("../src/radio/closeup.ts");
+  // lanes from 10 to 600, top to bottom: B, A, C; A is open
+  const placed = foldLanes(["b", "a", "c"], "a", 10, 600);
+  assert.deepEqual(placed, [
+    { id: "b", top: 10, h: FOLD_PX, folded: true },
+    { id: "a", top: 10 + FOLD_PX + 6, h: 600 - 10 - 2 * (FOLD_PX + 6), folded: false },
+    { id: "c", top: 600 - FOLD_PX, h: FOLD_PX, folded: true },
+  ]);
+  // alone, it takes it all
+  assert.deepEqual(foldLanes(["a"], "a", 10, 600), [{ id: "a", top: 10, h: 590, folded: false }]);
+  // the open lane's funnel narrows to the part it shows
+  const win = { top: 50, height: 100, mid: 100 };
+  const cu = {
+    rx: "a",
+    band: "sw-49m",
+    window: { lo: 5, hi: 7 },
+    shown: { lo: 5.9, hi: 6.2 },
+    asked: { lo: 5.9, hi: 6.2 },
+    inPart: false,
+  };
+  const drawn = closeLanes(
+    [
+      { id: "b", top: 0, h: 50, win },
+      { id: "a", top: 60, h: 50, win },
+    ],
+    {},
+    cu,
+    (mhz) => 1000 - 100 * mhz,
+    10,
+    600,
+  );
+  assert.deepEqual(
+    drawn.map((l) => [l.id, l.folded, l.top]),
+    [
+      ["b", true, 10],
+      ["a", false, 46],
+    ],
+  );
+  assert.deepEqual(drawn[1].to, { top: 380, height: 30, mid: 395, off: null });
+  // what opens one: a band chosen, or a station's row; choosing in it keeps it; nothing chosen closes it
+  let to = closeTargetAfter(null, { t: "band", id: "sw-49m" });
+  assert.deepEqual(to, { band: "sw-49m" });
+  to = closeTargetAfter(to, { t: "freq", mhz: 6.03 });
+  assert.deepEqual(to, { band: "sw-49m" });
+  to = closeTargetAfter(to, { t: "mark", id: 4, mhz: 6.03 });
+  assert.deepEqual(to, { band: "sw-49m" });
+  assert.deepEqual(closeTargetAfter(to, { t: "freq", mhz: 94.3, open: true }), { mhz: 94.3 });
+  assert.equal(closeTargetAfter(to, null), null);
+  assert.equal(closeTargetAfter(null, { t: "freq", mhz: 6.03 }), null);
+});
+
+test("a folded lane is one line: its letter, what it sees and does, and Open", async () => {
+  const { Fold } = await page("radio/Fold.tsx");
+  const m = render(Fold, {
+    id: "b",
+    colour: "#4af",
+    span: [90.8, 93.2],
+    words: "writing Valley FM",
+    top: 10,
+    h: 30,
+    w: 400,
+    onOpen() {},
+  });
+  const [b] = elements(m, "button");
+  assert.equal(b.class, "rd-fold");
+  assert.match(
+    b["aria-label"],
+    /^Receiver B.s lane, folded: 90\.80.93\.20 MHz, writing Valley FM\. Open the lanes again$/,
+  );
+  assert.match(m, /--c:#4af/);
+  assert.match(m, />Open</);
+});
+
+test("a close-up says what it shows, with a chip for each band in the window", async () => {
+  const { closeupFor, closeView } = await import("../src/radio/closeup.ts");
+  const { CloseHead } = await page("radio/CloseHead.tsx");
+  const band = (id, name, start_mhz, stop_mhz) => ({
+    id,
+    name,
+    start_mhz,
+    stop_mhz,
+    tunable: true,
+  });
+  const bands = [
+    band("sw-49m", "Shortwave 49 m", 5.9, 6.2),
+    band("sw-41m", "Shortwave 41 m", 7.2, 7.45),
+  ];
+  const chosen = [];
+  let closed = 0;
+  const c = closeupFor([{ id: "a", span_mhz: [5.0, 7.4] }], { band: bands[1] }, bands);
+  const v = closeView(
+    c,
+    bands,
+    () => closed++,
+    (id) => chosen.push(id),
+  );
+  assert.deepEqual(v.chips, [
+    { id: "sw-49m", label: "Shortwave 49 m", inPart: false },
+    { id: "sw-41m", label: "Shortwave 41 m", inPart: true },
+  ]);
+  const m = render(CloseHead, { view: v, words: "writing Harbour World" });
+  assert.match(text(m), /^AShortwave 41 m· 7200–7450 kHz· writing Harbour WorldWhole window/);
+  const chips = elements(m, "button");
+  assert.deepEqual(
+    chips.map((b) => [b["aria-pressed"], b.class]),
+    [
+      ["false", "rd-cu-chip"],
+      ["false", "rd-cu-chip"],
+      ["true", "rd-cu-chip on"],
+    ],
+  );
+  assert.match(text(m), /Whole window.*Shortwave 49 m.*Shortwave 41 m\s*in part/);
+  // round a station: no band, its part in MHz above 30
+  const s = closeupFor([{ id: "f", span_mhz: [92, 94.4] }], { mhz: 94.3 }, []);
+  const sm = render(CloseHead, {
+    view: closeView(
+      s,
+      [],
+      () => {},
+      () => {},
+    ),
+    words: "free",
+  });
+  assert.equal(text(sm), "F· 94.15–94.40 MHz· freeWhole window");
+});
+
+test("a close-up's scale ticks every step, numbers each 25 kHz or channel, lights the one playing", async () => {
+  const { closeTicks } = await import("../src/radio/closeup.ts");
+  const sw = {
+    id: "sw-49m",
+    start_mhz: 5.9,
+    stop_mhz: 6.2,
+    mode: "am",
+    step_khz: 5,
+    channels_mhz: [],
+  };
+  const part = { lo: 5.9, hi: 6.2 };
+  // 5 kHz steps over 300 kHz: a tick at each, a number at each 25 kHz, in kHz below 30 MHz
+  const t = closeTicks(part, 540, sw, 5, 6.03);
+  assert.equal(t.length, 61);
+  assert.deepEqual(
+    t.filter((x) => x.label).map((x) => x.label),
+    [
+      "5900",
+      "5925",
+      "5950",
+      "5975",
+      "6000",
+      "6025",
+      "6050",
+      "6075",
+      "6100",
+      "6125",
+      "6150",
+      "6175",
+      "6200",
+    ],
+  );
+  assert.deepEqual(
+    t.filter((x) => x.on).map((x) => x.mhz),
+    [6.03],
+  );
+  assert.equal(t.find((x) => x.mhz === 6.2).y, 0);
+  // the step chosen is followed: 25 kHz steps tick each 25 kHz
+  assert.equal(closeTicks(part, 540, sw, 25, null).length, 13);
+  // steps too close to draw: only the numbered ones
+  assert.equal(
+    closeTicks(part, 100, sw, 5, null).every((x) => x.label),
+    true,
+  );
+  // channel by channel: each channel ticked and numbered as its users know it
+  const pmr = {
+    id: "pmr446",
+    start_mhz: 446.0,
+    stop_mhz: 446.2,
+    mode: "nfm",
+    step_khz: 12.5,
+    channels_mhz: Array.from({ length: 16 }, (_, i) => +(446.00625 + 0.0125 * i).toFixed(5)),
+  };
+  const ch = closeTicks({ lo: 446.0, hi: 446.2 }, 540, pmr, "channels", 446.03125);
+  assert.deepEqual(
+    ch.map((x) => x.label),
+    Array.from({ length: 16 }, (_, i) => String(i + 1)),
+  );
+  assert.deepEqual(
+    ch.filter((x) => x.on).map((x) => x.label),
+    ["3"],
   );
 });

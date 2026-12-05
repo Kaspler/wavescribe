@@ -86,11 +86,29 @@ export const findNoun = (mhz: number): "signal" | "station" => (mhz < 30 ? "sign
  * kHz alone, as people say it there ("6070 kHz"; MHz stays for copying and the title); elsewhere
  * below 30 MHz, MHz with its kHz beside ("28.400 MHz (28400 kHz)"); else MHz ("94.1 MHz"). */
 export function mhzWords(mhz: number, mode?: string | null, band?: string | null): string {
-  const khz = `${+(mhz * 1000).toFixed(3)} kHz`;
-  if (mhz < 30 && khzFirst(band)) return khz;
+  const khz = `${khzOf(mhz)} kHz`;
+  if (inKhz(mhz, band)) return khz;
   const f = `${fmtMhz(mhz, mode)} MHz`;
   return mhz < 30 ? `${f} (${khz})` : f;
 }
+
+export const khzOf = (mhz: number) => `${+(mhz * 1000).toFixed(3)}`;
+
+/** A frequency in a close-up (closeup.ts): in kHz below 30 MHz ("7400 kHz"), else in MHz. */
+export const closeMhz = (mhz: number) => (mhz < 30 ? `${khzOf(mhz)} kHz` : `${fmtMhz(mhz)} MHz`);
+/** …and its number alone, where the unit is said once nearby ("5905", "446.006"). */
+export const closeNum = (mhz: number) => (mhz < 30 ? khzOf(mhz) : fmtMhz(mhz));
+/** The part a close-up shows: "5900–6200 kHz" below 30 MHz, else "446.00–446.20 MHz". */
+export const closeRange = (lo: number, hi: number) =>
+  hi < 30 ? `${khzOf(lo)}–${khzOf(hi)} kHz` : `${fmtRange(lo, hi)} MHz`;
+/** Whether a place is written in kHz first: below 30 MHz in medium wave or shortwave. */
+const inKhz = (mhz: number, band?: string | null) => mhz < 30 && khzFirst(band);
+
+/** The listening bar's frequency, as mhzWords writes it: its figure and unit ("6030", "kHz"). */
+export const tunerFigure = (mhz: number, mode?: string | null, band?: string | null) =>
+  inKhz(mhz, band)
+    ? { shown: khzOf(mhz), unit: "kHz" as const }
+    : { shown: fmtMhz(mhz, mode), unit: "MHz" as const };
 
 /** A receiver's window, "92.22–94.38". */
 export const fmtRange = (lo: number, hi: number) => `${lo.toFixed(2)}–${hi.toFixed(2)}`;

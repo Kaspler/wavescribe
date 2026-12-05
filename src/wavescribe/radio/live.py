@@ -715,7 +715,8 @@ class LiveService:
             "open": rx is not None,
             "center_mhz": cfg.center_hz / 1e6,
             "span_mhz": span_mhz(cfg),
-            "gain_db": device_gain(cfg)[0],  # as it runs there (``bandplan.gain_at``)
+            # as it runs there: a step down while it overloads included (``gain_now``)
+            "gain_db": rx.device.gain_now()[0] if rx else device_gain(cfg)[0],
             "holders": self._holders(d.id, kinds),
             "paused": self._names((self._paused.get(d.id) or {}).get("stations", []), kinds),
         }
@@ -830,8 +831,9 @@ class LiveService:
             tune["transcribe"] = False
         elif does == "transcribe":
             tune["translate"] = False
-        # The receiver takes the gain the person was hearing it at.
-        return self.app.radio.tune(tune, kinds=kinds, gain_db=device_gain(rx.device.config)[0])
+        # The receiver takes only a gain the person gave (``given_gain``: in the hand tuner or
+        # saved earlier), never a step down it took by itself: that is the open dongle's.
+        return self.app.radio.tune(tune, kinds=kinds, gain_db=given_gain(rx.device.config))
 
     # -- internals ------------------------------------------------------------------------
 
@@ -927,7 +929,7 @@ class LiveService:
             "live_open",
             device=d.id,
             mode=tuning.mode,
-            gain_db=device_gain(cfg)[0],
+            gain_db=device.gain_now()[0],
             privacy=privacy,
             **logged_where(privacy, mhz=tuning.freq_hz / 1e6, center_mhz=cfg.center_hz / 1e6),
         )

@@ -32,6 +32,7 @@ from typing import TYPE_CHECKING, Any
 from wavescribe.clock import clock_of, pause
 from wavescribe.log import event
 from wavescribe.radio.bandplan import logged_centre
+from wavescribe.radio.closeup import CloseUps
 from wavescribe.radio.receiver import LINE_BINS, LINE_DB_LO, LINE_DB_STEP
 
 if TYPE_CHECKING:
@@ -69,6 +70,7 @@ class Views:
         self._lock = threading.Lock()
         self._reaper: threading.Thread | None = None
         self._closed = False
+        self.closeups = CloseUps(app)  # parts of running receivers' windows, looked at closely
 
     # -- the answer ---------------------------------------------------------------------------
 
@@ -205,8 +207,8 @@ class Views:
         from wavescribe import terms
         from wavescribe.sources import sdr
 
-        if terms.terms_needed("receiver", carrying_on=True) is not None:
-            return None  # a polled picture: no receiver opens before the terms are accepted
+        if terms.terms_needed("receiver") is not None:
+            return None  # a new start: no idle receiver opens till the terms as they are now
         if sdr.find_device(d.serial) is not None:
             sdr.forget_device(d.serial)  # idle, perhaps somewhere else: afresh where it is saved
         try:
@@ -250,6 +252,8 @@ class Views:
             self._closed = self._closed or closing
         for device_id in ids:
             self.let_go(device_id)
+        if closing:
+            self.closeups.close_all()
 
     def viewed(self) -> set[str]:
         with self._lock:

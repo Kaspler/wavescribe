@@ -283,19 +283,19 @@ def test_the_page_switches_a_running_station_to_listen_only(tmp_path: Path) -> N
     try:
         app = node.app
         wait_for(lambda: app.store.recent("a"))
-        status, view = node.call("POST", "/api/manage/stations/a", {"transcribe": False})
+        status, view = node.call("POST", "/api/v1/stations/a", {"transcribe": False})
         assert status == 200 and view["transcribe"] is False and view["running"]
         assert view["asr_model"] is None and "a" not in app.unavailable
         assert "a" in app.running()  # still playing, just not written down
 
         status, view = node.call(
-            "POST", "/api/manage/stations/a", {"transcribe": True, "translate": False}
+            "POST", "/api/v1/stations/a", {"transcribe": True, "translate": False}
         )
         assert status == 200 and view["transcribe"] and not view["translate"]
         assert view["asr_model"] == "m" and view["mt_model"] == "m"
 
-        assert node.call("POST", "/api/manage/stations/a", {"asr_model": "nope"})[0] == 400
-        assert node.call("POST", "/api/manage/stations/a", {"mt_model": "nope"})[0] == 400
+        assert node.call("POST", "/api/v1/stations/a", {"asr_model": "nope"})[0] == 409
+        assert node.call("POST", "/api/v1/stations/a", {"mt_model": "nope"})[0] == 409
     finally:
         node.close()
 
@@ -324,7 +324,7 @@ def test_a_station_started_listen_only_keeps_its_saved_mode(tmp_path: Path) -> N
         return next(v for v in app.stations_view() if v["id"] == "a")
 
     try:
-        assert node.call("POST", "/api/manage/stations/a/start", {"listen_only": True}) == (
+        assert node.call("POST", "/api/v1/stations/a/start", {"listen_only": True}) == (
             200,
             {"ok": True},
         )
@@ -338,21 +338,21 @@ def test_a_station_started_listen_only_keeps_its_saved_mode(tmp_path: Path) -> N
         assert app.pipeline._live["a"].station.transcribe is False
 
         # Started again without it, while it runs: back to its saved mode, same audio.
-        assert node.call("POST", "/api/manage/stations/a/start")[0] == 200
+        assert node.call("POST", "/api/v1/stations/a/start")[0] == 200
         assert app.pipeline._live["a"].station.transcribe is True
         assert not view()["listen_only_run"]
 
         # Stopped, then started normally: the listen-only start is forgotten.
-        node.call("POST", "/api/manage/stations/a/start", {"listen_only": True})
-        node.call("POST", "/api/manage/stations/a/stop")
+        node.call("POST", "/api/v1/stations/a/start", {"listen_only": True})
+        node.call("POST", "/api/v1/stations/a/stop")
         assert not view()["listen_only_run"]
         wait_for(lambda: "a" not in app.pipeline._live)
-        node.call("POST", "/api/manage/stations/a/start", {})
+        node.call("POST", "/api/v1/stations/a/start", {})
         assert app.pipeline._live["a"].station.transcribe is True
         assert (app.settings.get("run") or {}).get("stations") == ["a"]
 
-        status, body = node.call("POST", "/api/manage/stations/a/start", {"listen_only": "yes"})
-        assert status == 400 and "true or false" in body["error"]
+        status, body = node.call("POST", "/api/v1/stations/a/start", {"listen_only": "yes"})
+        assert status == 400 and body["code"] == "bad_request"
     finally:
         node.close()
 

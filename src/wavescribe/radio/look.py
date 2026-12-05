@@ -57,6 +57,7 @@ from wavescribe.radio import scan as scanner
 from wavescribe.radio.job import Job
 from wavescribe.radio.keeper import claiming
 from wavescribe.radio.words import joined, receiver_name, told_names
+from wavescribe.sources import sdr
 
 if TYPE_CHECKING:
     from wavescribe.radio.receiver import IqLines
@@ -660,8 +661,6 @@ class Look(Job):
     def _take(self, d: Any) -> None:
         """Take receiver ``d`` if a waiting run fits it, as a scan takes one: claimed while
         what had it open (a view, the ear) lets go."""
-        from wavescribe.sources import sdr
-
         tunes = self.svc.tunes(d.id)
         with self._lock:
             if not any(
@@ -809,7 +808,7 @@ class Look(Job):
         if self.rds:  # imported here: the receiver's numerics load only once a look names FM
             from wavescribe.radio.receiver import IqLines
 
-            lines = IqLines(scanner.NAMING_RATE, bandplan.device_gain(d)[0], clock=self._clock)
+            lines = IqLines(scanner.NAMING_RATE, sdr.gain_now(d)[0], clock=self._clock)
         with self._lock:
             if lines is not None:
                 self.lines[d.id] = lines
@@ -1052,7 +1051,6 @@ class Look(Job):
     def _walker(self, d: Any) -> Any:
         """Take free receiver ``d`` to walk with, its session drawing (a monitor holds it)."""
         from wavescribe.radio import walk as W
-        from wavescribe.sources import sdr
 
         with claiming(self.app, d.id, BY):
             if d.id not in {x.id for x in self.svc.free_for_look(claimed=d.id, prefer=False)}:
@@ -1077,8 +1075,6 @@ class Look(Job):
         return w
 
     def _let_walker_go(self, w: Any) -> None:
-        from wavescribe.sources import sdr
-
         w.monitor.close()
         deadline = self._clock.monotonic() + LET_GO_S
         while not sdr.forget_device(w.device.serial) and self._clock.monotonic() < deadline:

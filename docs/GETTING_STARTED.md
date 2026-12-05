@@ -496,8 +496,9 @@ On Radio's map (section 9), while a receiver's window has the focus:
 | `PgUp` `PgDn` | Move it band by band |
 | `1`–`9` | Go to a frequency, starting with that digit |
 | `Shift` + `↑` or `↓` | Move what you hear, while something plays |
-| `+` `−` | Zoom the scale in or out |
-| `0` | The whole scale |
+| `⌥` + `↑` or `↓` | The next signal that way, while something plays by hand |
+| `+` `−` | Zoom the scale in or out; while a close-up is open, the close-up |
+| `0` | The whole scale; while a close-up is open, its receiver's whole window |
 
 While a frequency is heard by hand (Selected's **Details**), the arrow keys step it, as on a
 radio, and what plays goes with it:

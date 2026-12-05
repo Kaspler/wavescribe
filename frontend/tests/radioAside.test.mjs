@@ -1,4 +1,4 @@
-// Setting a receiver aside for another program (POST /api/manage/receivers/<id>/set-aside), and
+// Setting a receiver aside for another program (POST /api/v1/receivers/{id}/set-aside), and
 // using it again: its chip, lane and card say it calmly and nothing is lit; what will stop is said
 // before the person confirms, what stopped after; a refusal because of it is in the page's words.
 import assert from "node:assert/strict";
@@ -373,7 +373,7 @@ test("on the screen: the line beside the receivers while it works and after; chi
   );
   assert.match(
     src("radio/data.ts"),
-    /api<\{ stopped\?: unknown \}>\(\s*"POST",\s+`\/receivers\/\$\{encodeURIComponent\(id\)\}\/set-aside`,\s+\{ on \},?\s*\)/,
+    /v1\("POST", "\/api\/v1\/receivers\/\{id\}\/set-aside", \{\s+params: \{ id \},\s+body: \{ on \},?\s+\}\)/,
   );
   assert.match(src("radio/Guard.tsx"), /aria-label=\{bar\.label \?\? "What the last move did"\}/);
   for (const f of ["radio/aside.ts"]) assert.doesNotMatch(src(f), /encrypt|\.play\(/i);

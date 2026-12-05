@@ -624,7 +624,8 @@ test("adding never answers that no receiver covers it: Keep words no such refusa
   const bar = readFileSync(new URL("../src/components/playingBar.ts", import.meta.url), "utf8");
   for (const s of [words, dialog, bar])
     assert.doesNotMatch(s, /keepRefusal|"out_of_reach"|wasn't added/);
-  assert.match(dialog, /else setTrouble\(no\.text\);/);
+  // the server's own sentence, as shownRefusal gives any refusal but a kind's tick asked
+  assert.match(dialog, /setTrouble\(no\);/);
 });
 
 test("each receiver reads its own colour token by its letter, with a neutral until the theme has it", () => {
@@ -652,12 +653,10 @@ test("the ruler's end notes name the frequencies at its ends", () => {
   assert.equal(topNote(1000.0004), "1000 MHz");
 });
 
-test("a frequency in no band the page knows is said to be in no known band, in the same words everywhere", async () => {
-  // Selected and At, at a frequency outside every band
-  assert.ok(text(selected({ t: "freq", mhz: 3.3 })).includes("Not in a known band"));
-  assert.ok(text(atList(3.3)).includes("Not in a known band"));
-  const bar = readFileSync(new URL("../src/components/playingBar.ts", import.meta.url), "utf8");
-  assert.match(bar, /"Not in a known band"/);
+test("a frequency in no band the page knows is said to be in no band, in the same words everywhere", async () => {
+  // Selected and At, at a frequency outside every band (the bar's: radioNowPlaying)
+  assert.ok(text(selected({ t: "freq", mhz: 3.3 })).includes("Not in a band"));
+  assert.ok(text(atList(3.3)).includes("Not in a band"));
   for (const f of [
     "../src/radio/List.tsx",
     "../src/radio/Panel.tsx",

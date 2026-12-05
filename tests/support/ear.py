@@ -14,11 +14,25 @@ from wavescribe.radio import ear as ears
 from wavescribe.sources import sdr
 from wavescribe.store import AudioArchive
 
-URL = "/api/manage/ear"
+URL = "/api/v1/radio/ear"  # as the page asks it
+
+
+def ask(r: Running, body: dict) -> tuple[int, dict]:
+    """The ear asked as the page asks it. ``acknowledge`` is the person's tick: never part of
+    the request, it is given by the kind's own call for the kind the refusal names, and the ear
+    asked again."""
+    body = dict(body)
+    tick = body.pop("acknowledge", False)
+    got = r.call("POST", URL, body)
+    if tick and got[0] == 409 and got[1].get("code") == "acknowledge":
+        kind = got[1].get("kind") or got[1]["privacy"]
+        assert r.call("POST", f"/api/v1/radio/confirmations/{kind}/listen", {})[0] == 200
+        got = r.call("POST", URL, body)
+    return got
 
 
 def play(r: Running, **body: object) -> dict:
-    status, got = r.call("POST", URL, body)
+    status, got = ask(r, body)
     assert status == 200, got
     return got["ear"]
 

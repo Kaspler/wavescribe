@@ -223,7 +223,7 @@ def test_a_bad_channel_width_is_refused_and_cant_silence_the_dongle(node: Runnin
     status, err = node.call("POST", "/api/v1/radio/hand/x", {**body, "channel_khz": "wide"})
     assert (status, err["code"]) == (400, "bad_request")  # not a number: the route's own check
     assert not node.app.live.is_open("x")
-    status, err = node.call("POST", "/api/v1/radio/hand/x", {"mhz": 0.666})
+    status, err = node.call("POST", "/api/v1/radio/hand/x", {"mhz": 0.9})
     assert status == 409 and "reaches shortwave" in err["error"]  # below the tuner: refused
     assert not node.app.live.is_open("x")
 

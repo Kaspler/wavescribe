@@ -174,7 +174,7 @@ def test_a_receiver_whose_serial_another_dongle_has_is_a_problem_until_each_has_
         reader = token(r, "read")
 
         def how() -> tuple:
-            hello, health = r.call("GET", "/api/hello")[1], r.call("GET", "/api/manage/status")[1]
+            hello, health = r.call("GET", "/api/hello")[1], r.call("GET", "/api/v1/health")[1]
             status, v1, _ = call(r, "GET", "/status", reader)
             assert status == 200, v1
             return (
@@ -268,7 +268,7 @@ def test_the_dongles_offered_say_which_share_a_serial(
     assert [d["shared"] for d in sdr.recent_dongles()] == [True, True, False]
     r = Running(make_app(tmp_path))
     try:
-        offered = r.call("GET", "/api/manage/radio?dongles=1")[1]["dongles"]
+        offered = r.call("GET", "/api/v1/radio?dongles=true")[1]["dongles"]
         assert [(d["serial"], d["shared"]) for d in offered] == [
             ("00000001", True),
             ("00000001", True),

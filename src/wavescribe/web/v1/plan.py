@@ -304,7 +304,6 @@ def _classes(call: Call) -> frozenset[str] | None:
     name="get_radio_plan",
     scope="control",
     tag="radio",
-    covers=("GET /radio/plan",),
     summary="Stations you can add from here: what a look around found, and a plan for the "
     "receivers plugged in here",
     params=(
@@ -340,10 +339,10 @@ def _plan(call: Call) -> Any:
 @route(
     "POST",
     "/radio/plan",
+    gate="station",
     name="follow_radio_plan",
     scope="control",
     tag="radio",
-    covers=("POST /radio/plan",),
     summary="Add the finds chosen as stations: their receivers move",
     body=obj(
         ["finds"],
@@ -426,8 +425,7 @@ def _follow(call: Call) -> Any:
     from wavescribe.radio import plan
     from wavescribe.web.v1.table import confirm_route
 
-    body = {k: v for k, v in (call.body or {}).items() if k not in ("acknowledge", "by")}
-    out = plan.keep(call.app, body, kinds=_classes(call))
+    out = plan.keep(call.app, call.body or {}, kinds=_classes(call))
     for row in out.get("refused") or []:
         if row.get("code") == "acknowledge" and row.get("kind"):
             row["confirm"] = confirm_route(row["kind"], "listen")

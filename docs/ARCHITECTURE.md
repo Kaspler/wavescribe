@@ -11,7 +11,7 @@ file changes in the same commit.
 ## The picture
 
 ```
- edges   the page · /api/manage · /api/v1 · /feed/v1 · the CLI · MCP tools
+ edges   the page · /api/v1 · /feed/v1 · the CLI · MCP tools
            │  App: one serve session
  ┌─ flow: pipeline.py, one source per station, with the modules on the right ────────────────┐
  │ stream: ffmpeg (HTTP, HLS) ─► PCM 16 kHz                               sources            │
@@ -66,10 +66,9 @@ Python, bottom to top. A module may import its own layer and the ones below, nev
 4. **The app:** `app.py` (`App`, one serve session: it builds the radio, and the keys, the
    alerter and the pipeline through `build.py`, and applies what the page changes), with
    `admin.py`, `setup.py` and `trials.py`.
-5. **Edges:** the ways in. `web/` (the server, the page's `/api/manage`, `/api/v1`,
-   `/feed/v1`), `agent/` (the MCP server and the commands that reach a running serve),
-   `cli.py`, `api_cli.py`, `token_cli.py`, `doctor.py`, `service.py` and the `cli` modules of
-   `radio/`, `digest/` and `outside/`.
+5. **Edges:** the ways in. `web/` (the server, `/api/v1`, `/feed/v1`), `agent/` (the MCP
+   server and the commands that reach a running serve), `cli.py`, `api_cli.py`, `token_cli.py`,
+   `doctor.py`, `service.py` and the `cli` modules of `radio/`, `digest/` and `outside/`.
 
 The page, bottom to top: `src/lib/` (shared logic, no components), `src/components/` (shared
 parts), each area's folder (`radio/`, `manage/`, `reading/`, `journey/`…), then `App.tsx` and
@@ -171,15 +170,16 @@ by their CLDR names (`language_name()`). Adding a language is a model and config
 
 **The page** is built from `frontend/` (React, TypeScript, Vite) into `src/wavescribe/web/dist/`,
 which is committed and ships in the package, so running Wavescribe needs no Node. The server
-serves it with no CDN or web font, and pushes live events to it as Server-Sent Events. Its own
-API, `/api/manage` (`web/api.py`), answers only the machine itself, even under `--lan`, and
-every request needs the `X-Wavescribe` header and a `Host` that names the machine.
+serves it with no CDN or web font, and pushes live events to it as Server-Sent Events. It acts
+and reads through `/api/v1`, with no token: a request from the machine itself (not through a
+proxy, unless it holds the control key) with the `X-Wavescribe` header and a `Host` that names
+the machine is given the person's rights there (`table._granted`); from another machine, even
+under `--lan`, its controls need a token.
 
-`/api/v1` is the API. `/api/manage` is being retired: every route it has is matched by an
-`/api/v1` route (`web/v1/parity.py`). What still calls it is the Radio screen with My setup
-(the radio view, scans and looks, the plan, marks, finds and notes, watches, hearing, and
-moving a receiver or setting it aside) and Now playing's hearing. It takes no new routes, and
-a route goes once nothing calls it, so that list only shrinks.
+`/api/v1` is the API. The page's own routes, `/api/manage`, are gone; `web/api.py` keeps the
+handlers several `/api/v1` routes run. Beside the API, the page has a few addresses of its own
+(`parity.OWN`: its state, live events, sound and guides), and a few still read outside
+`/api/v1` until later work (`parity.LATER`).
 
 **`/api/v1`** (`web/v1/`, reference [API.md](API.md)) is one route table (`web/v1/table.py`).
 Each route is declared once with `route()`: method, path, token scope, name, summary,
@@ -197,7 +197,8 @@ in `table._run`:
 2. The query and body are checked against the route's schemas; what doesn't fit is a 400
    `bad_request` naming each field.
 3. The handler runs. A `Refusal` it raises is 409 with its code, except `not_given`, which is
-   403. One audit line is written per request.
+   403. One audit line is written per request, but none for the page's
+   own reads answered (a GET with no `act` and a status under 400).
 4. The answer and any refusal go out as the token may be given them. A kind of radio a token
    isn't given is decided by `bandplan.kind_given` (a kind this version doesn't know counts as
    private) and `bandplan.may_tell_where` (`may_tell_range` for a range).
@@ -217,9 +218,9 @@ levels. The last is a filter on answers: the instruments show the air, so what r
 tell roughly where such radio is.
 
 A confirmation (listening to a kind of radio, keeping more, sending out) is its own admin call,
-never a side effect of another; a body's `acknowledge` is ignored. `web/v1/parity.py` lists every
-page route the API doesn't cover, with why, and a test fails on a page route that is neither
-covered nor listed.
+never a side effect of another; a body's `acknowledge` is ignored. The page has no route of its
+own beside the API but those `web/v1/parity.py` lists, with why, and a test fails on any other
+address the page, its tests or the Mac app name (`tests/web/test_route_literals.py`).
 
 **`/feed/v1` and the outputs** ([FEED.md](FEED.md)) carry one JSON shape per event (`events.py`:
 `utterance`, `alert`, `batch`). The feed pulls it; outputs push it to webhooks, and an alert on

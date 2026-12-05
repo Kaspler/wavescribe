@@ -1,8 +1,7 @@
 // The page's requests to the Wavescribe it runs on all go through `request`: the X-Wavescribe
 // header that marks them as the page's, a JSON body, and a refusal thrown as an ApiError carrying
-// the server's `code`, `status` and `data`, so the caller branches on `code`. `api`, `get`, `post`
-// and `del` take a path under /api/manage, which answers only the Wavescribe machine itself.
-// `stream` is one whose answer is read as it comes (Server-Sent Events), refused the same way.
+// the server's `code`, `status` and `data`, so the caller branches on `code`. `stream` is one
+// whose answer is read as it comes (Server-Sent Events), refused the same way.
 // Reading what a token may read (a stream, audio, a file) is lib/auth.ts `fetchRead`.
 //
 // A refusal that waits for the terms of use also tells the one panel that asks for them, so it asks
@@ -167,13 +166,6 @@ export async function stream(
   if (!r.ok) throw await refusal(url, r);
   return r;
 }
-
-/** A request to /api/manage, by its path there. */
-export const api = <T = Any>(method: Method, path: string, body?: unknown) =>
-  request<T>(method, `/api/manage${path}`, body);
-export const get = <T = Any>(path: string) => api<T>("GET", path);
-export const post = <T = Any>(path: string, body?: unknown) => api<T>("POST", path, body ?? {});
-export const del = <T = Any>(path: string) => api<T>("DELETE", path);
 
 /** What a call to an /api/v1 operation is given (lib/api-types.ts): its path's `params`, its
  * `query` and its `body`, each where the operation takes one. */

@@ -194,7 +194,7 @@ export interface Status {
   /** All listening paused on this machine (POST /api/v1/pause), and since when (epoch s). */
   paused?: boolean;
   paused_since?: number | null;
-  /** What plays by hand (the ear: GET /api/manage/ear's answer), on this machine only: null when
+  /** What plays by hand (the ear: GET /api/v1/radio/ear's answer), on this machine only: null when
    * nothing does, absent from a server without it and on another machine. */
   ear?: Record<string, unknown> | null;
   /** Internet addresses heard before anyone keeps them (Hear it): this machine's only, as

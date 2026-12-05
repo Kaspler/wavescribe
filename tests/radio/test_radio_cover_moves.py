@@ -72,13 +72,13 @@ def covered_by(r, a: DongleA) -> str:
 
 
 def move(r, device_id: str, mhz: float) -> dict:
-    status, answer = r.call("POST", f"/api/manage/receivers/{device_id}/move", {"center_mhz": mhz})
+    status, answer = r.call("POST", f"/api/v1/receivers/{device_id}/move", {"center_mhz": mhz})
     assert status == 200, answer
     return answer
 
 
 def undo(r, device_id: str) -> dict:
-    status, answer = r.call("POST", f"/api/manage/receivers/{device_id}/undo")
+    status, answer = r.call("POST", f"/api/v1/receivers/{device_id}/undo")
     assert status == 200, answer
     return answer
 
@@ -115,13 +115,13 @@ def test_the_keepers_own_moves_leave_nothing_to_undo(a: DongleA, tmp_path: Path)
         wait_for(lambda: heard(r, "valley") == "VALLEY", 20)
         assert covered_by(r, a) == "b"
         there = centre(r, "b")
-        status, err = r.call("POST", "/api/manage/receivers/b/undo")
+        status, err = r.call("POST", "/api/v1/receivers/b/undo")
         assert status == 400 and "no move of yours to undo" in err["error"], err
         assert centre(r, "b") == there and covering(r, "b") is not None  # nothing changed
         a.back()
         wait_for(lambda: centre(r, "b") == 145_000_000, 20)  # it went back: the keeper's too
         assert "b" not in r.app.keeper.last
-        assert r.call("POST", "/api/manage/receivers/b/undo")[0] == 400
+        assert r.call("POST", "/api/v1/receivers/b/undo")[0] == 400
     finally:
         r.close()
 

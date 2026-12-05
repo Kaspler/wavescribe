@@ -542,8 +542,9 @@ class App:
 
     def _note_history(self) -> None:
         """Note what happens on the radio from now on (radio/history.py): the stations on the
-        air and the receivers' troubles every minute, overloads, private radio's transmissions
-        from band watches. The receivers' detectors and sweeps tell it through the marks."""
+        air and the receivers' troubles every minute, overloads and steps down of a gain,
+        private radio's transmissions from band watches. The receivers' detectors and sweeps
+        tell it through the marks."""
         from wavescribe.radio.history import on_air
         from wavescribe.radio.watch import subscribe
         from wavescribe.sources import sdr
@@ -553,6 +554,7 @@ class App:
             subscribe(h.caught),
             sdr.on_trouble(h.trouble),
             sdr.on_level(h.level),
+            sdr.on_gain_lowered(h.lowered),
         ]
         h.start(lambda: on_air(self))
 

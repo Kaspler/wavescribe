@@ -555,12 +555,12 @@ class Ear:
         return out
 
     def keep(self, *, kinds: Collection[str] | None = None) -> dict[str, Any]:
-        """``POST /m/ear/keep``: the receiver lent to the ear stays where it went, as a move of
-        the person's (``admin.move_receiver``, pinned stations included): its saved centre is
-        there from now. What the loan paused and the new place hears starts again; the rest
-        stops until a receiver hears it, said once (``stopped``, ``words``). Refused with code
-        ``no_loan`` when no receiver is lent. ``kinds``: the kinds of radio the caller may be
-        given (None: every kind); ``words`` say where it stays only in one of them."""
+        """``POST /api/v1/radio/ear/keep``: the receiver lent to the ear stays where it went, as
+        a move of the person's (``admin.move_receiver``, pinned stations included): its saved
+        centre is there from now. What the loan paused and the new place hears starts again;
+        the rest stops until a receiver hears it, said once (``stopped``, ``words``). Refused
+        with code ``no_loan`` when no receiver is lent. ``kinds``: the kinds of radio the caller
+        may be given (None: every kind); ``words`` say where it stays only in one of them."""
         from wavescribe.admin import move_receiver
 
         with self._lock:

@@ -1,5 +1,5 @@
 // What this Wavescribe still has to download before its stations can be written down, from
-// /api/manage/models (src/wavescribe/admin.py, models_view).
+// /api/v1/models (src/wavescribe/admin.py, models_view).
 import type { Station } from "./types";
 import { sizeText } from "./words";
 
@@ -365,7 +365,7 @@ export function licenceNeed(e: ModelEntry): [string, string] | null {
  * (the detector and the filter are a few megabytes). */
 export const totalGb = (needs: Need[]) => needs.reduce((sum, n) => sum + (n.entry.size_gb || 0), 0);
 
-/** A download the page started, as /api/manage/models gives it (src/wavescribe/downloads.py). */
+/** A download the page started, as /api/v1/models gives it (src/wavescribe/downloads.py). */
 export interface DownloadJob {
   model: string;
   state: string; // running, stopping, done, failed, stopped

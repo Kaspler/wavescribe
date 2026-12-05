@@ -80,9 +80,129 @@
   font-family: var(--mono);
   color: var(--ink-2);
 }
-.np-step select {
-  min-height: 28px;
+/* the tuner's two pairs (StepPairs.tsx): the step round its size, Next signal round its name */
+.np:has(.np-pairs) {
+  grid-template-columns: auto minmax(0, 1fr) auto auto;
+}
+.np:has(.np-pairs):has(.np-near) {
+  grid-template-columns: auto minmax(0, 1fr) auto auto auto;
+}
+.np-pairs {
+  display: flex;
+  align-items: center;
+  gap: var(--s3);
+}
+.np-pair {
+  display: inline-flex;
+  align-items: stretch;
+  height: 30px;
+  border-radius: var(--r-control);
+  box-shadow: inset 0 0 0 1px var(--rule-strong);
+}
+.np-arrow {
+  position: relative;
+  display: flex;
+}
+.np-tb {
+  width: 30px;
+  padding: 0;
+  border: 0;
+  border-radius: var(--r-control);
+  background: none;
+  display: grid;
+  place-items: center;
+  color: var(--ink);
+  cursor: pointer;
+}
+.np-tb:hover {
+  background: var(--btn2-hover);
+}
+.np-tb:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: -2px;
+}
+/* at an end: dimmed, still focusable, its tip says why */
+.np-tb.dim {
+  color: var(--ink-3);
+  cursor: default;
+}
+.np-tb.dim svg {
+  opacity: 0.4;
+}
+.np-tb.dim:hover {
+  background: none;
+}
+.np-mid {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 0 10px;
   font-size: var(--t-sm);
+  white-space: nowrap;
+}
+.np-jump .np-mid {
+  padding: 0 2px;
+  color: var(--ink-2);
+}
+/* the step between its arrows is the menu: the page's own select laid over it, unseen */
+.np-pick {
+  position: relative;
+  padding: 0 8px 0 10px;
+  box-shadow:
+    inset 1px 0 0 var(--rule-strong),
+    inset -1px 0 0 var(--rule-strong);
+  cursor: pointer;
+}
+.np-pick svg {
+  color: var(--ink-2);
+}
+.np-pick select {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  opacity: 0;
+  cursor: pointer;
+  font-size: var(--t-sm);
+}
+.np-pick:focus-within {
+  outline: 2px solid var(--accent);
+  outline-offset: -2px;
+}
+.np-tip {
+  position: absolute;
+  bottom: calc(100% + 9px);
+  left: 0;
+  z-index: 10;
+  display: none;
+  padding: 4px 8px;
+  border-radius: 5px;
+  background: var(--raised);
+  box-shadow:
+    0 0 0 1px var(--pop-border),
+    var(--shadow-pop);
+  font-size: var(--t-xs);
+  color: var(--ink);
+  white-space: nowrap;
+  pointer-events: none;
+}
+.np-pair .np-arrow:last-child .np-tip {
+  left: auto;
+  right: 0;
+}
+/* the keys, once, until one is used (StepPairs.tsx); a touch screen has none */
+.np-hint {
+  font-size: var(--t-xs);
+  color: var(--ink-2);
+  white-space: nowrap;
+}
+@media (pointer: coarse) {
+  .np-hint {
+    display: none;
+  }
+}
+.np-arrow:hover .np-tip,
+.np-tb:focus-visible + .np-tip {
+  display: block;
 }
 .np-sub {
   font-size: var(--t-sm);
@@ -158,6 +278,42 @@
   .app:has(.np) .toasts {
     bottom: calc(112px + var(--s5) + env(safe-area-inset-bottom, 0px));
   }
+  /* tuning by hand: what plays and Stop on the first row, the two pairs the full width under them
+     (the station nearest, while only noise, between) */
+  .np:has(.np-pairs),
+  .np:has(.np-pairs):has(.np-near) {
+    grid-template-columns: minmax(0, 1fr) auto;
+    grid-template-areas: "what ctl" "pairs pairs";
+    row-gap: var(--s3);
+  }
+  .np:has(.np-pairs):has(.np-near) {
+    grid-template-areas: "what ctl" "near near" "pairs pairs";
+  }
+  .np:has(.np-pairs) .np-what {
+    grid-area: what;
+  }
+  .np:has(.np-pairs) .np-near {
+    grid-area: near;
+  }
+  .np:has(.np-pairs) .np-ctl {
+    grid-area: ctl;
+    flex-wrap: nowrap;
+  }
+  .np-pairs {
+    grid-area: pairs;
+    min-width: 0;
+    justify-content: space-between;
+  }
+  /* the keys hint is for a keyboard beside a wide window */
+  .np-hint {
+    display: none;
+  }
+  .np-pair {
+    height: 40px;
+  }
+  .np-tb {
+    width: 42px;
+  }
 }
 /* the narrowest phones: Stop and Back to live short */
 @media (max-width: 360px) {
@@ -168,11 +324,17 @@
     display: inline;
   }
 }
-/* touch: every target at least 44 px */
+/* touch: every target at least 44 px; the pairs' arrows 44 px square */
 @media (pointer: coarse) {
   .np .btn {
     min-height: 44px;
     min-width: 44px;
+  }
+  .np-pair {
+    height: 44px;
+  }
+  .np-tb {
+    width: 44px;
   }
 }
 

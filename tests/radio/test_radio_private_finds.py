@@ -112,7 +112,7 @@ def radio(tmp_path: Path, monkeypatch: pytest.MonkeyPatch):
 
 
 def scan_pmr(r: Running) -> None:
-    status, out = r.call("POST", "/api/manage/radio/scan", {"device": "x", "band": "pmr446"})
+    status, out = r.call("POST", "/api/v1/radio/scan", {"device": "x", "band": "pmr446"})
     assert status == 200, out
     wait_for(lambda: r.call("GET", "/api/v1/radio/scan")[1]["scan"]["phase"] == "done")
 
@@ -160,10 +160,10 @@ def test_by_default_a_private_find_is_shown_and_never_reaches_the_disk(
     radio: Running, tmp_path: Path, json_log: Path
 ) -> None:
     scan_pmr(radio)
-    view = radio.call("GET", "/api/manage/radio")[1]
+    view = radio.call("GET", "/api/v1/radio")[1]
     assert [e["mhz"] for e in view["heard"]] == [446.00625]  # shown, from memory
     assert view["last_scan"]["signals"][0]["label"] == "PMR446 walkie-talkies, channel 1"
-    marks = radio.call("GET", "/api/manage/radio/marks?lo=445.9&hi=446.3")[1]["marks"]
+    marks = radio.call("GET", "/api/v1/radio/marks?lo=445.9&hi=446.3")[1]["marks"]
     assert [(m["freq_hz"], m["state"]) for m in marks] == [(PMR1, "seen")]  # seen, no words
     radio.app.store.add_catch(private_catch(time.time()))  # what a watch caught there
     radio.app.marks.save()  # as serve does now and then, and when it stops
@@ -318,7 +318,7 @@ def test_setting_private_radio_back_to_never_takes_it_off_the_disk_at_once(
     assert radio.call("POST", "/api/v1/radio/policy/private", {"text_days": "never"})[0] == 200
     assert not any(t in written(root) for t in TRACES)  # at once
     wait_for(lambda: private_rows(db) == NONE, 5)  # within the minute: the pruner wakes now
-    view = radio.call("GET", "/api/manage/radio")[1]
+    view = radio.call("GET", "/api/v1/radio")[1]
     assert [e["mhz"] for e in view["heard"]] == [446.00625]  # still shown for this run
     assert view["last_scan"]["signals"][0]["freq_hz"] == PMR1
 

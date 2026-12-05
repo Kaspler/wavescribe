@@ -210,34 +210,53 @@ first, unless another program has it or it is set aside.
 - **Typing a frequency.** Frequencies are in MHz: 1.44 is 1440 kHz. On Radio, Go to and the bar's
   frequency also take a unit: `1440 kHz` or `1440k`. A bare number is MHz wherever some receiver
   could tune it, 0.5 to 2200 MHz (an E4000 reaches 2200); where its digits name a medium-wave or
-  shortwave broadcast channel in kHz, Go to and the bar also offer that, with **Go there**. The
-  commands and the API take MHz. On Radio, a place in a medium-wave or shortwave broadcast band
-  is headed by its kHz alone (*6070 kHz*); elsewhere below 30 MHz by its MHz with its kHz beside.
+  shortwave broadcast channel in kHz, Go to and the bar also offer that, with **Go there**. In the
+  bar while it shows kHz, a bare number is kHz where a receiver here reaches that, else MHz (94.1
+  goes to 94.1 MHz); where neither is in reach, the bar says so. The commands and the API take
+  MHz. On Radio, a place in a medium-wave or shortwave broadcast band is headed by its kHz alone
+  (*6070 kHz*); elsewhere below 30 MHz by its MHz with its kHz beside.
 - **On Radio.** Medium wave and shortwave are drawn wherever a receiver here reaches them, and
   Hear it's arrows and the bar's step go through shortwave by its raster. A medium-wave or
   shortwave band no receiver here reaches says what it takes: one with an upconverter, such as
   an RTL-SDR Blog V4. The antenna picker, for a receiver that reaches that low, names a long wire strung outside
   as the one to have there.
-- **Gain.** A receiver has its own gain (`gain_db`), set under its Details in **Radio → My setup**.
-  Whatever a receiver takes in through its upconverter (a V4 tuned below 28.8 MHz: by hand, a
-  station, a move, a scan or a look around) runs at the lower of that gain and the band's
-  `gain_db`, unless a gain is given for that tune or station (`--gain` on the command line
-  counts); resuming after a pause keeps a gain given there, else goes back to that lower figure.
-  Anywhere else the receiver's own gain applies: on a V4 from 28.8 MHz up, and on a receiver
-  without an upconverter whatever it tunes (CB on an R820T, say). A scan across 28.8 MHz runs at
-  one gain, that of the side most of its range lies on. The band figures are 19.7 dB on
-  medium wave and 8.7 dB on shortwave and the rest of HF, measured through one V4 Lite's
-  upconverter with a short outdoor wire, where they don't clip: a starting point. A gain given
-  there to the hand tuner (`POST /api/v1/radio/hand/{id}`) is used for that tune; kept as the
-  receiver's `hf_gain_db` when a station is kept from it (`hf_gain_db` can also be set under its
-  `[[device]]` in the stations file), and keeping a station asks first when the receiver runs
-  others at another gain. A receiver's `gain_in_use_db` is the gain it runs at now, and
-  `gain_capped` says why it is lower than its own ("Lower than this receiver's gain, which
-  overloads it on this band."), else null; under its **Details** in **My setup**, the gain field
-  says the gain in use where it differs, and why when it is capped. What suits depends on the
-  antenna and the hour, as these bands change from day to night. When the receiver overloads
-  (strong stations bleed into each other, or its Details mark it *overload*), lower the gain, use
-  a shorter antenna, or put an attenuator in its cable; raise the gain when only noise comes.
+- **Gain.** A receiver has its own gain (`gain_db`), set under its Details in **Radio → My
+  setup**. Whatever a receiver takes in through its upconverter (a V4 tuned below 28.8 MHz: by
+  hand, a station, a move, a scan or a look around) runs at the lower of that gain and the
+  band's `gain_db`, unless a gain is given for that tune or station (`--gain` on the command
+  line counts); resuming after a pause keeps a gain given there, else goes back to that lower
+  figure. Anywhere else the receiver's own gain applies: on a V4 from 28.8 MHz up, and on a
+  receiver without an upconverter whatever it tunes (CB on an R820T, say). A V4 that hasn't said
+  yet what it is (its first open in a home), tuned from 24 to 28.8 MHz, starts at its own gain;
+  as soon as that open says it is a V4, it starts again at the lower figure, with a moment's gap
+  in its sound, and is known as a V4 from then on. A scan across 28.8 MHz runs at one gain, that
+  of the side most of its range lies on. The band figures are 19.7 dB on medium wave and 8.7 dB
+  on shortwave and the rest of HF, measured through one V4 Lite's upconverter with a short
+  outdoor wire, where they don't clip: a starting point. A gain given there to the hand tuner
+  (`POST /api/v1/radio/hand/{id}`) is used for that tune; kept as the receiver's `hf_gain_db`
+  when a station is kept from it (`hf_gain_db` can also be set under its `[[device]]` in the
+  stations file), and keeping a station asks first when the receiver runs others at another
+  gain. Through its upconverter, with no gain given there, a receiver that overloads steps its
+  gain down by itself: when more than 0.1 % of its samples sit at the converter's limits for
+  about 5 seconds, it goes to the next lower step of its tuner's own gain table, with a moment's
+  gap in its sound, and waits a minute before another step; it stops at the table's lowest step,
+  and never raises the gain by itself. Clipping that comes and goes, as a fading station's does,
+  counts as one overload until about a second passes below that share. The lowered gain lasts
+  while the receiver stays open where it is, with the same settings. Tuned elsewhere, with its
+  settings changed, closed (nothing uses it any more), or with Wavescribe started again, it goes
+  back to the figure above. It is never written to the stations file, not even by a station
+  added from the hand tuner, which keeps only a gain you gave; and a gain you give there is
+  never stepped. Each step is a line in [what happened on the
+  radio](#what-happened-on-the-radio) (`gain_lowered`, with the gain it went down to), which
+  `radio events` and `GET /api/v1/radio/events` give; the Radio page's map doesn't draw these
+  lines yet. A receiver's `gain_in_use_db` is the gain it runs at now, and `gain_capped` says
+  why it is lower than its own ("Lower than this receiver's gain, which overloads it on this
+  band.", or "Lowered: the receiver was overloading." with `gain_lowered` true), else null;
+  under its **Details** in **My setup**, the gain field says the gain in use where it differs,
+  and why. What suits depends on the antenna and the hour, as these bands change from day to
+  night. When the receiver overloads (strong stations bleed into each other, or its Details mark
+  it *overload*), lower the gain, use a shorter antenna, or put an attenuator in its cable;
+  raise the gain when only noise comes.
 - **The antenna.** One made for higher bands can bring in a strong shortwave station, and
   My setup shows those bands as possible at most. A long wire outside or a loop is made for them
   ([the kinds](#tuners-and-antennas)), connected straight to one receiver.
@@ -635,7 +654,8 @@ where a receiver here reaches that low:
   pinch): 2, 4, 8 or 16 times closer, around the band you chose, or around the frequency under the
   pointer. Zoomed in, the wheel or a drag scrolls along the scale and **whole** (or 0) shows all of
   it again. A receiver outside the part in view waits at its edge with an arrow; a click brings it
-  into view. Zooming changes only what you see: no receiver moves.
+  into view. Zooming changes only what you see: no receiver moves. While a close-up is open,
+  the keys and the wheel zoom the close-up instead, and the scale stays where it is.
 - **What you hear**, while something plays, is marked with an arrow on the scale, and with a
   line and its frequency in its receiver's lane, over whatever the lane shows.
 - **Point and hear.** Over a lane the pointer is the ordinary arrow, with a thin line across and
@@ -675,6 +695,55 @@ where a receiver here reaches that low:
   minutes, blank where nothing was, and a lane over a look's whole stretch shows all of it scaled
   to fit. The page keeps this only while it is open; a reload starts empty. A receiver that writes
   nothing is opened only while you look at it: nothing of it is written, and it is let go a few seconds after you stop looking or leave the tab.
+- **A close-up** of a band opens when you choose one (its name on the scale, or a chip in the
+  close-up's head), and round a station when you choose one in **Your stations** (its band, if a
+  window holds it, else 300 kHz round it). Its receiver's lane takes the dial's height and shows
+  only that part, fine enough to tell apart stations 5 kHz apart; the other lanes fold to one line
+  each, and a click on one (or **Whole window**) opens the lanes again. A band two windows hold is
+  shown by the receiver whose window holds more of it; one no window holds has no close-up. The
+  fine picture starts when the close-up opens, drawn over the lane's coarser one, with a faint
+  line where it starts; it is kept for at most ten minutes while the close-up is open, and let go
+  when it closes. Its head names the receiver, the band and the part shown, with a chip for each
+  band in the window ("in part" where the window holds only some of it). Its scale ticks every
+  step of the band, by channel number where the band has channels, the step you hear lit, and
+  the pointer and a click land on the nearest step. Past the window's edge nothing is drawn: the
+  lane says "Outside A's window", with **Move A to take in all of** the band, and the edge is a
+  line in the receiver's colour, with where it is. A band with nothing on the air says so
+  ("Nothing on the air in Shortwave 49 m just now."), with when it is busy, as its guide says.
+  A close-up the server refuses (nothing runs on the receiver, the part is outside its window, or
+  that kind of radio isn't allowed yet) says why in the head instead, the lane keeps its coarser
+  picture, and it is asked for again only now and then (every 10 s) until the server gives it: once
+  something runs on the receiver, say, or the kind is allowed.
+  While a close-up is open, + − and the wheel zoom it (from 10 kHz to the whole window) and 0
+  shows the whole window; the wheel and a drag scroll it, stopping at the window's edges. The
+  scale doesn't move meanwhile. Pointing at **Next signal**'s arrows in the listening bar (or
+  focusing one) rings where it goes.
+  On a phone, where Radio is a list, a receiver's row opens to the close-up of the band its
+  window sits in (or its whole window): the same chips, then a strip with the newest fine row
+  across the part, a mark for each signal and the steps under it, and the signals as rows in
+  frequency order, each with the station's name where it is one of yours and what it does now.
+  Seven show at first, with **Show more** for the rest. A tap on a row hears it; where hearing
+  it asks first (its kind's confirmation, or no receiver free), the tap opens it as **Go to**
+  does, with the confirmation left for you. The same **Move** shows where the band runs past
+  the window; nothing else there moves a receiver.
+
+  How it is worked out: a waterfall line's 1024 bins over a 2.4 MHz window are about 2.3 kHz each: too
+  coarse to tell apart shortwave broadcasters 5 kHz apart. `GET /api/v1/receivers/<id>/closeup?lo=<MHz>&hi=<MHz>`
+  looks closer at part of a running receiver's window, from the IQ it takes in anyway (a zoom FFT,
+  `dsp/zoom.py`): the part's middle is mixed to 0 Hz and decimated, in the same frequency-translating
+  FIR the narrowband channels use, to about 1.25 times its width; then Hann-windowed FFTs, half
+  overlapping, are averaged over half a second, and the FFT bins inside the part are merged into
+  at most 1024 (each the strongest). Over 300 kHz that is about 300 Hz a bin. The FIR's stopband
+  starts where a signal would fold back into the part, so what folds lands outside it. Levels are
+  against full scale, as the waterfall's, and the rows are in its form. The part is cut to the window,
+  clear of its edges (60 kHz, where the dongle's own filter rolls off), and is at least 10 kHz wide.
+  On a narrow part a bin is never finer than the spectrum resolves there (about 12 Hz at best), so
+  fewer come than asked: 1024 over 15 kHz on a 2.4 MS/s receiver come as 819 of 18.3 Hz. It is
+  worked out from the first ask until 3 s after the last, at most two parts a receiver at once;
+  it never opens, moves or restarts a receiver (`closed` when nothing runs on it), and a narrower
+  part takes a longer filter at a higher factor, so each part costs about the same: about 5 % of
+  one core of an M1 Max (`closeup_timing` in the log, once a minute while asked, gives it in ms
+  of CPU per second of IQ).
 - **Marks** in a lane show where the receiver saw something: a broadcast station or digital
   block, a voice on a channel, or a carrier in an AM band, with **New** for a minute on a place
   never found before, whether a look around or a receiver found it: its name slides in and its
@@ -741,7 +810,8 @@ where a receiver here reaches that low:
   do anywhere on the page while something plays. A receiver one of your stations is pinned to has a pin
   by its window on the scale; its tip, and the line beside it while it has the keys, say why it
   resists: a move that would stop that station asks first. The shortcuts list (`?`) names the
-  map's keys under *Radio, on the map*: these, a digit for Go to, and + − 0 for the zoom. With a
+  map's keys under *Radio, on the map*: these, a digit for Go to, and + − 0 for the zoom (of the
+  close-up, while one is open). With a
   receiver chosen (its chip or its handle), a click on the scale sends it there too.
 
   Moving a receiver this way is a **look**: it is lent there for as long as you look, by the same
@@ -843,16 +913,27 @@ where a receiver here reaches that low:
   is there.
 - **Now playing**, at the foot of every page while something plays, names it and its frequency,
   with Stop, mute and volume. For a frequency heard live it is the tuner: the frequency is large,
-  MHz right after it, underlined as a field you can type over (a box on hover; Enter goes there, by
-  the same rules as a click). What you hear is marked by an arrow on the scale and, with its
-  frequency, on the left of its receiver's lane, clear of the finds' names; ▼ and ▲ (or ↓ and ↑
-  wherever a control doesn't use them, Shift for ten) step by the **Step** chosen beside them (the
-  band's own first: see Listening by hand); it names the receiver, and a receiver lent to it with
-  **Keep receiver A here** and **Send it back** (the lent receiver's lane is drawn where it is
-  for now); Escape (where nothing else takes it, and before it goes back a page) or ⌘. stops it. **Add as a station…** makes it a station. Why a click couldn't play is said there for a
-  while, even when nothing plays. A recording played over a station you hear live pauses it, and **Back to
-  live** gives it back; when what you hear stops by itself (its receiver moved, was unplugged or
-  taken, or nobody listened for 30 seconds), the bar says why, with **Hear again**.
+  its unit right after it (kHz on medium wave and shortwave, else MHz), underlined as a field you
+  can type over (a box on hover; Enter goes there, by the same rules as a click). Under it are the
+  band and the channel heard where the band lists channels ("Walkie-talkies · channel 3"), or "Not
+  in a band" and how it is heard ("narrow FM"). What you hear is marked by an arrow on the scale
+  and, with its frequency, on the left of its receiver's lane, clear of the finds' names. Beside
+  the frequency are two pairs of arrows. ▼ and ▲ round the step step by it; the step between them
+  is its menu (**12.5 kHz steps**, **Channel by channel**…, the band's own first, marked "the
+  band's own"). Held down, they step once, again after half a second, then three times a second. ↓
+  and ↑ do the same wherever a control doesn't use them, Shift for ten. The double arrows round
+  **Next signal**, or ⌥↓ and ⌥↑, go to the next signal below or above that a receiver's window
+  holds, from any page, one at a time. Pointed at or focused, each arrow says where it goes and
+  its key ("Next signal up: 6040 kHz (⌥↑)"); at an end it is dimmed but still focusable and says
+  why ("No signal further up in the receivers' windows."). The keys are named beside the pairs
+  until you first use one. On a phone the pairs take a row of their own, under what plays. The bar
+  names the receiver, and a receiver lent to it with **Keep receiver A here** and **Send it back**
+  (the lent receiver's lane is drawn where it is for now); Escape (where nothing else takes it,
+  and before it goes back a page) or ⌘. stops it. **Add as a station…** makes it a station. Why a
+  click couldn't play is said there for a while, even when nothing plays. A recording played over
+  a station you hear live pauses it, and **Back to live** gives it back; when what you hear stops
+  by itself (its receiver moved, was unplugged or taken, or nobody listened for 30 seconds), the
+  bar says why, with **Hear again**.
 - **Your stations** lists the stations added from radio, each with the receiver writing it now or why it
   waits: switched off, waiting for your confirmation, no receiver covers it, its receiver is
   unplugged or used by another program, or waiting its turn.
@@ -1046,8 +1127,8 @@ and answers with the radio view. It asks no confirmation, whatever the groups ho
 refused, never narrowed:
 
 - `not_offered` (409, with `groups`): your region has no band of that group a receiver tunes.
-  `unknown_group` (409, with `groups`): no such group. `no_groups` (409): none chosen. A
-  `groups` that isn't a list of ids is a 400 `bad_request`.
+  `unknown_group` (409, with `groups`): no such group. A `groups` that isn't a list of ids, or
+  is an empty one, is a 400 `bad_request`.
 
 `GET /api/v1/radio` gives `look_around`: `groups` (the choice; null until one is made),
 `default` (the groups a first look around covers), `looked` and `not_looked` (group ids; `groups`
@@ -1355,10 +1436,10 @@ find's `hear_note`, on a scan's, the plan's and a mark's). Then:
   ordinary radio; noise alone is turned down, never muted), automatic on channels where people
   talk in bursts (aircraft, ships, CB, walkie-talkies, amateur FM). Your choice wins. While
   the squelch is closed, Hear it says "Quiet: nothing here is strong enough to open the
-  squelch.", with **Open the squelch**, which sets the lowest level. The **Step** is chosen in Now playing, beside its ▼ ▲,
+  squelch.", with **Open the squelch**, which sets the lowest level. The **Step** is chosen in Now playing, between its ▼ ▲,
   and holds for that band and kind of signal while the page is open. It starts at the band's raster:
   100 kHz on FM (200 kHz in the Americas), 12.5 kHz on most narrow channels, 8.33 kHz in the airband. Where the band plan
-  lists the band's channels (PMR446, FRS) it starts at **Channels**: each step goes to the next
+  lists the band's channels (PMR446, FRS) it starts at **Channel by channel**: each step goes to the next
   channel of the list. For narrow FM and AM, **Advanced** sets the **Channel width** by hand (the
   band's usual width comes first); another frequency or kind of signal goes back to the usual
   width. One of your stations plays as it is set, so only its level and step show.
@@ -1366,8 +1447,9 @@ find's `hear_note`, on a scan's, the plan's and a mark's). Then:
   but a text field, a slider, a list, tabs or a dialog; what plays goes with it. ⌥← and ⌥→ jump
   to the next signal below or above that a receiver's window holds, of any kind, passing over
   steady carriers. The shortcuts list
-  (`?`) says the same. **Now playing**, at the foot of the page, steps too: ▼ and ▲, or ↓ and ↑
-  (Shift for ten), by the step chosen there; Escape or ⌘. stops.
+  (`?`) says the same. **Now playing**, at the foot of every page, steps too: ▼ and ▲, or ↓ and ↑
+  (Shift for ten; held, they go on), by the step chosen there; its **Next signal** arrows, or ⌥↓
+  and ⌥↑, jump as ⌥← and ⌥→ do; Escape or ⌘. stops.
 - **Hear whoever talks**, in the view of a band whose channels talk now and then, plays whichever
   channel someone talks on, of those the receiver's window holds; **Skip** leaves out a channel
   that is always busy ([The Radio page](#the-radio-page)).
@@ -1678,6 +1760,7 @@ once. While a look around holds the receiver, `looking` says what it does with i
 (`"sweeping"` or `"naming"`, else null): a sweep takes in no IQ, so there are no lines, but
 naming the FM stations does, and the lines are drawn from that IQ as from any other, eight a
 second, each group of stations named together a new place (`moved_at`).
+
 `GET /api/v1/radio` gives per receiver `tunes_mhz` (the ranges its tuner reaches, as
 a list: some tuners have a gap), `session` (`settling`, and `deaf` with why, while it runs),
 `hears_nothing` and
@@ -1967,7 +2050,10 @@ Wavescribe notes what happens on the radio over time, for the Radio page's look 
   it, noted once a minute. A station that writes no text (listen only) is noted as such.
 - **Receivers:** when a receiver was unplugged, held by another program, stalled or failed to
   start, and when it overloaded (1 % or more of its samples at the converter's limits in a
-  30-second period), with the window it was looking at then.
+  30-second period), with the window it was looking at then; and each time it stepped its gain
+  down by itself through its upconverter ([the gain](#medium-wave-and-shortwave)), one line per
+  step, with the gain it went down to (in `radio events` and the API; not on the Radio page's map
+  yet).
 - **Seen:** what the receivers' watches saw and what a look around or a scan of a band found,
   on broadcast, amateur, utility and digital radio, and on private radio once you have confirmed
   you may listen to it: where, when, and whether it was wide, narrow or an AM carrier.
@@ -2000,7 +2086,8 @@ seconds, at most a week apart) gives what happened, by band:
 Every event has `kind`, `t_start`, `t_end`, `count`, `freq_hz`, `band` and `privacy`. By kind:
 `writing` adds `station`, `receiver` and `listen_only`; `seen` adds `shape` (`wide`, `narrow`
 or `am`) and `receiver` (none for a sweep); `said` adds `shape`; `overload` adds `receiver`,
-`lo_hz`, `hi_hz` and `clipped`; `caught` (a band watch's catch) adds `id`, `station` and `voice`;
+`lo_hz`, `hi_hz` and `clipped`; `gain_lowered` adds `receiver`, `lo_hz`, `hi_hz` and `gain_db`;
+`caught` (a band watch's catch) adds `id`, `station` and `voice`;
 `alert` adds `id`, `station` and `severity`. Words are never in this answer: a catch's are read
 with `/api/catches`, an alert's with `/api/alerts`. Catches and alerts on private radio come
 only once you have confirmed you may listen to it and keep its words; digital radio has none. Over an hour every span comes as it is; over a day, spans of one kind at one
@@ -2064,11 +2151,9 @@ uv run wavescribe radio set-aside a --off    # use it again
 The command asks the Wavescribe running in this home ([COMMANDS.md](COMMANDS.md#wavescribe-radio-set-aside)).
 On the page it is **Set aside…** in the receiver's menu, beside its chip, which asks first, and
 **Use it again** in its lane, its menu, its card under Selected or its row on a phone. Both send
-`POST /api/manage/receivers/<id>/set-aside` with `{"on": true}`, or `{"on": false}` to use
-it again. Like moving a receiver, that is taken only from the Wavescribe machine itself (not
-from the LAN, nor through a proxy unless the request carries the control key, as the command's
-does), with the page's `X-Wavescribe: 1` header. A program uses
-`POST /api/v1/receivers/<id>/set-aside` with a `control` token.
+`POST /api/v1/receivers/<id>/set-aside` with `{"on": true}`, or `{"on": false}` to use it
+again: the page on the Wavescribe machine itself, the command with the control key, and any
+other program with a `control` token.
 
 Wavescribe then lets go of it and doesn't open it again until you use it again, a restart
 included (it is saved as `set_aside = true` under `[device_overrides.<id>]` in

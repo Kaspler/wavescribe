@@ -50,6 +50,38 @@ test("with a receiver that reaches medium wave and shortwave, kHz is said by its
   });
 });
 
+test("in a field in kHz, a bare number is kHz where in reach, else MHz; neither, both said", () => {
+  const V4 = [[[0.5, 1766]]],
+    PLAIN = [[[24, 1766]]];
+  const inKhz = (reaches) => ({ unit: "kHz", reaches });
+  for (const [typed, reaches, mhz] of [
+    ["6040", V4, 6.04],
+    ["6040.5", V4, 6.0405],
+    ["1440", V4, 1.44],
+    // 94.1 kHz is below what a V4 reaches: 94.1 MHz, as a bare number always was
+    ["94.1", V4, 94.1],
+    ["9.5", V4, 9.5],
+    // 11 m on a plain receiver shows in kHz too
+    ["27185", PLAIN, 27.185],
+    ["27.185", PLAIN, 27.185],
+    ["94.1", PLAIN, 94.1],
+    // no receiver known: as the field reads it
+    ["6040", [], 6.04],
+  ])
+    assert.deepEqual(goTo(typed, [], [], inKhz(reaches)), { mhz }, `${typed} ${reaches}`);
+  // a unit of its own is read as typed
+  assert.deepEqual(goTo("6.04 MHz", [], [], inKhz(PLAIN)), { mhz: 6.04 });
+  assert.deepEqual(goTo("94.1k", [], [], inKhz(V4)), { mhz: 0.0941 });
+  // in reach neither way: both readings said
+  assert.deepEqual(goTo("6040", [], [], inKhz(PLAIN)), {
+    error: "Neither 6040 kHz nor 6040 MHz is in reach: the receiver reaches 24 to 1766 MHz.",
+  });
+  assert.deepEqual(goTo("6040", [], [], inKhz([...PLAIN, ...PLAIN])), {
+    error: "Neither 6040 kHz nor 6040 MHz is in reach: the receivers reach 24 to 1766 MHz.",
+  });
+  assert.deepEqual(goTo("abc", [], [], inKhz(V4)).error, goTo("abc", []).error);
+});
+
 test("nothing typed is nothing; anything else that isn't a frequency is said so, plainly", () => {
   assert.equal(goTo("", THREE), null);
   assert.equal(goTo("   ", THREE), null);
@@ -174,10 +206,8 @@ test("a frequency gone to is named to the hertz it needs, the same in the panel,
   assert.match(src("radio/List.tsx"), /return `\$\{fmtMhz\(mhz, /);
   assert.match(src("radio/Screen.tsx"), /return `\$\{fmtMhz\(mhz, b\?\.mode\)\} MHz/);
   // and the bar names what it plays with the Radio screen's words, not another rounding
-  assert.match(
-    src("components/NowPlaying.tsx"),
-    /import \{ fmtMhz, mhzWords, policiesOf \} from "\.\.\/radio\/words";/,
-  );
+  const { tunerFigure } = await import("../src/radio/words.ts");
+  assert.equal(tunerFigure(goTo("446.00625", THREE).mhz, "nfm", null).shown, "446.00625");
 });
 
 test("a bare number stays MHz: the kHz its digits name is offered, never taken, and below a receiver's reach the server says why", async () => {
@@ -251,7 +281,7 @@ test("a bare number stays MHz: the kHz its digits name is offered, never taken, 
   const bar = src("components/NowPlaying.tsx");
   // the bar asks the server whether it is reached, never says the page's own reach line: the
   // server's sentence first, then the offer
-  assert.match(bar, /const g = goTo\(text, \[\], bands\);/);
+  assert.match(bar, /const g = goTo\(text, \[\], bands, hint\);/);
   // the kHz offered only where a receiver here reaches it (1440 with only an R820T: none)
   assert.match(bar, /const offer = reached\?\.offer;/);
   assert.doesNotMatch(bar, /g\.offer \?\?/);

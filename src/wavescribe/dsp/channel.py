@@ -64,8 +64,11 @@ class XlatingDecimator:
     """Low-pass + decimate one channel at ``offset_hz`` from the centre: complex IQ in, complex
     baseband out at ``rate / factor``, the channel at 0 Hz. Keeps its state between calls."""
 
-    def __init__(self, rate: int, offset_hz: float, factor: int, passband: float, stopband: float):
+    def __init__(
+        self, rate: int, offset_hz: float, factor: int, passband: float, stopband: float
+    ) -> None:
         taps = lowpass(rate, passband, stopband)
+        self.taps = len(taps)  # what each output costs, in multiplies
         w = 2.0 * np.pi * offset_hz / rate
         shifted = taps * np.exp(1j * w * np.arange(len(taps)))
         self._dec = Decimator(shifted.astype(np.complex64), factor, np.complex64)

@@ -53,7 +53,7 @@ export interface Ladder {
 }
 export type MarkState = "here" | "active" | "quiet" | "seen" | "ghost";
 
-/** A mark as `GET /api/manage/radio/marks` sends it, with `mhz` (its frequency to the kHz) added. */
+/** A mark as `GET /api/v1/radio/marks` sends it, with `mhz` (its frequency to the kHz) added. */
 export interface Mark {
   /** The server's number for it. */
   id: number;
@@ -307,20 +307,26 @@ export function marksFrom(status: number, body: unknown): Marks {
   return parseMarks(body);
 }
 
-/** The marks endpoint for what the dial shows, `lo` to `hi` MHz (and one receiver's only, if given). */
-export function marksPath(lo: number, hi: number, receiver?: string): string {
-  const q = new URLSearchParams({ lo: String(+lo.toFixed(3)), hi: String(+hi.toFixed(3)) });
-  if (receiver) q.set("receiver", receiver);
-  return `/radio/marks?${q}`;
+/** What the marks are asked over: what the dial shows, `lo` to `hi` MHz to the kHz (and one
+ * receiver's only, if given). */
+export interface MarksQuery {
+  lo: number;
+  hi: number;
+  receiver?: string;
 }
 
-/** Asks for the marks with `get` (the path under /api/manage → its status and body). */
+export function marksQuery(lo: number, hi: number, receiver?: string): MarksQuery {
+  const q = { lo: +lo.toFixed(3), hi: +hi.toFixed(3) };
+  return receiver ? { ...q, receiver } : q;
+}
+
+/** Asks for the marks with `ask` (GET /api/v1/radio/marks with that query → its status and body). */
 export async function fetchMarks(
-  get: (path: string) => Promise<{ status: number; body: unknown }>,
+  ask: (query: MarksQuery) => Promise<{ status: number; body: unknown }>,
   lo: number,
   hi: number,
 ): Promise<Marks> {
-  const r = await get(marksPath(lo, hi));
+  const r = await ask(marksQuery(lo, hi));
   return marksFrom(r.status, r.body);
 }
 

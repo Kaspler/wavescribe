@@ -36,7 +36,7 @@ def test_a_move_stops_what_it_leaves_starts_what_it_comes_to_and_undo_brings_the
         assert view(r, "valley")["written_by"] == "a" and view(r, "valley")["receiver"] == "any"
         wait_for(lambda: heard(r, "valley") == "VALLEY", 20)
 
-        status, moved = r.call("POST", "/api/manage/receivers/a/move", {"center_mhz": 98.0})
+        status, moved = r.call("POST", "/api/v1/receivers/a/move", {"center_mhz": 98.0})
         assert status == 200, moved  # no question first
         assert ids(moved["stopped"]) == ["hill", "valley"] and ids(moved["started"]) == ["river"]
         assert moved["undo"] == {"center_mhz": 92.0} and moved["receiver"]["center_mhz"] == 98.0
@@ -46,7 +46,7 @@ def test_a_move_stops_what_it_leaves_starts_what_it_comes_to_and_undo_brings_the
         assert view(r, "valley")["kept"] and view(r, "valley")["waiting"] == "no_receiver"
         assert all(view(r, sid)["kept"] for sid in ("valley", "hill", "river"))  # none dropped
 
-        status, back = r.call("POST", "/api/manage/receivers/a/undo")
+        status, back = r.call("POST", "/api/v1/receivers/a/undo")
         assert status == 200, back
         assert ids(back["started"]) == ["hill", "valley"] and ids(back["stopped"]) == ["river"]
         wait_for(lambda: r.app.running() == {"valley", "hill"})
@@ -62,7 +62,7 @@ def test_a_station_the_receiver_still_hears_goes_along_without_restarting(
     try:
         wait_for(lambda: heard(r, "valley") == "VALLEY", 20)
         before = r.app.pipeline._live["valley"]
-        status, moved = r.call("POST", "/api/manage/receivers/a/move", {"center_mhz": 92.6})
+        status, moved = r.call("POST", "/api/v1/receivers/a/move", {"center_mhz": 92.6})
         assert status == 200 and moved["stopped"] == [] and moved["started"] == []
         dev = sdr.find_device("SIM00001")
         assert dev is not None and dev.config.center_hz == 92_600_000
@@ -87,7 +87,7 @@ def test_a_move_keeps_what_the_receiver_still_hears_where_another_hears_it_too(
         wait_for(lambda: heard(r, "valley") == "VALLEY", 20)
         assert view(r, "valley")["written_by"] == "a"
         before = r.app.pipeline._live["valley"]
-        status, moved = r.call("POST", "/api/manage/receivers/a/move", {"center_mhz": 92.2})
+        status, moved = r.call("POST", "/api/v1/receivers/a/move", {"center_mhz": 92.2})
         assert status == 200, moved
         assert moved["stopped"] == moved["started"] == moved["handed"] == [], moved
         assert moved["failed"] == []
@@ -105,7 +105,7 @@ def test_a_move_hands_over_what_it_leaves_to_a_receiver_that_hears_it(
     r = radio_app(tmp_path, stations(devices=(A, near)), ["valley"])
     try:
         wait_for(lambda: view(r, "valley")["written_by"] == "a")
-        status, moved = r.call("POST", "/api/manage/receivers/a/move", {"center_mhz": 98.0})
+        status, moved = r.call("POST", "/api/v1/receivers/a/move", {"center_mhz": 98.0})
         assert status == 200 and moved["handed"] == [
             {"id": "valley", "name": "Valley", "to": "b"}
         ], moved
@@ -116,26 +116,28 @@ def test_a_move_hands_over_what_it_leaves_to_a_receiver_that_hears_it(
 
 
 @pytest.mark.parametrize(
-    ("center", "words"),
+    ("center", "status", "words"),
     [
-        (98_000_000, "looks like Hz"),
-        (float("inf"), "give a frequency in MHz"),
-        (2000.0, "tunes"),
-        (0.3, "long wave"),
-        ("98", None),  # a number in a string is one, as everywhere a frequency is given
-        (True, "give a frequency in MHz"),
+        (98_000_000, 400, "looks like Hz"),
+        (float("inf"), 400, "give a frequency in MHz"),
+        (2000.0, 409, "tunes"),
+        (0.3, 409, "long wave"),
+        (98, 200, None),
+        ("98", 400, "must be number, e.g. 145.5"),  # a number, not one in a string
+        (True, 400, "must be number, e.g. 145.5"),
     ],
 )
 def test_a_move_takes_a_centre_in_mhz_that_the_receiver_tunes(
-    sky: Path, tmp_path: Path, center: object, words: str | None
+    sky: Path, tmp_path: Path, center: object, status: int, words: str | None
 ) -> None:
     r = radio_app(tmp_path, stations(), [])
     try:
-        status, answer = r.call("POST", "/api/manage/receivers/a/move", {"center_mhz": center})
+        got, answer = r.call("POST", "/api/v1/receivers/a/move", {"center_mhz": center})
+        assert got == status, answer
         if words is None:
-            assert status == 200 and answer["receiver"]["center_mhz"] == 98.0, answer
+            assert answer["receiver"]["center_mhz"] == 98.0, answer
             return
-        assert status == 400 and words in answer["error"], answer
+        assert words in answer["error"], answer
         assert r.app.config.devices[0].center_hz == 92_000_000  # it stays
     finally:
         r.close()
@@ -156,8 +158,8 @@ def test_the_keeper_places_each_receiver_only_where_its_own_tuner_can_be_set(
         gap = ((52_000_000, 1_100_000_000), (1_250_000_000, 2_200_000_000))
         assert rs["b"].tunes == TUNERS["E4000"].ranges == gap
         assert rs["a"].tunes == R82XX.ranges  # not said yet: as an R820T
-        status, answer = r.call("POST", "/api/manage/receivers/b/move", {"center_mhz": 1175.0})
-        assert status == 400 and "tunes" in answer["error"], answer  # a gap: refused, said
+        status, answer = r.call("POST", "/api/v1/receivers/b/move", {"center_mhz": 1175.0})
+        assert status == 409 and "tunes" in answer["error"], answer  # a gap: refused, said
     finally:
         r.close()
 
@@ -170,8 +172,8 @@ def test_a_file_station_that_wants_a_confirmation_asks_for_it(sky: Path, tmp_pat
     try:
         wait_for(lambda: r.app.running() == {"valley"})  # the rest of the file runs
         assert r.app.unavailable["walkie"] == UNCONFIRMED
-        status, err = r.call("POST", "/api/manage/stations/walkie/start")
-        assert status == 400 and err["code"] == "unconfirmed", err
+        status, err = r.call("POST", "/api/v1/stations/walkie/start")
+        assert status == 409 and err["code"] == "unconfirmed", err
         with pytest.raises(ChangeError) as refused:  # switching it on isn't confirming it
             r.app.update_station("walkie", {"disabled": False})
         assert refused.value.code == "acknowledge"
@@ -197,7 +199,7 @@ def test_an_unconfirmed_station_takes_any_change_but_being_switched_on(
     try:
         status, added = r.call(
             "POST",
-            "/api/manage/stations",
+            "/api/v1/stations",
             {"id": "pmr", "name": "Handheld", "language": "de-DE", "mhz": [446.00625]},
         )
         assert status == 200 and added["kind"] == "sdr", added
@@ -206,15 +208,16 @@ def test_an_unconfirmed_station_takes_any_change_but_being_switched_on(
                 assert r.app.unavailable[sid] == UNCONFIRMED and sid not in r.app.config_errors
                 status, changed = r.call(
                     "POST",
-                    f"/api/manage/stations/{sid}",
+                    f"/api/v1/stations/{sid}",
                     {"name": f"{sid} renamed", "language": "es-ES"},
                 )
                 assert status == 200 and changed["name"] == f"{sid} renamed", changed
                 assert r.app.unavailable[sid] == UNCONFIRMED  # still off
-                status, err = r.call("POST", f"/api/manage/stations/{sid}", {"disabled": False})
-                assert status == 400 and err["code"] == "acknowledge", err
-                status, err = r.call("POST", f"/api/manage/stations/{sid}/start")
-                assert status == 400 and err["code"] == "unconfirmed", err
+                status, err = r.call("POST", f"/api/v1/stations/{sid}", {"disabled": False})
+                assert status == 409 and err["code"] == "acknowledge", err
+                assert (err["kind"], err["act"]) == ("private", "listen") and err["says"], err
+                status, err = r.call("POST", f"/api/v1/stations/{sid}/start")
+                assert status == 409 and err["code"] == "unconfirmed", err
         assert not [x for x in caplog.records if "not applied" in x.getMessage()]
         status, _ = r.call("POST", "/api/v1/stations/pmr/confirm", {})  # its own call
         assert status == 200 and r.app.unavailable.get("pmr") != UNCONFIRMED
@@ -229,7 +232,7 @@ def test_a_move_while_paused_says_no_failure_of_before(sky: Path, tmp_path: Path
         wait_for(lambda: r.app.running() == {"valley"})
         r.app.keeper.failed = {"valley": "an old failure"}
         r.app.pause()
-        status, moved = r.call("POST", "/api/manage/receivers/a/move", {"center_mhz": 98.0})
+        status, moved = r.call("POST", "/api/v1/receivers/a/move", {"center_mhz": 98.0})
         assert status == 200 and moved["paused"] and moved["failed"] == [], moved
     finally:
         r.close()
@@ -274,8 +277,8 @@ def test_a_pinned_station_keeps_its_receiver_unless_moved_anyway(sky: Path, tmp_
     try:
         wait_for(lambda: r.app.running() == {"lake", "hill"})
         assert view(r, "lake")["pinned"] == "a" and view(r, "hill")["pinned"] is None
-        status, err = r.call("POST", "/api/manage/receivers/a/move", {"center_mhz": 98.0})
-        assert status == 400 and err["code"] == "pinned", err
+        status, err = r.call("POST", "/api/v1/receivers/a/move", {"center_mhz": 98.0})
+        assert status == 409 and err["code"] == "pinned", err
         assert ids(err["pinned"]) == ["lake"] and "Lake" in err["error"]
         # For a caller given only another kind, Lake, broadcast radio, is no name.
         with pytest.raises(service.RadioError) as other:
@@ -289,7 +292,7 @@ def test_a_pinned_station_keeps_its_receiver_unless_moved_anyway(sky: Path, tmp_
         assert r.app.running() == {"lake", "hill"}
 
         status, moved = r.call(
-            "POST", "/api/manage/receivers/a/move", {"center_mhz": 98.0, "force": True}
+            "POST", "/api/v1/receivers/a/move", {"center_mhz": 98.0, "force": True}
         )
         assert status == 200 and ids(moved["stopped"]) == ["hill", "lake"]
         wait_for(lambda: r.app.running() == set())
@@ -304,7 +307,7 @@ def test_a_move_while_paused_starts_nothing_until_resume(sky: Path, tmp_path: Pa
         wait_for(lambda: r.app.running() == {"valley"})
         r.app.pause()
         assert r.app.running() == set()
-        status, moved = r.call("POST", "/api/manage/receivers/a/move", {"center_mhz": 98.0})
+        status, moved = r.call("POST", "/api/v1/receivers/a/move", {"center_mhz": 98.0})
         assert status == 200 and moved["paused"] and ids(moved["started"]) == ["river"]
         time.sleep(1.0)
         assert r.app.running() == set() and sdr.find_device("SIM00001") is None
@@ -329,12 +332,12 @@ def test_the_place_is_written_once_the_receiver_rests_there(
 
     try:
         for mhz in (93.0, 94.0, 95.0):
-            assert r.call("POST", "/api/manage/receivers/a/move", {"center_mhz": mhz})[0] == 200
+            assert r.call("POST", "/api/v1/receivers/a/move", {"center_mhz": mhz})[0] == 200
         assert r.app.settings.get("device_overrides")["a"]["center_mhz"] == 95.0
         assert saved() is None  # not yet: it has only just come there
         wait_for(lambda: saved() == 95.0, 3)
         r.app.keeper.close()
-        assert r.call("POST", "/api/manage/receivers/a/move", {"center_mhz": 96.0})[0] == 200
+        assert r.call("POST", "/api/v1/receivers/a/move", {"center_mhz": 96.0})[0] == 200
         assert saved() == 96.0  # closing: written at once, not after a timer that may not come
     finally:
         r.close()
@@ -344,7 +347,7 @@ def test_a_kept_station_stays_in_the_feeds_list_while_it_waits(sky: Path, tmp_pa
     r = radio_app(tmp_path, stations(), ["valley"])
     try:
         wait_for(lambda: r.app.running() == {"valley"})
-        assert r.call("POST", "/api/manage/receivers/a/move", {"center_mhz": 98.0})[0] == 200
+        assert r.call("POST", "/api/v1/receivers/a/move", {"center_mhz": 98.0})[0] == 200
         wait_for(lambda: r.app.running() == set())
         status, listed = r.call("GET", "/feed/v1/stations")
         assert status == 200

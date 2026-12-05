@@ -26,7 +26,7 @@ from wavescribe.radio import scan as S
 from wavescribe.radio.scope import default_groups, runs, scope
 
 URL = "/api/v1/radio/look_around"
-SCAN = "/api/manage/radio/scan"
+SCAN = "/api/v1/radio/scan"
 PROGRESS = "/api/v1/radio/scan"
 
 
@@ -53,7 +53,7 @@ def look(r: Running, rds: bool = False, band: str = "look_around") -> dict:
 def test_a_first_look_around_tunes_only_radio_meant_for_everyone(
     radio: Running, tmp_path: Path
 ) -> None:
-    view = radio.call("GET", "/api/manage/radio")[1]["look_around"]
+    view = radio.call("GET", "/api/v1/radio")[1]["look_around"]
     assert view.pop("estimate_s") > 0 and view.pop("estimate_kind") == "at_most"  # no FM heard
     assert view == {
         "groups": None,
@@ -98,7 +98,7 @@ def test_any_group_is_chosen_without_a_question(radio: Running) -> None:
 
 
 def test_a_group_with_no_band_in_the_region_isnt_offered_and_is_refused(radio: Running) -> None:
-    view = radio.call("GET", "/api/manage/radio")[1]
+    view = radio.call("GET", "/api/v1/radio")[1]
     assert "weather" not in {g["id"] for g in view["groups"]}
     status, err = radio.call("POST", URL, {"groups": ["broadcast", "weather"]})
     assert status == 409 and err["code"] == "not_offered" and err["groups"] == ["weather"]
@@ -108,7 +108,7 @@ def test_a_group_with_no_band_in_the_region_isnt_offered_and_is_refused(radio: R
     )
     status, err = radio.call("POST", URL, {"groups": ["nowhere"]})
     assert status == 409 and err["code"] == "unknown_group"
-    assert radio.call("POST", URL, {"groups": []})[1]["code"] == "no_groups"
+    assert radio.call("POST", URL, {"groups": []})[1]["code"] == "bad_request"
     assert radio.call("POST", URL, {"groups": "broadcast"})[1]["code"] == "bad_request"
 
 
@@ -118,10 +118,10 @@ def test_a_region_change_that_refuses_the_choice_stops_the_scan_before_anything_
     radio.call("POST", "/api/v1/radio/region", {"region": "2"})
     assert radio.call("POST", URL, {"groups": ["weather"]})[0] == 200
     radio.call("POST", "/api/v1/radio/region", {"region": "cept"})
-    view = radio.call("GET", "/api/manage/radio")[1]["look_around"]
+    view = radio.call("GET", "/api/v1/radio")[1]["look_around"]
     assert view["refused"]["code"] == "not_offered" and view["looked"] == []
     status, err = radio.call("POST", SCAN, {"device": "x", "band": "look_around"})
-    assert status == 400 and err["code"] == "not_offered" and swept(tmp_path) == []
+    assert status == 409 and err["code"] == "not_offered" and swept(tmp_path) == []
     assert err["error"].startswith("Look around can't start. Weather has no band")
     assert radio.call("GET", PROGRESS)[1]["scan"] is None
 
@@ -149,7 +149,7 @@ def test_the_job_says_what_wasnt_looked_at_and_counts_every_run(
     )
     assert [round(s["mhz"], 1) for s in job["signals"]] == [98.0, 145.5, 435.0]
     assert len(job["spectra"]) == 4 and job["spectrum"] is None
-    assert {e["mhz"] for e in radio.call("GET", "/api/manage/radio")[1]["heard"]} == {
+    assert {e["mhz"] for e in radio.call("GET", "/api/v1/radio")[1]["heard"]} == {
         98.0,
         145.5,
         435.0,
@@ -211,7 +211,7 @@ def test_what_a_look_around_finds_is_marked(
     assert radio.call("POST", URL, {"groups": groups})[0] == 200
     job = look(radio, rds=True)
     assert job["phase"] == "done", job
-    view = radio.call("GET", "/api/manage/radio/marks?lo=24&hi=1766")[1]
+    view = radio.call("GET", "/api/v1/radio/marks?lo=24&hi=1766")[1]
     by = {m["freq_hz"]: m for m in view["marks"]}
     assert sorted(by) == [92_400_000, 98_300_000, 104_000_000, 145_500_000, 446_031_250]
     fm = [by[f] for f in (92_400_000, 98_300_000, 104_000_000)]
@@ -232,8 +232,8 @@ def test_what_a_look_around_finds_is_marked(
     assert not any(walkie in n["new"] or walkie in n["not_seen"] for n in view["news"])
     assert any(walkie in n["still"] for n in view["news"])
     assert all(m["seen_looks"] == (m["kind"] == "wide") for m in view["marks"])
-    assert radio.call("GET", "/api/manage/radio/marks?lo=118&hi=137")[1]["wide_ignored"] == 1
-    assert radio.call("GET", "/api/manage/radio/marks?lo=87&hi=109")[1]["wide_ignored"] == 0
+    assert radio.call("GET", "/api/v1/radio/marks?lo=118&hi=137")[1]["wide_ignored"] == 1
+    assert radio.call("GET", "/api/v1/radio/marks?lo=87&hi=109")[1]["wide_ignored"] == 0
     # Private radio is kept in memory only: what is written leaves it out.
     radio.app.marks.save()
     assert sorted(r["freq_hz"] for r in radio.app.store.marks()) == [
@@ -249,12 +249,12 @@ def test_a_scan_of_a_band_marks_what_it_finds_and_another_range_doesnt(
 ) -> None:
     monkeypatch.setenv("FAKE_RTL_WORLD", json.dumps(WORLD))
     assert look(radio, band="2m")["phase"] == "done"
-    marks = radio.call("GET", "/api/manage/radio/marks")[1]["marks"]
+    marks = radio.call("GET", "/api/v1/radio/marks")[1]["marks"]
     assert [(m["freq_hz"], m["kind"]) for m in marks] == [(145_500_000, "narrow")]
     body = {"device": "x", "start_mhz": 91, "stop_mhz": 93, "rds": False}
     assert radio.call("POST", SCAN, body)[0] == 200
     wait_for(lambda: radio.call("GET", PROGRESS)[1]["scan"]["phase"] == "done", 30)
-    assert len(radio.call("GET", "/api/manage/radio/marks")[1]["marks"]) == 1
+    assert len(radio.call("GET", "/api/v1/radio/marks")[1]["marks"]) == 1
 
 
 @pytest.mark.parametrize("band", ["look_around", "2m"])
@@ -270,9 +270,9 @@ def test_a_scan_is_done_only_once_what_it_found_is_kept_and_marked(
 
     monkeypatch.setattr(radio.app.marks, "swept", slow)
     assert look(radio, band=band)["phase"] == "done"
-    marks = radio.call("GET", "/api/manage/radio/marks")[1]["marks"]
+    marks = radio.call("GET", "/api/v1/radio/marks")[1]["marks"]
     assert 145_500_000 in {m["freq_hz"] for m in marks}
-    assert 145.5 in {e["mhz"] for e in radio.call("GET", "/api/manage/radio")[1]["heard"]}
+    assert 145.5 in {e["mhz"] for e in radio.call("GET", "/api/v1/radio")[1]["heard"]}
 
 
 def alive(pid: int) -> bool:
@@ -347,7 +347,7 @@ def test_a_look_sweeps_in_the_order_chosen_and_radio_stations_first_by_default(
     assert groups_swept()[0] == "broadcast"
     (tmp_path / "starts.txt").unlink()
     assert radio.call("POST", URL, {"groups": ["amateur", "broadcast"]})[0] == 200
-    la = radio.call("GET", "/api/manage/radio")[1]["look_around"]
+    la = radio.call("GET", "/api/v1/radio")[1]["look_around"]
     assert la["groups"] == ["amateur", "broadcast"]  # kept in the order chosen
     job = look(radio)
     assert job["what"] == "Look around: Amateur radio, Radio stations", job["what"]

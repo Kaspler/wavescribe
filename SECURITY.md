@@ -10,17 +10,19 @@ the maintainers can give one; this is a volunteer project, so there is no fixed 
 
 ## What Wavescribe trusts
 
-- **This machine.** The control centre (`/api/manage/…`) answers only requests from the machine
-  Wavescribe runs on, which name it in their `Host` header (against DNS rebinding), and every
-  control-centre request needs the `X-Wavescribe` header (against cross-site forms and images).
-  Every response forbids framing and sets a Content-Security-Policy. Anyone who can run programs
-  on the machine can control Wavescribe: the control centre needs no token, and answers any
-  program on this machine that sends the header, whatever token it also holds; `/api/v1` answers
-  such a request that carries no token the same way, as the page. One with neither the header nor
-  a token reads along, as another machine on the network does (below). So a token limits a
-  program on another machine, or one on this machine that sends a token to `/api/v1`. An
-  `Authorization` header that holds no `Bearer <token>` is refused as a bad token, never taken
-  for a request without one.
+- **This machine.** The page acts through `/api/v1` with no token. A request with no token is
+  given the page's rights only from the machine Wavescribe runs on, naming it in its `Host`
+  header (against DNS rebinding; a name it doesn't know is answered 421), and with the
+  `X-Wavescribe` header (against cross-site forms and images). Through a proxy, even one on this
+  machine, a request is this machine's only when it also carries the control key (`wavescribe
+  token`, the agent tools). Anywhere else, the controls need a token: 401 `token_required`
+  without one, and 403 `remote_off` for a `control` or `admin` token made for this machine
+  alone. Every response forbids framing and sets a Content-Security-Policy. Anyone who can run
+  programs on the machine can control Wavescribe: any program there that sends the header and no
+  token is answered as the page is. One with neither the header nor a token reads along, as
+  another machine on the network does (below). So a token limits a program on another machine,
+  or one on this machine that sends a token. An `Authorization` header that holds no `Bearer
+  <token>` is refused as a bad token, never taken for a request without one.
 - **The local network, read-only without a token.** `serve` listens on this machine only;
   `serve --lan`, or `--host` with an address other machines reach, opens the page to the
   network. The page is plain HTTP with no login. Without a token, other machines can read the
@@ -47,8 +49,12 @@ the maintainers can give one; this is a volunteer project, so there is no fixed 
   from another machine too if it was made with `--remote`. Requests to `/api/v1` are
   rate-limited per token; the page's own requests, which carry none, aren't counted, and all
   that read along with no token, from wherever they come, share one allowance. Each leaves an
-  audit line with the route and the token, never what was sent. Every push to
-  `/feed/v1/ingest` needs a token, from this machine too. Reading
+  audit line with the route and the token (`cli` for a request with the control key, as a
+  command sends, read or not), never what was sent, except the page's own reads answered: a
+  `GET` or `HEAD` from this machine with the page's header, no token or control key and nothing
+  beyond its route, which the page repeats every second or so. Whatever the page does, and a
+  read refused, leaves one. Every push to `/feed/v1/ingest` needs a token, from this machine
+  too. Reading
   `/feed/v1` from another machine needs one as soon as a token exists that other machines can
   use (any `read` or `push` token, or a `control` or `admin` one made with `--remote`); until
   then, under `--lan`, the LAN reads the feed as it reads the page

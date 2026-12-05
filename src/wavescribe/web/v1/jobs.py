@@ -1,6 +1,6 @@
 # SPDX-License-Identifier: Apache-2.0
 """``/api/v1``: where the assistant's jobs run (outside/; docs/MODELS.md, "Run a job somewhere
-else"), with the same code as the page's routes (``manage``).
+else"), with the code of web/api.py's handlers (``handled_by``).
 
 Reading where they run needs ``read``; testing it and looking for model programs on this Mac
 need ``control``. Setting the source (it decides where radio text goes), keeping a key and
@@ -18,7 +18,7 @@ from typing import Any
 from wavescribe import refusal
 from wavescribe.radio.bandplan import PRIVACY
 from wavescribe.web import api
-from wavescribe.web.v1.table import Call, Refused, arr, b, i, manage, nullable, obj, route, s
+from wavescribe.web.v1.table import Call, Refused, arr, b, handled_by, i, nullable, obj, route, s
 
 JOB = {"type": "string", "enum": ["assistant"]}
 KIND = {"type": "string", "enum": list(PRIVACY)}  # another: 404 not_found
@@ -173,7 +173,7 @@ def _set_job(call: Call) -> Any:
     ``bad_source``, as a body that doesn't fit."""
     call.acts.append("job_source")
     try:
-        return manage(api._set_job)(call)
+        return handled_by(api._set_job)(call)
     except refusal.Refusal as e:
         if e.code != "bad_source":
             raise
@@ -203,7 +203,7 @@ def _test_job(call: Call) -> Any:
     """Without an admin token, the answer names no address."""
     from wavescribe.outside import manage as jobs
 
-    out = manage(api._test_job)(call)
+    out = handled_by(api._test_job)(call)
     return out if call.may("admin") or not isinstance(out, dict) else jobs.for_reader(out)
 
 
@@ -222,7 +222,7 @@ def _test_job(call: Call) -> Any:
 )
 def _look(call: Call) -> Any:
     """Only on the ports the known programs use; nothing is installed, started or changed."""
-    return manage(api._look_for_programs)(call)
+    return handled_by(api._look_for_programs)(call)
 
 
 @route(
@@ -252,7 +252,7 @@ def _set_key(call: Call) -> Any:
     """For a headless set-up; the page and ``wavescribe jobs key`` (from standard input) do the
     same. No agent tool offers it."""
     call.acts.append("job_key")
-    return manage(api._set_job_key)(call)
+    return handled_by(api._set_job_key)(call)
 
 
 @route(
@@ -268,7 +268,7 @@ def _set_key(call: Call) -> Any:
 )
 def _forget_key(call: Call) -> Any:
     call.acts.append("job_key")
-    return manage(api._forget_job_key)(call)
+    return handled_by(api._forget_job_key)(call)
 
 
 @route(
@@ -299,4 +299,4 @@ def _online(call: Call) -> Any:
     from wavescribe.web.v1.radio import _confirming
 
     call.acts.append("online")
-    return _confirming(call, lambda: manage(api._set_online)(call))
+    return _confirming(call, lambda: handled_by(api._set_online)(call))

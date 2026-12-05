@@ -74,10 +74,11 @@ function stand() {
 /** What was started and stopped, without the silent readying in the click. */
 const sounded = (calls) => calls.filter(([c]) => c !== "ready");
 
-/** A stand-in server for the ear, answering from `script` by method; records each request. */
+/** A stand-in server for the ear, answering from `script` by method; records each request (its
+ * /api/v1 path and body). */
 function server(script) {
   const asked = [];
-  const call = async (method, path, body) => {
+  const call = async (method, path, { body } = {}) => {
     asked.push([method, path, body]);
     const a = script[method];
     const r = typeof a === "function" ? a(body) : a;
@@ -182,27 +183,96 @@ test("a refusal keeps the server's code and sentence, and the nearest receiver f
 
 // -- the requests -------------------------------------------------------------------------------
 
-test("Hear asks POST /ear with the frequency, its mode and the tick; GET says what plays; DELETE stops it", async () => {
+test("Hear asks POST /api/v1/radio/ear with the frequency, its mode", async () => {
   const s = server({ POST: { ear: EAR }, GET: { ear: EAR }, DELETE: { ear: null } });
   assert.equal((await s.client.hear({ mhz: 94.1, mode: "wfm", acknowledge: true })).mhz, 94.1);
   assert.equal((await s.client.now()).receiver, "a");
   await s.client.stop();
   assert.deepEqual(s.asked, [
-    ["POST", "/ear", { mhz: 94.1, mode: "wfm", acknowledge: true }],
-    ["GET", "/ear", undefined],
-    ["DELETE", "/ear", undefined],
+    ["POST", "/api/v1/radio/ear", { mhz: 94.1, mode: "wfm" }],
+    ["GET", "/api/v1/radio/ear", undefined],
+    ["DELETE", "/api/v1/radio/ear", undefined],
   ]);
-  // no mode is left out, and no tick is false
+  // no mode is left out; the tick is never part of the request (it confirms by its own call)
   await s.client.hear({ mhz: 120.5 });
-  assert.deepEqual(s.asked.at(-1)[2], { mhz: 120.5, mode: undefined, acknowledge: false });
+  assert.deepEqual(s.asked.at(-1)[2], { mhz: 120.5, mode: undefined });
+});
+
+test("Hear it ticked: the kind refused is confirmed once, then asked again", async () => {
+  const asked = [],
+    was = globalThis.fetch;
+  const answer = (status, body) => Response.json(body, { status });
+  const serve = (script) => {
+    asked.length = 0;
+    globalThis.fetch = async (url, init) => {
+      asked.push([init.method, String(url), init.body ? JSON.parse(init.body) : undefined]);
+      return script.shift() ?? answer(500, {});
+    };
+  };
+  const unconfirmed = (privacy) =>
+    answer(409, { code: "acknowledge", error: "Confirm first.", privacy, says: "I may." });
+  const ask = { mhz: 156.8, mode: "nfm" };
+  const client = earClient();
+  try {
+    serve([unconfirmed("utility"), answer(200, {}), answer(200, { ear: { ...EAR, mhz: 156.8 } })]);
+    assert.equal((await client.hear({ ...ask, acknowledge: "utility" })).mhz, 156.8);
+    assert.deepEqual(asked, [
+      ["POST", "/api/v1/radio/ear", ask],
+      ["POST", "/api/v1/radio/confirmations/utility/listen", undefined],
+      ["POST", "/api/v1/radio/ear", ask],
+    ]);
+    // without the tick nothing is confirmed: the refusal shows its sentence to tick
+    serve([unconfirmed("utility")]);
+    await assert.rejects(client.hear(ask), (e) => e.code === "acknowledge");
+    assert.equal(asked.length, 1);
+    // confirmed, and still refused: no second confirmation, the refusal shows
+    serve([unconfirmed("utility"), answer(200, {}), unconfirmed("private")]);
+    await assert.rejects(
+      client.hear({ ...ask, acknowledge: "utility" }),
+      (e) => e.code === "acknowledge" && e.data.privacy === "private",
+    );
+    assert.equal(asked.length, 3);
+  } finally {
+    globalThis.fetch = was;
+  }
+});
+
+test("a tick shown for one kind never confirms another: its ask is shown", async () => {
+  const asked = [],
+    was = globalThis.fetch;
+  const mine = { kind: "private", privacy: "private", says: "Mine." };
+  globalThis.fetch = async (url, init) => {
+    asked.push([init.method, String(url)]);
+    return Response.json(
+      { code: "acknowledge", error: "Confirm first.", ...mine },
+      { status: 409 },
+    );
+  };
+  try {
+    await assert.rejects(
+      earClient().hear({ mhz: 446.1, mode: "nfm", acknowledge: "utility" }),
+      (e) => e.code === "acknowledge" && e.data.kind === "private",
+    );
+    assert.deepEqual(asked, [["POST", "/api/v1/radio/ear"]]); // nothing confirmed
+    // the page shows the kind the server names: its own sentence, to tick
+    const r = await acted({ POST: refused(409, "acknowledge", "Confirm first.", mine) }, (a) =>
+      a.hear({ mhz: 446.1, mode: "nfm", acknowledge: "utility", label: "446.1 MHz" }),
+    );
+    assert.deepEqual([r.m.refusal.kind, r.m.refusal.says], ["private", "Mine."]);
+    assert.equal(hearView(r.m, 446.1, "446.1").state, "confirm");
+    assert.equal(asked.length, 1);
+  } finally {
+    globalThis.fetch = was;
+  }
 });
 
 test("a server without the ear (404, no code) is NoEar; stopping one there is nothing; other refusals go through", async () => {
-  const gone = refused(404, null, "Not found");
-  const s = server({ POST: gone, GET: gone, DELETE: gone });
-  await assert.rejects(s.client.hear({ mhz: 94.1 }), NoEar);
-  await assert.rejects(s.client.now(), NoEar);
-  await s.client.stop();
+  for (const gone of [refused(404, null, "Not found"), refused(404, "no_route", "No route.")]) {
+    const s = server({ POST: gone, GET: gone, DELETE: gone });
+    await assert.rejects(s.client.hear({ mhz: 94.1 }), NoEar);
+    await assert.rejects(s.client.now(), NoEar);
+    await s.client.stop();
+  }
   const t = server({ POST: refused(400, "acknowledge", "Confirm first.") });
   await assert.rejects(
     t.client.hear({ mhz: 94.1 }),
@@ -213,7 +283,7 @@ test("a server without the ear (404, no code) is NoEar; stopping one there is no
 test("one act, one request: the same Hear asked again while it is on its way is that one, whichever client asks", async () => {
   const asked = [],
     waiting = [];
-  const call = (method, path, body) => {
+  const call = (method, path, { body }) => {
     asked.push(body);
     return new Promise((ok) => waiting.push(() => ok({ ear: { ...EAR, mhz: body.mhz } })));
   };
@@ -234,7 +304,7 @@ test("one act, one request: the same Hear asked again while it is on its way is 
   assert.equal((await other).mhz, 94.5);
   assert.equal((await again).mhz, 94.1);
   // a refusal is shared alike, and the next act asks afresh
-  const refuse = (method, path, body) => {
+  const refuse = (method, path, { body }) => {
     asked.push(body);
     return new Promise((_, no) =>
       setTimeout(() => no(refused(400, "no_receiver", "No receiver.")), 5),
@@ -526,8 +596,8 @@ test("refused for no receiver: none tunes there (one that can goes by itself, a 
 });
 
 test("refused beyond every receiver's reach (not_reached): refused, never busy, the panel and the bar saying the server's sentence", async () => {
-  // POST /ear below what any receiver tunes: 400 not_reached, check_tunable's words (radio/ear.py
-  // play); a 409 for the same code (as v1's hand tuner answers) is the same refusal, never busy
+  // Hear it below what any receiver tunes: not_reached, check_tunable's words (radio/ear.py
+  // play); /api/v1 answers 409, an older server 400: the same refusal, never busy
   const says = "No receiver tunes below 0.5 MHz: long wave isn't received.";
   for (const status of [400, 409]) {
     const r = await acted({ POST: refused(status, "not_reached", says) }, (a) =>
@@ -540,6 +610,23 @@ test("refused beyond every receiver's reach (not_reached): refused, never busy, 
     assert.equal(refusedWords(r.m.refusal, "0.200"), says, String(status));
     assert.deepEqual(sounded(r.played), [], String(status));
   }
+});
+
+test("what can't be heard as asked (bad_…) is refused, never busy", async () => {
+  const says = "Not as asked.";
+  for (const code of ["bad_frequency", "bad_mode", "bad_channel", "bad_squelch"])
+    for (const status of [400, 409]) {
+      const r = await acted({ POST: refused(status, code, says) }, (a) =>
+        a.hear({ mhz: 0, mode: "am", acknowledge: null, label: "0 MHz" }),
+      );
+      const v = hearView(r.m, 0, "0");
+      assert.deepEqual([v.state, v.words], ["refused", says], `${code} ${status}`);
+    }
+  // another of Wavescribe's own refusals (409) is something busy, as before
+  const r = await acted({ POST: refused(409, "terms", "Waits for the terms.") }, (a) =>
+    a.hear({ mhz: 94.1, mode: "wfm", acknowledge: null, label: "94.1 MHz" }),
+  );
+  assert.equal(hearView(r.m, 94.1, "94.1").state, "held");
 });
 
 // what the page knows each receiver is busy with (its job): C scans, B is tuned by hand
@@ -898,4 +985,37 @@ test("a kept station heard says it is kept, under its name", () => {
     { t: "sound", on: true },
   ]);
   assert.equal(hearView(m, 94.1, "94.1").kept, "· kept as Example FM");
+});
+
+test("Selected asks for the kind the server names, not the rule's, once it differs", async () => {
+  const { page } = await import("./render.mjs");
+  const { hearHere } = await page("radio/Hear.tsx");
+  const at = (refusal, ticked = null) =>
+    hearHere({
+      ear: { m: { ...EAR0, missing: false, refusal }, paused: false },
+      mhz: 446.1,
+      f: "446.1",
+      mode: "nfm",
+      name: null,
+      cover: null,
+      cls: "utility",
+      policies: P,
+      receivers: [],
+      jobs: {},
+      ticked,
+    });
+  // nothing asked yet: the rule's own sentence, for its kind
+  const ruled = at(null);
+  assert.ok(ruled.tick);
+  assert.equal(ruled.hp.tickKind, "utility");
+  // the server asked for the same kind: still the rule's
+  const same = { mhz: 446.1, status: 409, code: "acknowledge", message: "x", nearest: null };
+  assert.equal(at({ ...same, kind: "utility", says: "Theirs." }).hp.tickKind, "utility");
+  // for another kind: its sentence and its kind, so a tick confirms what the server asks
+  const other = at({ ...same, kind: "private", says: "Mine." });
+  assert.deepEqual([other.tick, other.hp.tickKind], ["Mine.", "private"]);
+  // a tick given to the rule's sentence holds for it, never for the new one: nothing pre-ticked
+  assert.equal(at(null, ruled.tick).hp.tick, true);
+  assert.equal(at({ ...same, kind: "private", says: "Mine." }, ruled.tick).hp.tick, false);
+  assert.equal(other.warning, P.private?.warning ?? null);
 });

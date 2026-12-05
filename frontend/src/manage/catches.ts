@@ -39,11 +39,11 @@ export interface Catch {
   tags?: string[];
 }
 
-/** What the person noted about a frequency (GET /api/manage/radio/notes). */
+/** What the person noted about a frequency (GET /api/v1/radio/notes). */
 export interface Note {
   freq_hz: number;
-  name?: string;
-  note?: string;
+  name?: string | null;
+  note?: string | null;
   tags?: string[];
   t?: number;
 }

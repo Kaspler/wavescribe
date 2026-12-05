@@ -490,6 +490,10 @@ AUTO_NOTE = "With the language left to be detected, noise can come out as words 
 # included, its own gain: the figures were measured on that path.
 GAIN_CAP_BELOW_HZ = 30_000_000  # the bands whose measured gain_db stands for HF as a whole
 GAIN_CAPPED = "Lower than this receiver's gain, which overloads it on this band."
+# Through its upconverter, a receiver that went on overloading at that gain stepped it down by
+# itself (radio/gain_step.py): it runs lower until it is tuned elsewhere, its settings change,
+# nothing uses it any more, or the program starts again; rtl_sdr restarting by itself keeps it.
+GAIN_LOWERED = "Lowered: the receiver was overloading."
 # The lowest fixed squelch level in dBFS, the slider's first step above automatic: noise alone
 # passes it, so the squelch is open (a band's ``hear_squelch``, and Open the squelch).
 HEAR_OPEN_DB = -99.0
@@ -805,9 +809,17 @@ def given_gain(c: SdrDevice) -> float | None:
     return c.hf_gain_db if takes_hf(c) else c.gain_db
 
 
-def device_gain(c: SdrDevice) -> tuple[float, str | None]:
+def device_gain(c: SdrDevice, lowered_db: float | None = None) -> tuple[float, str | None]:
     """The gain a receiver tuned as ``c`` (a ``config.SdrDevice``) runs at, and why it is
-    lower than its own (``gain_at``): its tuner and what its window takes in decide."""
+    lower than its own (``gain_at``): its tuner and what its window takes in decide.
+    ``lowered_db``: the gain it stepped down to by itself there, overloading
+    (``GAIN_LOWERED``), which only a window taken in through its upconverter with no gain given
+    there (``hf_gain_db``) runs at. An open dongle's is read through its
+    ``RtlSdrDevice.gain_now`` (sources/sdr.py), which hands in the step it took, and a
+    receiver's by its tuning alone through ``sdr.gain_now(c)``, which finds the dongle open
+    there."""
+    if lowered_db is not None and c.hf_gain_db is None and takes_hf(c):
+        return lowered_db, GAIN_LOWERED
     half = c.sample_rate / 2
     lo, hi = c.center_hz - half, c.center_hz + half
     return gain_at(c.gain_db, lo, hi, c.hf_gain_db, switch_of(c.serial))

@@ -2,7 +2,7 @@
 // page offers that model where the person is: its name and size, Download (its licence accepted
 // first where it asks), the download's progress, a failure with Retry; nothing to download when
 // none fits or it is on disk already. Other devices say what they said before. One look at
-// /api/manage/models serves every place that shows it; it looks often only while downloading.
+// /api/v1/models serves every place that shows it; it looks often only while downloading.
 import { useEffect, useRef, useState } from "react";
 import { S, loadState } from "../lib/live";
 import {

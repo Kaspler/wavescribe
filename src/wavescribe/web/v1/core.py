@@ -6,8 +6,8 @@ from __future__ import annotations
 from typing import Any
 
 from wavescribe import __version__
-from wavescribe.app import ChangeError
 from wavescribe.radio.bandplan import PRIVACY, STRICTNESS
+from wavescribe.radio.writer import REASONS
 from wavescribe.settings import OVERRIDE_KEYS
 from wavescribe.web import api
 from wavescribe.web.v1 import given
@@ -255,7 +255,6 @@ def _answer_notification(call: Call) -> Any:  # allowed: as _hello
     core=True,
     scope="control",
     tag="status",
-    covers=("GET /status",),
     summary="The machine's health, as the page's Health shows it: memory, power, the store, "
     "outputs and models",
     example={"uptime_s": 3600, "state": "listening", "problem": None},
@@ -265,7 +264,7 @@ def _health(call: Call) -> Any:
     the trouble of a station it can't see is never said, as the feed says it to another
     machine. Nor is such a station among those whose lag and waiting rule checks are counted,
     and whether the machine keeps up (``pipeline.load``) names it "a station"."""
-    out = api._status(call.app, {}, {}, None)
+    out = call.app.status_view()
     exports = call.exports()
     if exports is not None:
         out["state"], out["problem"] = call.hub.condition(exports)
@@ -316,8 +315,14 @@ STATION_FIELDS: dict[str, dict[str, Any]] = {
     "disabled": b("switched off: not started, kept in the list"),
     "priority": i(),
     "device": s("a radio station's receiver, by id, or any (whichever hears it)"),
-    "mhz": arr(n(), description="a radio station's frequency in MHz (NFM or AM)"),
-    "fm_mhz": arr(n(), description="a broadcast FM station's frequency in MHz"),
+    "mhz": arr(
+        n(example=145.5),
+        description="a radio station's frequency in MHz (NFM or AM)",
+        example=[145.5],
+    ),
+    "fm_mhz": arr(
+        n(example=98.6), description="a broadcast FM station's frequency in MHz", example=[98.6]
+    ),
     "mode": s("nfm or am, for mhz"),
     "channel_khz": n("a narrowband channel's width in kHz"),
     "squelch_db": n("a narrowband channel's squelch level in dBFS; left out, it is automatic"),
@@ -387,6 +392,19 @@ STATION = obj(
     waiting_why=nullable(s("why a radio station kept on doesn't run now")),
     band=nullable(s("a radio station's band of the region's plan, by id")),
     note=VOICE_NOTE,
+    # A radio station's: where it is heard, which receiver may write it, and why it doesn't run.
+    device=s("a radio station's receiver, by id, or any (whichever hears it)"),
+    fm_mhz=STATION_FIELDS["fm_mhz"],
+    mhz=STATION_FIELDS["mhz"],
+    watch=nullable(STATION_FIELDS["watch"]),
+    listen_only=b("plays without text until its models are downloaded (reason says which)"),
+    out_of_reach=nullable(s("why its receiver doesn't hear it")),
+    receiver=nullable(s("the receiver it was given, by id, or any")),
+    pinned=nullable(s("the receiver it stays on (or any), where it is pinned")),
+    kept=b("switched on: written whenever a receiver hears it"),
+    written_by=nullable(s("the receiver writing it now, by id")),
+    waiting=nullable(s("why a station kept on doesn't run now", enum=list(REASONS))),
+    waiting_on=nullable(s("the one receiver it waits for, by id: the one waiting_why names")),
 )
 STATION_EXAMPLE = {
     "id": "news",
@@ -413,7 +431,7 @@ WRITER = nullable(
         id=s(),
         center_mhz=n("left out where the kind of radio there may not be given to this token"),
         moved=b("it changed place for this"),
-        gain_db=n("only when it took the gain the station was heard at by hand: that gain"),
+        gain_db=n("only when it took a gain given by hand for the station: that gain"),
         gain_words=s(
             "with gain_db: what it says, naming the other stations that run at that gain too"
         ),
@@ -462,7 +480,6 @@ def _stations(call: Call) -> list[dict[str, Any]]:
     core=True,
     scope="read",
     tag="stations",
-    covers=("GET /stations",),
     summary="The stations, each as the page lists it, and what a new one is made from",
     response=obj(["stations", "defaults"], stations=arr(STATION), defaults=DEFAULTS),
     example={
@@ -529,7 +546,6 @@ def _waits(call: Call, run: Any) -> Any:
     core=True,
     scope="control",
     tag="stations",
-    covers=("POST /stations",),
     status=200,
     summary="Add a station: an internet stream, or radio on a receiver",
     body=obj(
@@ -577,7 +593,6 @@ def _add(call: Call) -> Any:
     name="update_station",
     scope="control",
     tag="stations",
-    covers=("POST /stations/{id}",),
     summary="Change a station: what is given changes",
     body={**obj(()), "properties": CHANGE_FIELDS},
     response=STATION,
@@ -602,7 +617,6 @@ def _update(call: Call) -> Any:
     name="confirm_station",
     scope="admin",
     tag="stations",
-    covers=(),
     summary="Confirm that the person may listen to this station's kind of radio "
     "where they are (for the kind, as /radio/confirmations does)",
     body=obj(
@@ -685,11 +699,11 @@ def _delete(call: Call) -> Any:
 @route(
     "POST",
     "/stations/{id}/start",
+    gate="station",
     name="start_station",
     core=True,
     scope="control",
     tag="stations",
-    covers=("POST /stations/{id}/{action}",),
     summary="Start a station",
     body=obj(
         (),
@@ -730,8 +744,9 @@ def _delete(call: Call) -> Any:
     ),
 )
 def _start(call: Call) -> Any:
-    """A station whose kind of radio isn't confirmed is refused with code ``unconfirmed`` and
-    ``confirm``, the route that confirms it. A radio station that waits once started says so
+    """A station whose kind of radio isn't confirmed is refused with code ``unconfirmed``, its
+    ``kind``, ``act``, ``says`` and ``confirm``, as every refusal waiting for a confirmation. A
+    radio station that waits once started says so
     (``running`` false, ``waiting_why``); one whose receiver a scan, a check of its setup or
     being set aside has is refused with those words (code ``held`` or ``set_aside``), nothing
     changed. A receiver lent elsewhere whose window hears it keeps the loan as its place
@@ -741,14 +756,7 @@ def _start(call: Call) -> Any:
 
     _set_up(call)
     before, kinds, how = _ear_on(call), _classes(call), {**call.path, "action": "start"}
-    try:
-        out = api._start_stop(call.app, how, {}, call.body or {}, kinds=kinds)
-    except ChangeError as e:
-        if e.code != "unconfirmed":
-            raise
-        raise Refused(
-            409, "unconfirmed", str(e), confirm=f"POST {PREFIX}/stations/{call.path['id']}/confirm"
-        ) from None
+    out = api._start_stop(call.app, how, {}, call.body or {}, kinds=kinds)
     return _station_open(call, out, before)
 
 
@@ -759,7 +767,6 @@ def _start(call: Call) -> Any:
     core=True,
     scope="control",
     tag="stations",
-    covers=("POST /stations/{id}/{action}",),
     summary="Stop a station",
     response=obj(["ok"], ok=b()),
     example={"ok": True},

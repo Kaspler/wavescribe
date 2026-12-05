@@ -481,34 +481,31 @@ def test_catch_routes_give_other_machines_only_what_may_leave(tmp_path: Path) ->
         store.close()
 
 
-def test_notes_are_set_through_the_control_centre(tmp_path: Path) -> None:
-    from types import SimpleNamespace
+def test_notes_are_set_through_the_api(tmp_path: Path) -> None:
+    from tests.support.app import Running, make_app
 
-    from wavescribe.web import api
-
-    radio = SimpleNamespace(catalog=Catalog(tmp_path), region=lambda: ("cept", "page"))
-    app = SimpleNamespace(radio=radio)
-    path = f"/api/manage/radio/notes/{PMR[0]}"
-    status, noted = api.dispatch(app, "POST", path, {}, {"name": "family", "tags": ["home"]})
-    assert status == 200 and noted["name"] == "family" and noted["tags"] == ["home"]
-    status, _ = api.dispatch(app, "POST", path, {}, {"note": "x" * 2001})
-    assert status == 400
-    status, _ = api.dispatch(app, "POST", path, {}, {"tags": "home"})
-    assert status == 400
-    status, listed = api.dispatch(app, "GET", "/api/manage/radio/notes", {}, None)
-    assert [n["freq_hz"] for n in listed["notes"]] == [PMR[0]]
-    # As the command line does, on the band's raster: where its catches are.
-    status, noted = api.dispatch(
-        app, "POST", "/api/manage/radio/notes/446031000", {}, {"name": "ch 3"}
-    )
-    assert status == 200 and noted["freq_hz"] == PMR[2]
-    # A frequency no receiver tunes, in the words `radio note` uses.
-    for hz in (99_999_999_999, 300_000):
-        status, said = api.dispatch(app, "POST", f"/api/manage/radio/notes/{hz}", {}, {"name": "x"})
-        assert status == 400 and said["error"].startswith("no receiver tunes")
+    node = Running(make_app(tmp_path))
+    try:
+        path = f"/api/v1/radio/notes/{PMR[0]}"
+        status, noted = node.call("POST", path, {"name": "family", "tags": ["home"]})
+        assert status == 200 and noted["name"] == "family" and noted["tags"] == ["home"]
+        for wrong in ({"note": "x" * 2001}, {"tags": "home"}):
+            status, said = node.call("POST", path, wrong)
+            assert (status, said["code"]) == (400, "bad_request"), said
+        status, listed = node.call("GET", "/api/v1/radio/notes")
+        assert [n["freq_hz"] for n in listed["notes"]] == [PMR[0]]
+        # As the command line does, on the band's raster: where its catches are.
+        status, noted = node.call("POST", "/api/v1/radio/notes/446031000", {"name": "ch 3"})
+        assert status == 200 and noted["freq_hz"] == PMR[2]
+        # A frequency no receiver tunes, in the words `radio note` uses.
+        for hz in (99_999_999_999, 300_000):
+            status, said = node.call("POST", f"/api/v1/radio/notes/{hz}", {"name": "x"})
+            assert status == 409 and said["error"].startswith("no receiver tunes"), said
+        assert len(node.app.radio.catalog.notes()) == 2
+    finally:
+        node.close()
     with pytest.raises(ValueError, match="no receiver tunes above 2200 MHz"):
-        Catalog(tmp_path).note(99_999_999_999, name="x")  # whoever asks
-    assert len(Catalog(tmp_path).notes()) == 2
+        Catalog(tmp_path / "c").note(99_999_999_999, name="x")  # whoever asks
 
 
 @pytest.mark.parametrize(

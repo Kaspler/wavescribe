@@ -5,8 +5,10 @@
 // it changes nothing. On the Mac itself, Go to a frequency says what is there and offers Hear it as
 // the panel beside the map does: the same tick, the same words, the same "Move C there".
 import { useEffect, useRef, useState } from "react";
-import { ApiError, post } from "../lib/http";
-import { ActButton, Button, NeedLine, toast, useTold } from "../components/ui";
+import { ApiError, v1 } from "../lib/http";
+import { Button, NeedLine, toast, useTold } from "../components/ui";
+import { type Row, Rows, Section } from "./listRows";
+import { type PhoneAct, ReceiverRows } from "./PhoneClose";
 import { keptOf, kindLabel } from "../lib/kinds";
 import { S } from "../lib/live";
 import { usePoll } from "../lib/poll";
@@ -132,94 +134,19 @@ const Head = ({
 /** What the narrow list leaves out, where it is. */
 const WIDER = "In a wider window: the map, Hear whoever talks and Watch a band.";
 
-interface Row {
-  key: string;
-  title: string;
-  lamp?: "on" | "wait" | "off";
-  line?: string;
-  sub?: string;
-  href?: string;
-  /** A way onwards under a row that isn't a link itself. */
-  link?: { href: string; text: string };
-  /** What can be done to it there, with its name for a screen reader (a stop, unless said). */
-  act?: { text: string; label: string; run: () => Promise<unknown>; stop?: boolean };
-}
-
-function Rows({ rows, empty }: { rows: Row[]; empty: string }) {
-  if (!rows.length) return <p className="rd-sv-empty">{empty}</p>;
-  return (
-    <ul className="rd-sv-rows">
-      {rows.map((r) => {
-        const body = (
-          <>
-            <span className="rd-sv-t">{r.title}</span>
-            {r.line && (
-              <span className="rd-sv-l">
-                {r.lamp && <i className={`rd-dot ${r.lamp}`} aria-hidden="true" />}
-                {r.line}
-              </span>
-            )}
-            {r.sub && <span className="rd-sv-s">{r.sub}</span>}
-            {(r.link || r.act) && !r.href && (
-              <span className="rd-sv-acts">
-                {r.link && (
-                  <a className="rd-link rd-sv-a" href={r.link.href}>
-                    {r.link.text}
-                  </a>
-                )}
-                {r.act && (
-                  <ActButton
-                    size="sm"
-                    variant="secondary"
-                    icon={r.act.stop === false ? undefined : "stop"}
-                    aria-label={r.act.label}
-                    run={r.act.run}
-                  >
-                    {r.act.text}
-                  </ActButton>
-                )}
-              </span>
-            )}
-          </>
-        );
-        return (
-          <li key={r.key}>
-            {r.href ? (
-              <a className="rd-sv-row" href={r.href}>
-                {body}
-              </a>
-            ) : (
-              <div className="rd-sv-row">{body}</div>
-            )}
-          </li>
-        );
-      })}
-    </ul>
-  );
-}
-
-const Section = ({
-  title,
-  count,
-  children,
-  id,
-}: {
-  title: string;
-  count?: number;
-  children: React.ReactNode;
-  id?: string;
-}) => (
-  <section className="rd-sv-sec" aria-label={title} id={id}>
-    <h2>
-      {title}
-      {count != null && <span className="num rd-cnt">{count}</span>}
-    </h2>
-    {children}
-  </section>
-);
-
 const NO_RX: RadioView["receivers"] = [];
 const NO_BANDS: Band[] = [];
+
+/** A receiver set aside for another program (on the wide screen's receiver menu): Use it again,
+ * then `reload` what the list shows. */
+const againOf = (reload: () => Promise<unknown>) => async (id: string) => {
+  try {
+    await setAside(id, false);
+  } catch (e) {
+    if (!waitsForTerms(e)) toast((e as Error).message, true);
+  }
+  await reload();
+};
 
 function LocalList() {
   const radio = usePoll(radioView, 4000),
@@ -264,20 +191,12 @@ function LocalList() {
   const watches = useWatches(v?.receivers ?? []);
   // Stop watching, from the narrow list: then the next watch's Stop, or the page itself
   const stopWatch = async (id: string) => {
-    await post(`/stations/${encodeURIComponent(id)}/stop`);
+    await v1("POST", "/api/v1/stations/{id}/stop", { params: { id } });
     await refreshPage();
     await Promise.all([radio.reload(), stations.reload()]);
     requestAnimationFrame(() => focusSoon("#rd-sv-watching button", "#main", 2));
   };
-  // a receiver set aside for another program (on the wide screen's receiver menu): Use it again
-  const useAgain = async (id: string) => {
-    try {
-      await setAside(id, false);
-    } catch (e) {
-      if (!waitsForTerms(e)) toast((e as Error).message, true);
-    }
-    await Promise.all([radio.reload(), stations.reload()]);
-  };
+  const useAgain = againOf(() => Promise.all([radio.reload(), stations.reload()]));
   const noted = (mhz: number) => notedName(caught.notes, mhz);
   const hash = useHash();
   // the first-visit note this address is about: The radio around you under the heading, giving
@@ -444,7 +363,7 @@ function LocalList() {
   const onNearest = (mhz: number, label: string | null) => {
     const md = v ? (bandAt(onDial(v.bands), mhz)?.mode ?? null) : null;
     show(mhz);
-    ear.hear({ mhz, mode: md, acknowledge: false, label: earLabel(label, fmtMhz(mhz, md)) });
+    ear.hear({ mhz, mode: md, acknowledge: null, label: earLabel(label, fmtMhz(mhz, md)) });
   };
   // no receiver to show: what a receiver is and what to get, as beside the map (no dial here)
   const none = v ? noneOf(v.receivers, (rx) => trouble.troubles[rx.id] ?? seenTrouble(rx)) : null;
@@ -585,6 +504,7 @@ function LocalList() {
           troubles={trouble.troubles}
           hearsNothing={deaf.ids}
           rides={earRides(ear.m.ear, v.bands)}
+          phone={{ ear, onMove, moved }}
           watches={watches.filter((w) => w.running)}
           ret={ret}
           onStop={stopWatch}
@@ -709,6 +629,7 @@ function LocalRows({
   found,
   caught,
   rides,
+  phone,
   watches,
   ret,
   onStop,
@@ -722,6 +643,7 @@ function LocalRows({
   found?: React.ReactNode;
   caught?: React.ReactNode;
   rides: ReturnType<typeof earRides>;
+  phone: PhoneAct;
   /** The watches running now, under their own heading: a watch isn't a kept channel. */
   watches: readonly Watch[];
   ret: Retention | null;
@@ -802,24 +724,7 @@ function LocalRows({
         (rx) => jobs[rx]?.trouble ?? null,
       ),
     );
-  const lately: Row[] = v.heard
-    .filter((h) => !h.station)
-    .sort((a, b) => (b.last_heard ?? 0) - (a.last_heard ?? 0))
-    .slice(0, 8)
-    .map((h) => {
-      const b = (h.band && v.bands.find((x) => x.id === h.band)) || bandAt(shown, h.mhz);
-      return {
-        key: String(h.freq_hz),
-        title: heardName(h) || `${fmtMhz(h.mhz, b?.mode)} MHz`,
-        line: [
-          h.last_heard ? hm(h.last_heard) : "",
-          b ? bandLabel(b) : "",
-          listenFirst(h)?.note ?? foundWord(h.privacy, v.policies),
-        ]
-          .filter(Boolean)
-          .join(" · "),
-      };
-    });
+  const lately = latelyRows(v, shown);
   return (
     <>
       {at && (
@@ -836,7 +741,7 @@ function LocalRows({
       )}
       {found}
       <Section title="Receivers">
-        <Rows rows={rxRows} empty="No receiver is set up." />
+        <ReceiverRows rows={rxRows} d={{ v, kept, jobs, ...phone }} />
       </Section>
       {watchRows.length > 0 && (
         <Section title="Watching" id="rd-sv-watching">
@@ -854,6 +759,28 @@ function LocalRows({
       <p className="rd-sv-note rd-sv-end">{WIDER}</p>
     </>
   );
+}
+
+/** Heard lately, newest first: what the scans heard that no station stands for, eight at most. */
+function latelyRows(v: RadioView, shown: Band[]): Row[] {
+  return v.heard
+    .filter((h) => !h.station)
+    .sort((a, b) => (b.last_heard ?? 0) - (a.last_heard ?? 0))
+    .slice(0, 8)
+    .map((h) => {
+      const b = (h.band && v.bands.find((x) => x.id === h.band)) || bandAt(shown, h.mhz);
+      return {
+        key: String(h.freq_hz),
+        title: heardName(h) || `${fmtMhz(h.mhz, b?.mode)} MHz`,
+        line: [
+          h.last_heard ? hm(h.last_heard) : "",
+          b ? bandLabel(b) : "",
+          listenFirst(h)?.note ?? foundWord(h.privacy, v.policies),
+        ]
+          .filter(Boolean)
+          .join(" · "),
+      };
+    });
 }
 
 const near = (a: number, b: number, khz = 6) => Math.abs(a - b) <= khz / 1000;
@@ -932,13 +859,13 @@ export function AtSection({
         }
       : {
           key: `at-${mhz}`,
-          title: name || (b ? bandLabel(b) : "Not in a known band"),
+          title: name || (b ? bandLabel(b) : "Not in a band"),
           lamp: st?.lamp,
           line: st ? st.words : (first?.note ?? what),
           sub: st ? `${what} · ${where}` : where,
           href: k ? `#/s/${encodeURIComponent(k.id)}` : undefined,
         };
-  const [ok, setOk] = useState(false);
+  const [ticked, setTicked] = useState<string | null>(null);
   const nameAt = (g: number) => {
     const kk = keptNear(g),
       hh = v.heard.find((x) => near(x.mhz, g));
@@ -962,7 +889,7 @@ export function AtSection({
     policies: v.policies,
     receivers: v.receivers,
     jobs,
-    ok,
+    ticked,
     classOf: (g) => bandAt(shown, g)?.privacy ?? null,
     fmt: (g) => fmtMhz(g, bandAt(shown, g)?.mode ?? mode),
     nameAt,
@@ -1022,8 +949,8 @@ export function AtSection({
               id="rd-at-tick"
               says={tick}
               warning={warning}
-              checked={ok}
-              onChange={setOk}
+              checked={ticked === tick}
+              onChange={(on) => setTicked(on ? tick : null)}
               told={told}
             />
           )}
@@ -1090,7 +1017,7 @@ export function AtSection({
               ear={at.ear}
               e={at.ear.m.ear}
               band={b ?? null}
-              tick={hp.tick}
+              ticked={hp.tick === true ? (hp.tickKind ?? null) : null}
               label={earLabel(name || null, f)}
             />
           )}

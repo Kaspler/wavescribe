@@ -1,23 +1,26 @@
 # SPDX-License-Identifier: Apache-2.0
 """Every tuner by every band: whether a receiver reaches a frequency, the gain it runs at there,
 the mode it is heard in and what a scan finds of a carrier there. One row per tuner, region and
-band (at the band's middle); a change to a rule shows as rows, printed as a table, that no
-longer hold.
+band (at the band's middle), kept in ``tuner_band_matrix.txt``; rows chosen by hand, each with
+why in its notes, in ``tuner_band_rows.txt``, never rewritten (tests/support/matrix.py). A
+change to a rule shows as the rows it changed.
 
 For a receiver without an upconverter, every band is held to three things it had before medium
 wave and shortwave were added: it reaches what its tuner names (24 to 1766 MHz for an R820T, or
 one that hasn't said yet), runs at its own gain everywhere, and nothing it finds is a signal to
-hear first. The mode is asserted only on the rows ``AS_BEFORE`` names: 28 to 29.5 MHz is now
-amateur AM with the single-sideband note, and 11 m's broadcast band AM, by design.
+hear first. Its mode is held by the kept rows like the rest; it changed then by design in three
+places: 24.89 to 24.99 and 28 to 29.5 MHz are now amateur AM with the single-sideband note, and
+11 m's broadcast band AM.
 """
 
 from __future__ import annotations
 
 from dataclasses import dataclass
+from pathlib import Path
 
 import numpy as np
-import pytest
 
+from tests.support import matrix
 from wavescribe.config import default_mode
 from wavescribe.dsp import check_tunable
 from wavescribe.radio import scan
@@ -47,6 +50,8 @@ TUNER_ROWS: dict[str, Tuner] = {
 }
 PLAIN = [name for name, t in TUNER_ROWS.items() if t.switch_hz is None]
 UPCONVERTED = [name for name, t in TUNER_ROWS.items() if t.switch_hz is not None]
+EVERY_BAND = Path(__file__).with_name("tuner_band_matrix.txt")
+CHOSEN = Path(__file__).with_name("tuner_band_rows.txt")
 
 
 @dataclass(frozen=True)
@@ -151,27 +156,15 @@ def test_through_an_upconverter_only_broadcast_is_heard_first_and_the_gain_cappe
     assert not_holding(table(UPCONVERTED), rule) == []
 
 
-# The four rows found to have changed for people without a V4, and two more of the same kind,
-# each as it was before shortwave. Frequencies are made up, within their bands.
-AS_BEFORE = [
-    # A plain receiver's gain at CB is its own (no cap); a CB find is offered, in every region.
-    ("R820T", "2", 27_185_000, "cb", True, 30.0, "am", "find"),
-    ("not known", "2", 27_185_000, "cb", True, 30.0, "am", "find"),
-    ("R828D", "cept", 27_185_000, "cb", True, 30.0, "nfm", "find"),
-    ("R820T", "1", 27_185_000, "cb", True, 30.0, "am", "find"),
-    # A V4 reaches 49 m once it has said so.
-    ("V4", "cept", 6_070_000, "sw-49m", True, 8.7, "am", "signal"),
-    # A receiver that hasn't said which tuner it has doesn't reach 7.2 MHz; nor does an R820T.
-    ("not known", "cept", 7_200_000, "40m", False, None, "am", "-"),
-    ("R820T", "2", 7_200_000, "40m-americas", False, None, "am", "-"),
-    # 10 m's FM part is narrow FM, with no sideband note.
-    ("R820T", "cept", 29_600_000, "-", True, 30.0, "nfm", "find"),
-    # 11 m's broadcast band on a plain receiver: a find, as any.
-    ("R820T", "cept", 25_800_000, "sw-11m", True, 30.0, "am", "find"),
-]
+def asked(line: str) -> tuple[str, str, int]:
+    """The tuner, region and frequency a kept row (``Row.__str__``) was made for."""
+    return line[:9].strip(), line[10:14].strip(), round(float(line[15:25]) * 1e6)
 
 
-@pytest.mark.parametrize("given", AS_BEFORE, ids=lambda g: f"{g[0]}-{g[1]}-{g[2] / 1e6:g}")
-def test_each_row_that_changed_for_a_plain_receiver_is_as_before(given: tuple) -> None:
-    name, region, hz, *_ = given
-    assert str(row(name, region, hz)) == str(Row(name, region, hz / 1e6, *given[3:]))
+def test_every_tuner_by_every_band_is_as_kept() -> None:
+    assert matrix.changed(EVERY_BAND, [str(r) for r in table(list(TUNER_ROWS))]) == []
+
+
+def test_each_row_chosen_by_hand_is_as_kept() -> None:
+    got = [str(row(*asked(line))) for line in matrix.kept(CHOSEN)]
+    assert got and matrix.chosen(CHOSEN, got) == []

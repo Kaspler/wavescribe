@@ -16,7 +16,7 @@ import {
 } from "../src/manage/drafts.ts";
 import { STATION_NAME_MAX } from "../src/lib/limits.ts";
 
-// A rule as GET /api/manage/rules lists it: alerts.toml's fields plus what the page is told.
+// A rule as GET /api/v1/rules lists it: alerts.toml's fields plus what the page is told.
 const fromFile = {
   id: "road-closed",
   terms: { en: ["ring road"] },

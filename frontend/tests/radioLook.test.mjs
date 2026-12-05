@@ -730,12 +730,9 @@ test("the walk: one receiver window by window after the quick pass, its window g
   assert.deepEqual(L.walkingAt(look()), {});
   assert.equal(look({ walk: null }).walk, null);
   assert.equal(look().chosen, null);
-  // the page: every look walks; Look around with A alone is a look given A
+  // the page: Look around with A alone is a look given A (every look walks: what it sends is in
+  // radioApi.test.mjs)
   const data = src("data.ts");
-  assert.match(
-    data,
-    /\{\s+groups,\s+rds: true,\s+walk: true,\s+\.\.\.\(receivers \? \{ receivers \} : \{\}\),?\s+\}/,
-  );
   assert.match(
     data,
     /export async function lookAlone\(device: string, groups: string\[\]\): Promise<void> \{\s*await startLook\(groups, \[device\]\);/,

@@ -89,7 +89,7 @@ def radio(tmp_path: Path, tools: Path, monkeypatch: pytest.MonkeyPatch):
 
 def fresh_view(radio: Running) -> dict:
     sdr.forget_listing()  # listed again, not the listing of the last few seconds
-    status, view = radio.call("GET", "/api/manage/radio")
+    status, view = radio.call("GET", "/api/v1/radio")
     assert status == 200, view
     return view
 
@@ -240,7 +240,7 @@ def test_the_views_say_what_macos_sees_from_the_one_reading_they_share(
     # Listed by neither the tools nor a receiver: what holds each, so the page can say it.
     assert sorted(h["program"] for h in view["usb_held"]) == ["rtl_power", "sdrpp"]
     # The page polls both views: the registry is read once for them, as for the radio view alone.
-    radio.call("GET", "/api/manage/radio")
+    radio.call("GET", "/api/v1/radio")
     status, rx = radio.call("GET", "/api/v1/receivers?scan=1")
     assert status == 200 and rx["usb_seen"] == 4 and readings() == 1
     # One the tools list is offered, with what holds it, and isn't among those held unlisted.

@@ -188,8 +188,6 @@ test("My setup mounts the receiver pieces kept in manage/, copied nowhere", () =
   ]) {
     assert.ok(details.includes(used), `My setup: ${used}`);
   }
-  // one call starts learning a receiver's own signals
-  assert.equal(all.split("learn_spurs: true").length - 1, 1);
 });
 
 test("each receiver's technical side waits behind one Details fold; width and correction behind Advanced in it", () => {

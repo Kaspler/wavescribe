@@ -41,7 +41,7 @@ from wavescribe.radio import offers
 from wavescribe.sources import sdr
 
 URL = "/api/v1/radio/ear/scan"  # as the page asks it
-EAR = "/api/manage/ear/scan"  # ending it and skipping a channel, on the page's route
+EAR = "/api/v1/radio/ear/scan"  # ending it and skipping a channel
 C = {"id": "c", "serial": "SIM00003", "center_mhz": 446.0, "gain_db": 20}  # walkie-talkies
 ONE, TWO = 446.05625, 446.14375  # two channels in C's window, off its centre
 DAB, DAB_TOO = 225.648, 227.36  # two DAB blocks in band III: digital radio
@@ -181,7 +181,7 @@ def test_it_goes_where_someone_talks_lets_go_after_the_hold_and_skips_what_it_is
         assert rx.scan is None and rx.tuning.freq_hz == round(first * 1e6)
         assert all(sound(q, 0.2))
         status, err = r.call("POST", f"{EAR}/lockout", {"mhz": ONE})
-        assert (status, err["code"]) == (400, "not_scanning")
+        assert (status, err["code"]) == (409, "not_scanning")
     finally:
         r.close()
 
@@ -200,7 +200,7 @@ def test_hear_whoever_talks_keeps_nothing_even_where_its_kind_is_kept(tmp_path: 
         scan(r, freqs_mhz=[ONE, TWO], hold_s=0.5, acknowledge=True)
         wait_for(lambda: now(r)["scan"]["holding_mhz"] is not None, 20)  # someone talks
         assert all(sound(q, 0.5))
-        r.call("DELETE", "/api/manage/ear")
+        r.call("DELETE", "/api/v1/radio/ear")
         wait_for(lambda: not in_use("SIM00003"))
         wait_for(lambda: station_keeps(r, "valley"), 30)  # where it would show
         assert kept_by_the_ear(r) == before
@@ -217,7 +217,7 @@ def test_channels_outside_the_window_are_skipped_and_none_inside_is_refused(
         got = scan(r, freqs_mhz=[446.00625, ONE, TWO, 430.1], acknowledge=True)
         assert got["receiver"] == "c" and got["scan"]["freqs_mhz"] == [ONE, TWO]
         assert got["skipped"] == 2
-        r.call("DELETE", "/api/manage/ear")
+        r.call("DELETE", "/api/v1/radio/ear")
         wait_for(lambda: not in_use("SIM00003"))
 
         err = refused(r, freqs_mhz=[430.1, 430.2], device="c")
@@ -257,7 +257,7 @@ def test_digital_channels_are_skipped_and_counted_and_none_else_refused(
         got = scan(r, freqs_mhz=[ONE, TWO, DAB, DAB_TOO], acknowledge=True)
         assert got["receiver"] == "c" and got["scan"]["freqs_mhz"] == [ONE, TWO]
         assert (got["skipped"], got["skipped_digital"]) == (0, 2)
-        r.call("DELETE", "/api/manage/ear")
+        r.call("DELETE", "/api/v1/radio/ear")
         wait_for(lambda: not in_use("SIM00003"))
         # Only digital channels: nothing to listen on, said as the fact it is.
         err = refused(r, freqs_mhz=[DAB, DAB_TOO])
@@ -314,7 +314,7 @@ def test_it_ends_whenever_the_ear_does(tmp_path: Path, monkeypatch: pytest.Monke
         wait_for(lambda: not in_use("SIM00003"))
 
         scan(r, **body)  # Stop on the bar
-        assert r.call("DELETE", "/api/manage/ear") == (200, {"ear": None})
+        assert r.call("DELETE", "/api/v1/radio/ear") == (200, {"ear": None})
         gone()
 
         scan(r, **body)  # one frequency asked for: it plays that instead
@@ -381,7 +381,7 @@ def test_a_move_that_keeps_its_channel_keeps_the_channels_the_new_window_holds(
         got = r.call("POST", f"{EAR}/lockout", {"mhz": TWO})[1]["ear"]
         assert got["mhz"] == ONE  # it waits on ONE, which the move keeps
         listen(r)
-        status, _ = r.call("POST", "/api/manage/receivers/c/move", {"center_mhz": 445.0})
+        status, _ = r.call("POST", "/api/v1/receivers/c/move", {"center_mhz": 445.0})
         assert status == 200
         wait_for(lambda: now(r)["scan"]["freqs_mhz"] == [ONE])  # TWO is past its edge now
         e = now(r)
@@ -399,12 +399,12 @@ def test_a_look_around_never_takes_its_receiver(tmp_path: Path) -> None:
         assert r.app.radio.busy() == {"a": writes}  # each one busy says why; C is free
         scan(r, freqs_mhz=[ONE, TWO], acknowledge=True)
         assert r.app.radio.free_for_look() == []
-        status, err = r.call("POST", "/api/manage/radio/look", {"rds": False})
-        assert (status, err["code"]) == (400, "no_receiver")
+        status, err = r.call("POST", "/api/v1/radio/look", {"rds": False})
+        assert (status, err["code"]) == (409, "no_receiver")
         r.call("DELETE", EAR)  # the scan stops, the ear plays on: still not free
         assert r.app.radio.free_for_look() == []
         assert r.app.radio.busy() == {"a": writes, "c": ("ear", "is playing what you listen to")}
-        r.call("DELETE", "/api/manage/ear")
+        r.call("DELETE", "/api/v1/radio/ear")
         wait_for(lambda: [d.id for d in r.app.radio.free_for_look()] == ["c"])
     finally:
         r.close()
@@ -448,9 +448,7 @@ def test_the_page_asks_for_the_whole_airband_and_it_starts(tmp_path: Path) -> No
 def test_it_waits_for_a_look_around_or_a_scan_that_has_its_receiver(tmp_path: Path) -> None:
     r = walkies(tmp_path)
     try:
-        status, job = r.call(
-            "POST", "/api/manage/radio/look", {"groups": ["amateur"], "rds": False}
-        )
+        status, job = r.call("POST", "/api/v1/radio/look", {"groups": ["amateur"], "rds": False})
         assert status == 200, job
         wait_for(lambda: r.app.keeper.held_by("c") == "a look around")
         err = refused(r, freqs_mhz=[ONE, TWO], acknowledge=True)
@@ -459,7 +457,7 @@ def test_it_waits_for_a_look_around_or_a_scan_that_has_its_receiver(tmp_path: Pa
             "Receiver C is looking around: Hear whoever talks can start when "
             "the look is done or stopped."
         )
-        assert r.call("DELETE", "/api/manage/radio/look")[0] == 200
+        assert r.call("DELETE", "/api/v1/radio/look")[0] == 200
         r.app.radio.wait_look(10)
         wait_for(lambda: r.app.keeper.held_by("c") is None)
 

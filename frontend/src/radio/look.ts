@@ -1,6 +1,6 @@
 // Look around (#/radio/look): the free receivers sweep the groups of bands chosen, and what they
 // find shows on the dial and in each band's list. Its words and its reading of the server's look
-// (GET /api/manage/radio/look) and of the radio view's groups. Plain functions, so they can be
+// (GET /api/v1/radio/look) and of the radio view's groups. Plain functions, so they can be
 // tested without a page. Groups are keyed by their id and named as the server names them, in
 // the order the radio view gives them.
 import { keptNothing, quiet, type Rules } from "./offers";
@@ -117,7 +117,7 @@ export interface Spectrum {
   db: number[];
 }
 
-/** A look, running or ended, as GET /api/manage/radio/look gives it. */
+/** A look, running or ended, as GET /api/v1/radio/look gives it. */
 export interface Look {
   phase: LookPhase;
   error: string | null;

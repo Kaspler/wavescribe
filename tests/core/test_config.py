@@ -139,8 +139,8 @@ def test_station_overrides_defaults() -> None:
         ),
         ({"station": [{"id": "a", "language": "pt", "mhz": [446.1, True]}]}, "'mhz' must be a"),
         (
-            {"station": [{"id": "a", "language": "pt", "mw_khz": "666 kHz"}]},
-            r"station #1 \(a\): 'mw_khz' must be a frequency in kHz, e.g. 666",
+            {"station": [{"id": "a", "language": "pt", "mw_khz": "900 kHz"}]},
+            r"station #1 \(a\): 'mw_khz' must be a frequency in kHz, e.g. 900",
         ),
     ],
 )

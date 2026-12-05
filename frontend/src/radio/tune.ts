@@ -146,12 +146,22 @@ type StepBand = Pick<Band, "start_mhz" | "stop_mhz" | "mode" | "step_khz" | "cha
 const stepBand = (band: StepBand | null | undefined, mode: string) =>
   band && band.mode === mode ? band : null;
 
-/** The steps offered for the arrow keys, and the one a band starts with. */
-export const stepOptions = (
+/** The steps the bar's menu offers, as it names them ("12.5 kHz steps", "Channel by channel"):
+ * where the band is heard its own way, the band's own first and `own`; then the others, from the
+ * finest. */
+export function stepOptions(
   band: StepBand | null | undefined,
   mode: string,
-): { value: string; label: string }[] =>
-  stepChoices(stepBand(band, mode), mode).map((s) => ({ value: String(s), label: stepLabel(s) }));
+): { value: string; label: string; own?: boolean }[] {
+  const b = stepBand(band, mode),
+    own = b ? defaultStep(b, mode) : null;
+  const named = (s: Step) => ({
+    value: String(s),
+    label: s === "channels" ? "Channel by channel" : `${stepLabel(s)} steps`,
+  });
+  const rest = stepChoices(b, mode).filter((s) => s !== own);
+  return [...(own != null ? [{ ...named(own), own: true }] : []), ...rest.map(named)];
+}
 export const firstStep = (band: StepBand | null | undefined, mode: string): Step =>
   defaultStep(stepBand(band, mode), mode);
 export const stepOf = (value: string): Step => (value === "channels" ? "channels" : Number(value));

@@ -213,7 +213,7 @@ test("the kind asks first: one panel, never ticked; its yes hears with acknowled
   p.go({ acknowledge: true, take: false, always: false, stopLook: false, whenDone: false });
   await settle();
   assert.equal(hearPanel(), null);
-  assert.equal(s.asked[1].acknowledge, true);
+  assert.equal(s.asked[1].acknowledge, "amateur"); // the kind it was shown for
   assert.equal(s.asked[1].take, false);
 });
 
@@ -388,13 +388,6 @@ test("the step is chosen in one place: the band's own until picked, then the one
 test("the bar is the tuner: the frequency typed over, the step chosen there, ↑ ↓ and Shift for ten, Escape or ⌘. stop; the fold has no step", () => {
   const np = src("components/NowPlaying.tsx"),
     fold = src("radio/HearDetails.tsx");
-  assert.match(np, /<input\s+className="np-fin"\s+value=\{draft \?\? fmtMhz\(e\.mhz, e\.mode\)\}/);
-  assert.match(
-    np,
-    /if \(x\.key === "Enter"\) \{\s+x\.preventDefault\(\);\s+hearTyped\(x\.currentTarget\.value\);/,
-  );
-  assert.match(np, /<Select\s+className="np-step"\s+aria-label="Step"/);
-  assert.match(np, /\(k\.metaKey && k\.key === "\."\)/);
   assert.doesNotMatch(fold, /<label htmlFor=\{`\$\{id\}-step`\}>Step<\/label>/);
   // the one panel is in the bar, on every page
   assert.match(np, /<HearAskDialog \/>/);
@@ -428,14 +421,12 @@ test("Settings' line for borrowing a receiver reads and sets the one remembered 
 
 test("Escape stops what plays before it goes back; a lent receiver is drawn where it is for now", () => {
   const app = src("App.tsx"),
-    np = src("components/NowPlaying.tsx"),
     screen = src("radio/Screen.tsx");
   // the page's back waits until every listener had the key, and leaves one the bar took
   assert.match(
     app,
     /setTimeout\(\(\) => \{\s*if \(e\.defaultPrevented\) return;\s*if \(railShown\(\) && !V\.wide\) return toggleRail\(false\);/,
   );
-  assert.match(np, /const stepping = can\.current\.step,\s+stoppable = can\.current\.stop;/);
   assert.match(
     screen,
     /const lc = rx\.loan\?\.center_mhz \?\? \(lent\?\.receiver === rx\.id \? lent\.center_mhz : null\);\s*centres\[rx\.id\] = moves\[rx\.id\]\?\.c \?\? walks\[rx\.id\]\?\.center_mhz \?\? lc \?\? nowCentre\(rx\);/,
@@ -504,19 +495,19 @@ test("looking is a loan: a move by the handle is a look, refused once with what 
   assert.equal(L.lookLine({ paused: [] }), "Looking here for now");
   // Send it back and Keep it here, by the receiver's own loan
   const calls = [];
-  const call = async (m, path, body) => {
-    calls.push([m, path, body]);
+  const send = async (m, path, ask) => {
+    calls.push([m, path, ask]);
     return m === "POST"
       ? { moved: true, stopped: [], words: "Receiver A stays here." }
       : { receiver: "a", loan: null };
   };
-  assert.equal(await L.endLook(call, "a", true), "");
-  assert.equal(await L.endLook(call, "a", false), "Receiver A stays here.");
+  assert.equal(await L.endLook("a", true, send), "");
+  assert.equal(await L.endLook("a", false, send), "Receiver A stays here.");
   // a look around holding the receiver: the same panel, ending it only when told
   assert.deepEqual(L.lookAsk(false, true), { look: true, stop_look: true });
   assert.deepEqual(calls, [
-    ["DELETE", "/receivers/a/loan", undefined],
-    ["POST", "/receivers/a/loan/keep", {}],
+    ["DELETE", "/api/v1/receivers/{id}/loan", { params: { id: "a" } }],
+    ["POST", "/api/v1/receivers/{id}/loan/keep", { params: { id: "a" } }],
   ]);
   // the page: every move by the handle asks for a look; would_stop opens the one panel, no tick
   const data = src("radio/data.ts"),

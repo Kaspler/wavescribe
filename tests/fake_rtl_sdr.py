@@ -31,6 +31,11 @@ Environment:
                        checked at the start and at every block: "missing" (unplugged: it isn't
                        found, or the run ends as an unplugged dongle's does), "busy" (another
                        program has it), "stall" (it stays open and sends nothing)
+    FAKE_RTL_CLIPS_ABOVE_DB  a receiver overloading: while -g is above this many dB, one sample
+                       in CLIP_EVERY sits at the converter's limit (0.5 %: above the share a
+                       receiver steps its gain down at, under the hard one, dsp/activity.py)
+    FAKE_RTL_CLIP_BURSTS "on:of": with FAKE_RTL_CLIPS_ABOVE_DB, only the first ``on`` blocks of
+                       every ``of`` clip ("3:4": three blocks in four), as a fading station does
 """
 
 import argparse
@@ -45,6 +50,7 @@ import numpy as np
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))  # tests.fake_world, as a script
 
 BLOCK_S = 0.256  # offsets and tones are multiples of 1/BLOCK_S Hz, so the block loops seamlessly
+CLIP_EVERY = 200  # FAKE_RTL_CLIPS_ABOVE_DB: one sample in this many at the converter's limit
 
 
 def broadcast(audio16k: np.ndarray, offset: float, rate: int) -> bytes:
@@ -124,7 +130,7 @@ def main() -> int:
         from tests.fake_world import World
 
         tuned = World.load(world).tune(args.f, args.s, args.d, args.p or 0)
-        return write(lambda _k: tuned.u8(), limit, args.d)
+        return write(lambda _k: tuned.u8(), limit, args.d, args.g)
 
     if audio := os.environ.get("FAKE_RTL_AUDIO"):
         offset = float(os.environ.get("FAKE_RTL_STATIONS", "300000:1000").split(":")[0])
@@ -148,7 +154,7 @@ def main() -> int:
         quiet = round((period - on) / BLOCK_S)  # first, so a receiver learns the quiet channel
         blocks = blocks * quiet + [u8(keyed)] * round(on / BLOCK_S)
 
-    return write(lambda k: blocks[k % len(blocks)], limit, args.d)
+    return write(lambda k: blocks[k % len(blocks)], limit, args.d, args.g)
 
 
 def on_usb(asked: str | None) -> list[str]:
@@ -181,9 +187,18 @@ def plugged(serial: str | None) -> str:
         return ""
 
 
-def write(block: Callable[[int], bytes], limit: int | None, serial: str | None = None) -> int:
+def write(
+    block: Callable[[int], bytes],
+    limit: int | None,
+    serial: str | None = None,
+    gain_db: float | None = None,
+) -> int:
     """Blocks to stdout until ``limit`` bytes (None: until the reader goes), or until
-    FAKE_RTL_PLUG unplugs the dongle (1) or stalls it."""
+    FAKE_RTL_PLUG unplugs the dongle (1) or stalls it; clipped where the gain overloads it
+    (FAKE_RTL_CLIPS_ABOVE_DB)."""
+    above = os.environ.get("FAKE_RTL_CLIPS_ABOVE_DB")
+    overloads = above is not None and gain_db is not None and gain_db > float(above)
+    on, of = (int(v) for v in os.environ.get("FAKE_RTL_CLIP_BURSTS", "1:1").split(":"))
     written, k = 0, 0
     out = sys.stdout.buffer
     try:
@@ -195,6 +210,8 @@ def write(block: Callable[[int], bytes], limit: int | None, serial: str | None =
             if plug == "stall":
                 time.sleep(3600)
             data = block(k)
+            if overloads and k % of < on:
+                data = clipped(data)
             if limit is not None:
                 data = data[: limit - written]
             out.write(data)
@@ -203,6 +220,13 @@ def write(block: Callable[[int], bytes], limit: int | None, serial: str | None =
     except BrokenPipeError:
         pass
     return 0
+
+
+def clipped(data: bytes) -> bytes:
+    """``data`` with one sample in CLIP_EVERY at the converter's top."""
+    raw = np.frombuffer(data, dtype=np.uint8).copy()
+    raw[::CLIP_EVERY] = 255
+    return raw.tobytes()
 
 
 def u8(x: np.ndarray) -> bytes:

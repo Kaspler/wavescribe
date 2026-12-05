@@ -1,7 +1,7 @@
 // What a receiver's move changed, as one calm line under the receivers: where it went, the kept
 // stations it stopped (they stay kept), those written now by it or by another receiver, those that
 // didn't start and why, with Undo; or why it didn't move. Built only from what the server answered
-// (POST /api/manage/receivers/<id>/move and …/undo), so it never says more than happened. Pure
+// (POST /api/v1/receivers/{id}/move and …/undo), so it never says more than happened. Pure
 // functions, so they can be tested without a page.
 
 /** A kept station as a move's answer names it. */

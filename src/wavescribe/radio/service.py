@@ -1025,8 +1025,8 @@ class RadioService:
         answer name as running there."""
         from wavescribe import terms
 
-        # Never on a home where the terms of use were never accepted, however it is asked (the
-        # page's route asks first too; the API, its tools and the found check come here).
+        # Never on a home where the terms of use were never accepted, however it is asked: the
+        # last guard. A new start waits for them as they are now at its route (``gate``).
         terms.check("receiver", carrying_on=True)
         if self.app.paused_since is not None:
             raise RadioError(PAUSED_SCAN, "paused")
@@ -1570,7 +1570,7 @@ class RadioService:
     def start_look(
         self, raw: dict[str, Any], *, kinds: Collection[str] | None = None
     ) -> dict[str, Any]:
-        """``POST /api/manage/radio/look``: look around with every free receiver
+        """``POST /api/v1/radio/look``: look around with every free receiver
         (radio/look.py). ``groups`` (optional) chooses where first, as
         ``POST /api/v1/radio/look_around`` does, and is refused the same way; ``rds``
         (default true) names FM stations; ``walk`` (default false) walks the receivers' own
@@ -2111,8 +2111,8 @@ class RadioService:
         gain_db: float | None = None,
     ) -> dict[str, Any]:
         """Make a frequency a station on a receiver, and start it, in one call. ``gain_db``:
-        the gain it was heard at by hand (``LiveTuner.make_station``), which the receiver
-        takes with the station when it differs from its own.
+        a gain the person gave by hand (``LiveTuner.make_station``), which the receiver takes
+        with the station when it differs from its own; never a step down the dongle took.
 
         The receiver stays where it is if it hears the frequency there. If not, it moves, to
         where it hears the new station and every station it has now (switched-off ones and
@@ -2363,7 +2363,7 @@ class RadioService:
         retune: bool = False,
         kinds: Collection[str] | None = None,
     ) -> dict[str, Any]:
-        """A station from the page (``POST /api/manage/stations``). A radio station or watch on
+        """A station from the page (``POST /api/v1/stations``). A radio station or watch on
         a receiver named that doesn't hear it where it is tuned now moves the receiver as
         ``tune`` does: to where it hears the new station and every station it has now, or,
         where no place hears them all, nothing changes and the answer is the question
@@ -2411,7 +2411,7 @@ class RadioService:
         retune: bool = False,
         kinds: Collection[str] | None = None,
     ) -> dict[str, Any]:
-        """Start a station (``POST /api/manage/stations/<id>/start``). One its receiver doesn't
+        """Start a station (``POST /api/v1/stations/{id}/start``). One its receiver doesn't
         hear where it is tuned moves the receiver first, as adding it does: to where it hears
         the station and every station it has now, or, where no place hears them all, nothing
         changes and the answer is the question (``retune_question``) until the same request
@@ -2616,7 +2616,7 @@ class RadioService:
         from wavescribe.admin import AdminError, update_device
 
         live = getattr(self.app, "_live", None)
-        # Below 30 MHz the gain heard is kept as its gain there (``hf_gain_db``), against the
+        # Below 30 MHz a gain given is kept as its gain there (``hf_gain_db``), against the
         # one it runs at there now; elsewhere as its own.
         there = replace(d, center_hz=round(freq_hz)) if freq_hz is not None else d
         field = "hf_gain_db" if takes_hf(there) else "gain_db"

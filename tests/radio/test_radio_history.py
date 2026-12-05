@@ -19,11 +19,16 @@ from tests.support.database import by_hand
 from tests.support.fakes.clock import FakeClock
 from tests.support.radio import A, radio_app, sky, stations  # noqa: F401 (a fixture)
 from tests.support.wait import wait_for
+from wavescribe.config import SdrDevice
 from wavescribe.radio import bandplan
 from wavescribe.radio.history import EVENTS_MAX, KEPT_DAYS, History, OnAir, on_air
 from wavescribe.radio.watch import Catch
+from wavescribe.sources.sdr import RtlSdrDevice
 from wavescribe.storage.schema import SCHEMA_VERSION
 from wavescribe.store import Store
+from wavescribe.web import v1  # noqa: F401 (its modules fill the table)
+from wavescribe.web.v1.schema import validate
+from wavescribe.web.v1.table import ROUTES
 
 DAY = 86_400.0
 NOW = float(int(time.time()))  # the store prunes by the real clock
@@ -59,6 +64,12 @@ def every(view: dict) -> list[dict]:
     return [e for b in view["bands"] for e in b["events"]] + view["elsewhere"]
 
 
+def amiss(view: dict) -> list[str]:
+    """Where ``view`` differs from what /api/v1/radio/events says of its answer: nowhere."""
+    (route,) = (r for r in ROUTES if r.key == "GET /radio/events")
+    return validate({"since": NOW, "until": NOW, "bucket_s": 0.0} | view, route.response)
+
+
 def band(view: dict, band_id: str) -> dict | None:
     return next((b for b in view["bands"] if b["band"] == band_id), None)
 
@@ -82,6 +93,7 @@ def test_a_station_on_the_air_is_one_span_while_it_beats_and_a_new_one_after_a_g
         ("valley", "a", "fm", "text")
     }
     got = h.view(NOW - 60, NOW + 960)
+    assert amiss(got) == []
     fm = band(got, "fm")
     assert [(e["t_start"], e["t_end"]) for e in fm["events"]] == [
         (NOW, NOW + 120),
@@ -128,6 +140,7 @@ def test_seen_on_open_radio_is_one_span_per_place_and_transmissions_are_counted(
     assert rows["seen:2m"]["freq_hz"] == 145_500_000  # its channel's centre
     assert (rows["seen:2m"]["how"], rows["seen:2m"]["count"]) == ("narrow", 5)
     view = h.view(NOW - 60, NOW + 600)
+    assert amiss(view) == []
     assert band(view, "2m")["counts"] == {"seen": 5}
     assert band(view, "2m")["privacy"] == "amateur"
 
@@ -163,6 +176,7 @@ def test_receivers_troubles_are_spans_and_an_overload_lies_on_its_window_s_band(
     clock.now = NOW + 400
     h.flush()
     got = h.view(NOW - 60, NOW + 400)
+    assert amiss(got) == []
     assert got["receivers"] == [
         {"kind": "unplugged", "t_start": NOW, "t_end": NOW + 120, "receiver": "b"}
     ]
@@ -172,6 +186,40 @@ def test_receivers_troubles_are_spans_and_an_overload_lies_on_its_window_s_band(
     assert over["clipped"] == 0.05 and over["lo_hz"] < 92_000_000 < over["hi_hz"]
     assert {r["kind"] for r in on_disk(store)} == {"unplugged", "overload"}
     assert all(r["privacy"] is None for r in on_disk(store))
+
+
+def test_each_step_down_of_a_receivers_gain_is_a_line_of_its_own(tmp_path: Path) -> None:
+    h, store, clock = made(tmp_path)
+    dongle = RtlSdrDevice(SdrDevice("a", "SIMGAIN1", 9_600_000, 30.0))  # never started
+    clock.now = NOW + 10
+    h.lowered(dongle, 7.7)
+    clock.now = NOW + 70
+    h.lowered(dongle, 3.7)
+    clock.now = NOW + 400
+    h.flush()
+    got = h.view(NOW - 60, NOW + 400)
+    assert amiss(got) == []
+    steps = [e for e in every(got) if e["kind"] == "gain_lowered"]
+    assert [(e["t_start"], e["receiver"], e["gain_db"]) for e in steps] == [
+        (NOW + 10, "a", 7.7),
+        (NOW + 70, "a", 3.7),
+    ]
+    assert all(e["lo_hz"] < 9_600_000 < e["hi_hz"] and e["count"] == 1 for e in steps)
+    assert sorted(r["kind"] for r in on_disk(store)) == ["gain_lowered", "gain_lowered"]
+
+
+def test_steps_joined_over_a_day_keep_a_step_down_to_0_db(tmp_path: Path) -> None:
+    h, _store, clock = made(tmp_path)
+    dongle = RtlSdrDevice(SdrDevice("a", "SIMGAIN1", 9_600_000, 30.0))  # never started
+    clock.now = NOW + 10
+    h.lowered(dongle, 0.0)  # a table's lowest entry may be 0 dB
+    clock.now = NOW + 70
+    h.lowered(dongle, 0.9)
+    clock.now = NOW + 7_200
+    got = h.view(NOW - 3 * 3_600, NOW + 7_200)  # over an hour: within 300 s, one line
+    assert got["bucket_s"] > 60
+    (joined,) = [e for e in every(got) if e["kind"] == "gain_lowered"]
+    assert (joined["count"], joined["gain_db"]) == (2, 0.0)
 
 
 def test_catches_and_alerts_on_open_radio_are_joined_in_by_id_without_words(
@@ -204,7 +252,9 @@ def test_catches_and_alerts_on_open_radio_are_joined_in_by_id_without_words(
             (NOW + 1, NOW + 5, seg),
         )
     clock.now = NOW + 60
-    got = band(h.view(NOW - 60, NOW + 60), "2m")
+    view = h.view(NOW - 60, NOW + 60)
+    assert amiss(view) == []
+    got = band(view, "2m")
     by_kind = {e["kind"]: e for e in got["events"]}
     assert by_kind["caught"] == {
         "kind": "caught",
@@ -254,6 +304,7 @@ def test_private_radio_is_only_ever_said_and_never_written_by_default(tmp_path: 
     h.flush()
     assert on_disk(store) == []  # read from the file itself: nothing of private radio
     got = h.view(NOW - 60, NOW + 600)
+    assert amiss(got) == []
     assert got["memory_only"] == ["private"]
     pmr = band(got, "pmr446")
     assert pmr["counts"] == {"said": 3, "writing": 1}
@@ -450,7 +501,7 @@ def test_a_busy_week_comes_back_small_with_every_transmission_counted(tmp_path: 
 
 
 def events(r: Running, query: str = "?hours=1") -> dict:
-    status, got = r.call("GET", "/api/manage/radio/events" + query)
+    status, got = r.call("GET", "/api/v1/radio/events" + query)
     assert status == 200, got
     return got
 
@@ -474,20 +525,19 @@ def test_the_page_s_events_name_a_running_station_and_what_its_receiver_saw(
         )
         assert any(e["kind"] == "seen" and e["freq_hz"] == 92_400_000 for e in fm["events"])
         assert events(r, "?hours=24")["bucket_s"] == 300
-        status, _ = r.call("GET", "/api/manage/radio/events?since=10&until=5")
-        assert status == 400
-        status, _ = r.call("GET", "/api/manage/radio/events?hours=lots")
-        assert status == 400
-        # A week at most, as the command's --hours: longer is refused, not clipped quietly.
-        assert events(r, "?hours=168")["bucket_s"] == 3600
-        for query in (
-            "?hours=169",
-            "?hours=0",
-            "?hours=-5",
-            f"?since={NOW - 8 * 86_400:.0f}&until={NOW:.0f}",
+        # A range out of its bounds is a request to change, never right: 400, whichever bound.
+        assert events(r, "?hours=168")["bucket_s"] == 3600  # a week at most, as --hours
+        for query, said in (
+            ("?hours=lots", "hours"),
+            ("?hours=-5", "hours"),
+            ("?hours=0", "a week"),
+            ("?hours=169", "a week"),
+            ("?since=10&until=5", "before until"),
+            (f"?since={NOW - 8 * 86_400:.0f}&until={NOW:.0f}", "a week"),
         ):
-            status, body = r.call("GET", "/api/manage/radio/events" + query)
-            assert status == 400 and "a week" in body["error"], (query, body)
+            status, body = r.call("GET", "/api/v1/radio/events" + query)
+            assert (status, body["code"]) == (400, "bad_request"), (query, body)
+            assert said in body["error"], (query, body)
         week = events(r, f"?since={NOW - 7 * 86_400:.0f}&until={NOW:.0f}")
         assert week["bucket_s"] == 3600
     finally:

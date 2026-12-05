@@ -855,7 +855,7 @@ def test_models_view_recommends_as_before(tmp_path: Path, monkeypatch, machine) 
     r = Running(make_app(tmp_path, stations={}, models=big))
     try:
         stream = {"stream": "http://example.test/uno", "language": "es-ES", "name": "Uno"}
-        assert r.call("POST", "/api/manage/stations", stream)[0] == 200
+        assert r.call("POST", "/api/v1/stations", stream)[0] == 200
         view = r.call("GET", "/api/v1/models")[1]
         got = [p["id"] for p in view["recommended"]["es-ES"]]
         whys = [p["why"] for p in view["recommended"]["es-ES"]]

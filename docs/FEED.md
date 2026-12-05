@@ -227,9 +227,9 @@ that waits while another one runs, an internet station say, isn't one: something
 problem is said once it has lasted 5 seconds (a handover between receivers or a stream's first
 reconnect heals sooner, and is never said), keeps its place while its sentence changes, and
 goes 2 seconds after it has gone. The page's own `status` (in `/api/state` and its `status` events) and Settings → Health's
-`/api/manage/status` carry the same `state` and `problem`. On this machine it also has
+`/api/v1/health` carry the same `state` and `problem`. On this machine it also has
 `notifier`, as in `/api/hello`, and comes at once when that changes.
-`/api/manage/status` also has `memory`, Wavescribe's own memory in GB rounded to 0.1, which
+`/api/v1/health` also has `memory`, Wavescribe's own memory in GB rounded to 0.1, which
 Health says in one line: `footprint_gb` (what Activity Monitor's Memory column shows; null off
 macOS), `peak_footprint_gb` (the most since it started; off macOS the most resident), and MLX's
 own counters, each null while MLX isn't loaded: `mlx_active_gb` (in use, the models' weights
@@ -280,7 +280,7 @@ Until the terms of use are accepted ([TERMS.md](TERMS.md)), a read let in by a f
 (`/feed/v1/events`, `utterances`, `alerts`, `catches`), a question and a digest answer 409
 `{"error": …, "code": "terms"}`; a reader set up before a changed text carries on.
 
-| Who | The page's data: what was said, alerts, catches, audio, live events; `/api/v1`'s reader (below) | The feed: `/feed/v1`, `/metrics` | Asking questions and for digests (`/api/v1/ask`, `/api/v1/digest`, `/api/v1/digest/{id}/cancel`) | Controls (`/api/manage/…`, start and stop, reading a digest aloud: `/api/v1/digest/speak`, `/api/v1/digest/speech/stop`, showing the notifications: `notify` on the live feed, `/api/notify/…`) |
+| Who | The page's data: what was said, alerts, catches, audio, live events; `/api/v1`'s reader (below) | The feed: `/feed/v1`, `/metrics` | Asking questions and for digests (`/api/v1/ask`, `/api/v1/digest`, `/api/v1/digest/{id}/cancel`) | Controls (what the page changes through `/api/v1` with no token, start and stop, reading a digest aloud: `/api/v1/digest/speak`, `/api/v1/digest/speech/stop`, showing the notifications: `notify` on the live feed, `/api/notify/…`) |
 |---|---|---|---|---|
 | This machine | yes, no token; behind a proxy as through it, unless the request carries the control key (`wavescribe token`, the agent tools) | yes, no token; behind a proxy likewise | yes; behind a proxy likewise | yes; behind a proxy only with the control key (`wavescribe token`, the agent tools) |
 | The LAN (`serve --lan`) | yes, no token | no token until the first feed token is made; then a `read` token | only with `serve --allow-remote-ask` | never |
@@ -1095,7 +1095,7 @@ curl -N -H 'X-Wavescribe: 1' 'http://127.0.0.1:8766/feed/v1/events?events=alert,
   "why": …}`. That is the person's choice, not a failure: the alert's status is judged by its
   other actions (notify and log alone read `logged`), it isn't tried again as unreached, and
   Settings → Health says that notifications are off.
-- Elsewhere on this machine, `GET /api/manage/status` (Settings → Health) carries `notifier`
+- Elsewhere on this machine, `GET /api/v1/health` (Settings → Health) carries `notifier`
   too.
 
 ## Hearing an address before adding it

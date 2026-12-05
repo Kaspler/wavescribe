@@ -11,6 +11,9 @@ What is recorded, and from where:
   registry said of a dongle nothing has opened).
 - ``overload``: a receiver whose converter clipped hard (``CLIPPING``) in one of its level
   periods (``sdr.on_level``), with its window then.
+- ``gain_lowered``: a receiver that stepped its gain down by itself, overloading through its
+  upconverter (``sdr.on_gain_lowered``, radio/gain_step.py): one line per step, with its window
+  and the gain it went down to.
 - ``seen``: radio the receivers' detectors held (each settled look's wide signals, each narrow
   transmission: radio/marking.py) or a sweep found: open and digital radio (``SEEN_CLASSES``),
   and private radio once the person has confirmed they may listen to it (``lit``).
@@ -64,6 +67,7 @@ GAP_S = {
     "writing": 2.5 * BEAT_S,
     "trouble": 2.5 * BEAT_S,
     "overload": 2.5 * LEVEL_S,
+    "gain_lowered": 0.0,  # each step a line of its own
     "seen": 60.0,
     "said": 60.0,
 }
@@ -115,9 +119,10 @@ class Span:
     receiver: str | None = None
     station: str | None = None
     how: str | None = None  # seen and said: wide|narrow|am; writing: text|listen
-    lo_hz: int | None = None  # overload: the receiver's window then
+    lo_hz: int | None = None  # overload, gain_lowered: the receiver's window then
     hi_hz: int | None = None
-    level: float | None = None  # overload: the worst share of samples clipped
+    # overload: the worst share of samples clipped; gain_lowered: the gain it went down to, dB
+    level: float | None = None
     count: int = 1
     row: int | None = None  # its row in the store, once written
     dirty: bool = True
@@ -250,6 +255,26 @@ class History:
         )
         self._touch(("overload", cfg.id), span, gap="overload")
 
+    def lowered(self, device: RtlSdrDevice, gain_db: float) -> None:
+        """A receiver stepped its gain down to ``gain_db`` by itself, overloading
+        (``sdr.on_gain_lowered``): a line of its own, never joined to another step."""
+        cfg = device.config
+        t = self._clock()
+        half = cfg.sample_rate / 2 - NARROW_MARGIN_HZ
+        band = bandplan.lookup(cfg.center_hz, self._region())
+        span = Span(
+            "gain_lowered",
+            t,
+            t,
+            int(cfg.center_hz),
+            band.id if band else None,
+            receiver=cfg.id,
+            lo_hz=int(cfg.center_hz - half),
+            hi_hz=int(cfg.center_hz + half),
+            level=gain_db,
+        )
+        self._touch(("gain_lowered", cfg.id, t, gain_db), span)
+
     def trouble(self, device: RtlSdrDevice) -> None:
         """A receiver's trouble changed (``sdr.on_trouble``, on its thread)."""
         self.troubled(device.config.id, device.trouble, self._clock())
@@ -304,7 +329,7 @@ class History:
                 s.t_end = max(s.t_end, span.t_end)
                 if counted:
                     s.count += 1
-                if span.level is not None:
+                if span.level is not None and span.kind == "overload":
                     s.level = max(s.level or 0.0, span.level)
                     s.lo_hz, s.hi_hz = span.lo_hz, span.hi_hz
                 s.dirty = True
@@ -528,13 +553,13 @@ def _span(r: Mapping[str, Any]) -> Span:
 
 def _told(e: Mapping[str, Any], kinds: Collection[str] | None, region: str) -> bool:
     """Whether a caller given the kinds of radio ``kinds`` (None: every kind) may be told of an
-    event (``bandplan.may_tell_where``): an overload by its receiver's centre, which says where
-    the receiver is; anything else with a frequency by its own kind, private when none was
-    recorded, as for every class nobody recorded. A receiver's trouble has no frequency and is
-    always told."""
+    event (``bandplan.may_tell_where``): an overload or a step down of a receiver's gain by its
+    receiver's centre, which says where the receiver is; anything else with a frequency by its
+    own kind, private when none was recorded, as for every class nobody recorded. A receiver's
+    trouble has no frequency and is always told."""
     if e.get("freq_hz") is None:
         return True
-    if e["kind"] == "overload":
+    if e["kind"] in ("overload", "gain_lowered"):
         return bandplan.may_tell_where(kinds, e["freq_hz"], region)
     return bandplan.may_tell_where(kinds, None, region, e.get("privacy") or "private")
 
@@ -558,6 +583,8 @@ def _event(s: Span) -> dict[str, Any]:
         e["shape"] = s.how
     elif s.kind == "overload":
         e |= {"receiver": s.receiver, "lo_hz": s.lo_hz, "hi_hz": s.hi_hz, "clipped": s.level}
+    elif s.kind == "gain_lowered":
+        e |= {"receiver": s.receiver, "lo_hz": s.lo_hz, "hi_hz": s.hi_hz, "gain_db": s.level}
     else:  # a receiver's trouble
         e = {"kind": s.kind, "t_start": s.t_start, "t_end": s.t_end, "receiver": s.receiver}
     return e
@@ -589,6 +616,9 @@ def _merged(events: list[dict[str, Any]], bucket_s: float) -> list[dict[str, Any
                 prev["severity"] = e["severity"]
             if e.get("clipped") is not None:
                 prev["clipped"] = max(prev.get("clipped") or 0.0, e["clipped"])
+            if e.get("gain_db") is not None:  # steps down joined: the lowest it went to
+                low = prev["gain_db"] if prev.get("gain_db") is not None else e["gain_db"]
+                prev["gain_db"] = min(low, e["gain_db"])
             if e.get("voice"):
                 prev["voice"] = True
             continue

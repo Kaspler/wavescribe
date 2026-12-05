@@ -93,7 +93,7 @@ def test_a_set_up_home_with_one_receiver_tells_the_story_on_its_clock(
         assert made["made_at"] == start - 300
         assert "The ferry sails an hour later this afternoon." in made["text"]
         # One receiver, a dipole on it; the scene's memory and disk in Health.
-        page = json.dumps(call(f.url + "api/manage/status"))
+        page = json.dumps(call(f.url + "api/v1/health"))
         assert '"total_gb": 16.0' in page and '"free_gb": 80.0' in page
         # The scene: the live lines from the go signal, and the keyword alert on its line.
         f.go()

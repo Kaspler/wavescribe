@@ -359,6 +359,57 @@ function useShortcuts(managing: boolean, setKeys: (v: boolean) => void) {
   }, [managing, setKeys]);
 }
 
+// Radio's map: a receiver's window with the focus (radio/Map.tsx), Go to (radio/GoToField.tsx),
+// what you hear (components/NowPlaying.tsx) and the zoom (radio/Map.tsx).
+const map: [React.ReactNode, string][] = [
+  [
+    <>
+      <Kbd>↑</Kbd> <Kbd>↓</Kbd>
+    </>,
+    "Move the receiver whose window has the focus, half a window",
+  ],
+  [
+    <>
+      <Kbd>PgUp</Kbd> <Kbd>PgDn</Kbd>
+    </>,
+    "Move it band by band",
+  ],
+  [
+    <>
+      <Kbd>1</Kbd>–<Kbd>9</Kbd>
+    </>,
+    "Go to a frequency, starting with that digit",
+  ],
+  [
+    <>
+      <Kbd>↑</Kbd> <Kbd>↓</Kbd>
+    </>,
+    "Move what you hear, while something plays; Shift for ten steps",
+  ],
+  [
+    <>
+      <Kbd>⌥</Kbd>
+      <Kbd>↑</Kbd> <Kbd>⌥</Kbd>
+      <Kbd>↓</Kbd>
+    </>,
+    "The next signal that way, while something plays by hand",
+  ],
+  [
+    <>
+      <Kbd>Esc</Kbd> <Kbd>⌘</Kbd>
+      <Kbd>.</Kbd>
+    </>,
+    "Stop what you hear",
+  ],
+  [
+    <>
+      <Kbd>+</Kbd> <Kbd>−</Kbd>
+    </>,
+    "Zoom the scale in or out; while a close-up is open, the close-up",
+  ],
+  [<Kbd>0</Kbd>, "The whole scale; while a close-up is open, its receiver's whole window"],
+];
+
 function Shortcuts({ onClose }: { onClose: () => void }) {
   const box = useRef<HTMLDivElement>(null);
   const close = useRef(onClose);
@@ -409,48 +460,6 @@ function Shortcuts({ onClose }: { onClose: () => void }) {
     [<Kbd>A</Kbd>, "Show or hide the alerts"],
     [<Kbd>Esc</Kbd>, "Close the alerts, search, Ask or Settings"],
     [<Kbd>?</Kbd>, "This list"],
-  ];
-  // Radio's map: a receiver's window with the focus (radio/Map.tsx), Go to (radio/GoToField.tsx),
-  // what you hear (components/NowPlaying.tsx) and the zoom (radio/Map.tsx).
-  const map: [React.ReactNode, string][] = [
-    [
-      <>
-        <Kbd>↑</Kbd> <Kbd>↓</Kbd>
-      </>,
-      "Move the receiver whose window has the focus, half a window",
-    ],
-    [
-      <>
-        <Kbd>PgUp</Kbd> <Kbd>PgDn</Kbd>
-      </>,
-      "Move it band by band",
-    ],
-    [
-      <>
-        <Kbd>1</Kbd>–<Kbd>9</Kbd>
-      </>,
-      "Go to a frequency, starting with that digit",
-    ],
-    [
-      <>
-        <Kbd>↑</Kbd> <Kbd>↓</Kbd>
-      </>,
-      "Move what you hear, while something plays; Shift for ten steps",
-    ],
-    [
-      <>
-        <Kbd>Esc</Kbd> <Kbd>⌘</Kbd>
-        <Kbd>.</Kbd>
-      </>,
-      "Stop what you hear",
-    ],
-    [
-      <>
-        <Kbd>+</Kbd> <Kbd>−</Kbd>
-      </>,
-      "Zoom the scale in or out",
-    ],
-    [<Kbd>0</Kbd>, "The whole scale"],
   ];
   // Radio takes these while a frequency is heard by hand, in Selected's Details (radio/HearDetails.tsx).
   const tuning: [React.ReactNode, string][] = [

@@ -62,3 +62,16 @@ export function refused(message: string, data?: Record<string, unknown> | null):
         : null,
   };
 }
+
+/** A refusal as a panel shows it (manage/Refusal): one the page knows by its code in the page's
+ * own words (`said`), the server's sentence under Details (`raw`); any other, the server's as it
+ * is. Asked first for a kind of radio, a person ticks the sentence above and presses `again`
+ * (the panel's button) again; the server's words for it name the call a program makes. */
+export function shownRefusal(no: Refused, again: string): { said?: string; raw: string } {
+  return no.code === "acknowledge"
+    ? {
+        said: `Listening to this kind of radio asks you first: tick the sentence above if it's true for you, then ${again} again.`,
+        raw: no.text,
+      }
+    : { raw: no.text };
+}

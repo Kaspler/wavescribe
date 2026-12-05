@@ -37,7 +37,7 @@ WORLD = {
         {"kind": "wfm", "mhz": 98.3, "ps": "RIVER"},
     ]
 }
-LOOK = "/api/manage/radio/look"
+LOOK = "/api/v1/radio/look"
 CHUNK = RATE // 4  # a quarter second of IQ, as naming reads it
 
 
@@ -207,7 +207,7 @@ def test_while_a_look_names_stations_its_waterfall_draws_the_iq_they_are_read_fr
     held_naming: tuple[Running, queue.Queue[int], threading.Semaphore],
 ) -> None:
     r, arrived, go = held_naming
-    url = "/api/manage/radio/receivers/x/waterfall"
+    url = "/api/v1/receivers/x/waterfall"
     assert r.call("GET", url)[1]["looking"] is None
     assert r.call("POST", LOOK, {"groups": ["broadcast"], "rds": True})[0] == 200
     places = []

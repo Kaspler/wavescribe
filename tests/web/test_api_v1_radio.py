@@ -64,6 +64,7 @@ def test_each_radio_read_answers_and_fits_its_schema(node: Running) -> None:
         "/radio/scans": "?lo=87.5&hi=108",
         "/radio/marks": "?lo=87.5&hi=108",
         "/radio/antenna_reach": "?kind=rod&size_cm=52&place=indoors",
+        "/receivers/{id}/closeup": "?lo=91.5&hi=92.5",  # A, opened by its waterfall's GET first
     }
     got = []
     for r in ROUTES:
@@ -121,7 +122,7 @@ def test_the_radio_view_says_what_is_plugged_in_where_asked(
     try:
         control = token(node, "control")
         status, view, _ = call(node, "GET", "/radio?dongles=true", control)
-        page = node.call("GET", "/api/manage/radio?dongles=1")[1]
+        page = node.call("GET", "/api/v1/radio?dongles=true")[1]
         assert status == 200 and {k: view.get(k) for k in USB} == {k: page.get(k) for k in USB}
         [dongle] = view["dongles"]
         assert (dongle["serial"], dongle["held_elsewhere"]) == ("SN9", other), view["dongles"]
@@ -503,14 +504,6 @@ def test_antennas_are_a_control_tokens_and_settings_an_admin_tokens_own_logged_c
     assert len(audited(caplog, "/radio/region", "act=region")) == 2
 
 
-def test_no_route_of_the_radio_stays_the_page_s_alone() -> None:
-    from wavescribe.web.v1 import parity
-
-    assert parity.problems() == []
-    radio = {k for k in parity.EXEMPT if k.split()[1].startswith(("/radio", "/receivers"))}
-    assert radio == set()
-
-
 def test_a_read_token_reads_the_achievements_as_the_page_shows_them(node: Running) -> None:
     """Every achievement in its order, with when it was reached or null. Only radio open to
     everyone counts towards one (radio/achievements.py), so a read token reads them all."""
@@ -523,7 +516,7 @@ def test_a_read_token_reads_the_achievements_as_the_page_shows_them(node: Runnin
     assert all(a["reached_at"] is None for a in data["achievements"])
     node.app.store._reach_achievement(FIRST_WORDS, 1_790_000_000.0)  # as Wavescribe keeps one
     data = call(node, "GET", "/radio/achievements", read)[1]
-    assert data == node.call("GET", "/api/manage/radio/achievements")[1], data
+    assert data == node.call("GET", "/api/v1/radio/achievements")[1], data
     reached = {a["id"]: a["reached_at"] for a in data["achievements"]}
     assert reached[FIRST_WORDS] == 1_790_000_000.0
 
@@ -544,9 +537,9 @@ def test_a_receiver_set_aside_checked_and_what_happened_on_the_radio(node: Runni
 
     # What happened: at most a week (test_v1_radio_withheld.py: only the kinds it may be given).
     status, data, _ = call(node, "GET", "/radio/events?hours=169", control)
-    assert status == 409 and data["code"] == "refused" and "a week" in data["error"], data
+    assert (status, data["code"]) == (400, "bad_request") and "a week" in data["error"], data
     status, data, _ = call(node, "GET", "/radio/events?hours=0", control)  # a value, not none
-    assert status == 409 and "more than 0" in data["error"], data
+    assert (status, data["code"]) == (400, "bad_request") and "more than 0" in data["error"], data
 
 
 def test_the_page_hears_whoever_talks_on_every_channel_of_the_airband(node: Running) -> None:

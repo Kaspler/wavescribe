@@ -83,6 +83,37 @@ def test_the_nightly_run_holds_the_shells_format_strictly_by_a_known_step():
     assert calls == ["python3 scripts/check.py --strict shell-format"]
 
 
+def runners_of(workflow: str, step: str) -> dict[str, str]:
+    """Each job of a workflow that calls ``step`` of scripts/check.py, with its ``runs-on``."""
+    found, job, runner = {}, None, None
+    for line in workflow.splitlines():
+        if m := re.fullmatch(r"  ([a-z0-9-]+):", line):
+            job, runner = m[1], None
+        elif m := re.fullmatch(r"    runs-on: (\S+)", line):
+            runner = m[1]
+        elif job and re.search(rf"python3 scripts/check\.py.* {step}\b", line):
+            found[job] = runner
+    return found
+
+
+@pytest.mark.parametrize("workflow", ["ci.yml", "nightly.yml"])
+def test_the_shells_format_runs_on_the_image_of_its_xcode_release(workflow):
+    text = (ROOT / ".github/workflows" / workflow).read_text(encoding="utf-8")
+    image = f"xcode-{check.XCODE.split('.')[0]}"  # GitHub's, with each of that release's Xcodes
+    assert set(runners_of(text, "shell-format").values()) == {image}
+
+
+def test_a_job_of_the_shells_format_on_another_image_is_seen():
+    jobs = (
+        "jobs:\n  a:\n    runs-on: macos-latest\n    steps:\n"
+        "      - run: python3 scripts/check.py shell-format\n"
+        "  b:\n    runs-on: xcode-27\n    steps:\n"
+        "      - run: python3 scripts/check.py --strict shell-format\n"
+        "  c:\n    runs-on: xcode-27\n    steps:\n      - run: python3 scripts/check.py shell\n"
+    )
+    assert runners_of(jobs, "shell-format") == {"a": "macos-latest", "b": "xcode-27"}
+
+
 def test_a_check_written_into_ci_or_a_step_no_job_runs_is_drift():
     steps = " ".join(check.STEPS)
     fine = (

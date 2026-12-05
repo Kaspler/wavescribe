@@ -735,6 +735,102 @@
                               "null"
                             ],
                             "description": "what a listener there should know first: voices sent as single sideband, which can't be turned into speech yet, so a garbled hiss, not words"
+                          },
+                          "device": {
+                            "type": "string",
+                            "description": "a radio station's receiver, by id, or any (whichever hears it)"
+                          },
+                          "fm_mhz": {
+                            "type": "array",
+                            "items": {
+                              "type": "number",
+                              "example": 98.6
+                            },
+                            "description": "a broadcast FM station's frequency in MHz",
+                            "example": [
+                              98.6
+                            ]
+                          },
+                          "mhz": {
+                            "type": "array",
+                            "items": {
+                              "type": "number",
+                              "example": 145.5
+                            },
+                            "description": "a radio station's frequency in MHz (NFM or AM)",
+                            "example": [
+                              145.5
+                            ]
+                          },
+                          "watch": {
+                            "type": [
+                              "string",
+                              "array",
+                              "null"
+                            ],
+                            "items": {
+                              "type": "number"
+                            },
+                            "description": "a band watch: a band's id, or [lo_mhz, hi_mhz]"
+                          },
+                          "listen_only": {
+                            "type": "boolean",
+                            "description": "plays without text until its models are downloaded (reason says which)"
+                          },
+                          "out_of_reach": {
+                            "type": [
+                              "string",
+                              "null"
+                            ],
+                            "description": "why its receiver doesn't hear it"
+                          },
+                          "receiver": {
+                            "type": [
+                              "string",
+                              "null"
+                            ],
+                            "description": "the receiver it was given, by id, or any"
+                          },
+                          "pinned": {
+                            "type": [
+                              "string",
+                              "null"
+                            ],
+                            "description": "the receiver it stays on (or any), where it is pinned"
+                          },
+                          "kept": {
+                            "type": "boolean",
+                            "description": "switched on: written whenever a receiver hears it"
+                          },
+                          "written_by": {
+                            "type": [
+                              "string",
+                              "null"
+                            ],
+                            "description": "the receiver writing it now, by id"
+                          },
+                          "waiting": {
+                            "type": [
+                              "string",
+                              "null"
+                            ],
+                            "description": "why a station kept on doesn't run now",
+                            "enum": [
+                              "off",
+                              "confirm",
+                              "no_receiver",
+                              "unplugged",
+                              "held",
+                              "turn",
+                              null
+                            ]
+                          },
+                          "waiting_on": {
+                            "type": [
+                              "string",
+                              "null"
+                            ],
+                            "description": "the one receiver it waits for, by id: the one waiting_why names"
                           }
                         },
                         "required": [
@@ -937,6 +1033,54 @@
                       ],
                       "description": "what a listener there should know first: voices sent as single sideband, which can't be turned into speech yet, so a garbled hiss, not words"
                     },
+                    "device": {
+                      "type": "string",
+                      "description": "a radio station's receiver, by id, or any (whichever hears it)"
+                    },
+                    "fm_mhz": {
+                      "type": "array",
+                      "items": {
+                        "type": "number",
+                        "example": 98.6
+                      },
+                      "description": "a broadcast FM station's frequency in MHz",
+                      "example": [
+                        98.6
+                      ]
+                    },
+                    "mhz": {
+                      "type": "array",
+                      "items": {
+                        "type": "number",
+                        "example": 145.5
+                      },
+                      "description": "a radio station's frequency in MHz (NFM or AM)",
+                      "example": [
+                        145.5
+                      ]
+                    },
+                    "watch": {
+                      "type": [
+                        "string",
+                        "array",
+                        "null"
+                      ],
+                      "items": {
+                        "type": "number"
+                      },
+                      "description": "a band watch: a band's id, or [lo_mhz, hi_mhz]"
+                    },
+                    "listen_only": {
+                      "type": "boolean",
+                      "description": "plays without text until its models are downloaded (reason says which)"
+                    },
+                    "out_of_reach": {
+                      "type": [
+                        "string",
+                        "null"
+                      ],
+                      "description": "why its receiver doesn't hear it"
+                    },
                     "receiver": {
                       "type": [
                         "object",
@@ -956,7 +1100,7 @@
                         },
                         "gain_db": {
                           "type": "number",
-                          "description": "only when it took the gain the station was heard at by hand: that gain"
+                          "description": "only when it took a gain given by hand for the station: that gain"
                         },
                         "gain_words": {
                           "type": "string",
@@ -968,6 +1112,47 @@
                         "id",
                         "moved"
                       ]
+                    },
+                    "pinned": {
+                      "type": [
+                        "string",
+                        "null"
+                      ],
+                      "description": "the receiver it stays on (or any), where it is pinned"
+                    },
+                    "kept": {
+                      "type": "boolean",
+                      "description": "switched on: written whenever a receiver hears it"
+                    },
+                    "written_by": {
+                      "type": [
+                        "string",
+                        "null"
+                      ],
+                      "description": "the receiver writing it now, by id"
+                    },
+                    "waiting": {
+                      "type": [
+                        "string",
+                        "null"
+                      ],
+                      "description": "why a station kept on doesn't run now",
+                      "enum": [
+                        "off",
+                        "confirm",
+                        "no_receiver",
+                        "unplugged",
+                        "held",
+                        "turn",
+                        null
+                      ]
+                    },
+                    "waiting_on": {
+                      "type": [
+                        "string",
+                        "null"
+                      ],
+                      "description": "the one receiver it waits for, by id: the one waiting_why names"
                     },
                     "loan_kept": {
                       "type": [
@@ -1157,16 +1342,24 @@
                   "mhz": {
                     "type": "array",
                     "items": {
-                      "type": "number"
+                      "type": "number",
+                      "example": 145.5
                     },
-                    "description": "a radio station's frequency in MHz (NFM or AM)"
+                    "description": "a radio station's frequency in MHz (NFM or AM)",
+                    "example": [
+                      145.5
+                    ]
                   },
                   "fm_mhz": {
                     "type": "array",
                     "items": {
-                      "type": "number"
+                      "type": "number",
+                      "example": 98.6
                     },
-                    "description": "a broadcast FM station's frequency in MHz"
+                    "description": "a broadcast FM station's frequency in MHz",
+                    "example": [
+                      98.6
+                    ]
                   },
                   "mode": {
                     "type": "string",
@@ -1353,6 +1546,102 @@
                         "null"
                       ],
                       "description": "what a listener there should know first: voices sent as single sideband, which can't be turned into speech yet, so a garbled hiss, not words"
+                    },
+                    "device": {
+                      "type": "string",
+                      "description": "a radio station's receiver, by id, or any (whichever hears it)"
+                    },
+                    "fm_mhz": {
+                      "type": "array",
+                      "items": {
+                        "type": "number",
+                        "example": 98.6
+                      },
+                      "description": "a broadcast FM station's frequency in MHz",
+                      "example": [
+                        98.6
+                      ]
+                    },
+                    "mhz": {
+                      "type": "array",
+                      "items": {
+                        "type": "number",
+                        "example": 145.5
+                      },
+                      "description": "a radio station's frequency in MHz (NFM or AM)",
+                      "example": [
+                        145.5
+                      ]
+                    },
+                    "watch": {
+                      "type": [
+                        "string",
+                        "array",
+                        "null"
+                      ],
+                      "items": {
+                        "type": "number"
+                      },
+                      "description": "a band watch: a band's id, or [lo_mhz, hi_mhz]"
+                    },
+                    "listen_only": {
+                      "type": "boolean",
+                      "description": "plays without text until its models are downloaded (reason says which)"
+                    },
+                    "out_of_reach": {
+                      "type": [
+                        "string",
+                        "null"
+                      ],
+                      "description": "why its receiver doesn't hear it"
+                    },
+                    "receiver": {
+                      "type": [
+                        "string",
+                        "null"
+                      ],
+                      "description": "the receiver it was given, by id, or any"
+                    },
+                    "pinned": {
+                      "type": [
+                        "string",
+                        "null"
+                      ],
+                      "description": "the receiver it stays on (or any), where it is pinned"
+                    },
+                    "kept": {
+                      "type": "boolean",
+                      "description": "switched on: written whenever a receiver hears it"
+                    },
+                    "written_by": {
+                      "type": [
+                        "string",
+                        "null"
+                      ],
+                      "description": "the receiver writing it now, by id"
+                    },
+                    "waiting": {
+                      "type": [
+                        "string",
+                        "null"
+                      ],
+                      "description": "why a station kept on doesn't run now",
+                      "enum": [
+                        "off",
+                        "confirm",
+                        "no_receiver",
+                        "unplugged",
+                        "held",
+                        "turn",
+                        null
+                      ]
+                    },
+                    "waiting_on": {
+                      "type": [
+                        "string",
+                        "null"
+                      ],
+                      "description": "the one receiver it waits for, by id: the one waiting_why names"
                     }
                   },
                   "required": [
@@ -1519,6 +1808,102 @@
                         "null"
                       ],
                       "description": "what a listener there should know first: voices sent as single sideband, which can't be turned into speech yet, so a garbled hiss, not words"
+                    },
+                    "device": {
+                      "type": "string",
+                      "description": "a radio station's receiver, by id, or any (whichever hears it)"
+                    },
+                    "fm_mhz": {
+                      "type": "array",
+                      "items": {
+                        "type": "number",
+                        "example": 98.6
+                      },
+                      "description": "a broadcast FM station's frequency in MHz",
+                      "example": [
+                        98.6
+                      ]
+                    },
+                    "mhz": {
+                      "type": "array",
+                      "items": {
+                        "type": "number",
+                        "example": 145.5
+                      },
+                      "description": "a radio station's frequency in MHz (NFM or AM)",
+                      "example": [
+                        145.5
+                      ]
+                    },
+                    "watch": {
+                      "type": [
+                        "string",
+                        "array",
+                        "null"
+                      ],
+                      "items": {
+                        "type": "number"
+                      },
+                      "description": "a band watch: a band's id, or [lo_mhz, hi_mhz]"
+                    },
+                    "listen_only": {
+                      "type": "boolean",
+                      "description": "plays without text until its models are downloaded (reason says which)"
+                    },
+                    "out_of_reach": {
+                      "type": [
+                        "string",
+                        "null"
+                      ],
+                      "description": "why its receiver doesn't hear it"
+                    },
+                    "receiver": {
+                      "type": [
+                        "string",
+                        "null"
+                      ],
+                      "description": "the receiver it was given, by id, or any"
+                    },
+                    "pinned": {
+                      "type": [
+                        "string",
+                        "null"
+                      ],
+                      "description": "the receiver it stays on (or any), where it is pinned"
+                    },
+                    "kept": {
+                      "type": "boolean",
+                      "description": "switched on: written whenever a receiver hears it"
+                    },
+                    "written_by": {
+                      "type": [
+                        "string",
+                        "null"
+                      ],
+                      "description": "the receiver writing it now, by id"
+                    },
+                    "waiting": {
+                      "type": [
+                        "string",
+                        "null"
+                      ],
+                      "description": "why a station kept on doesn't run now",
+                      "enum": [
+                        "off",
+                        "confirm",
+                        "no_receiver",
+                        "unplugged",
+                        "held",
+                        "turn",
+                        null
+                      ]
+                    },
+                    "waiting_on": {
+                      "type": [
+                        "string",
+                        "null"
+                      ],
+                      "description": "the one receiver it waits for, by id: the one waiting_why names"
                     }
                   },
                   "required": [
@@ -1707,9 +2092,13 @@
                       "null"
                     ],
                     "items": {
-                      "type": "number"
+                      "type": "number",
+                      "example": 145.5
                     },
-                    "description": "a radio station's frequency in MHz (NFM or AM)"
+                    "description": "a radio station's frequency in MHz (NFM or AM)",
+                    "example": [
+                      145.5
+                    ]
                   },
                   "fm_mhz": {
                     "type": [
@@ -1717,9 +2106,13 @@
                       "null"
                     ],
                     "items": {
-                      "type": "number"
+                      "type": "number",
+                      "example": 98.6
                     },
-                    "description": "a broadcast FM station's frequency in MHz"
+                    "description": "a broadcast FM station's frequency in MHz",
+                    "example": [
+                      98.6
+                    ]
                   },
                   "mode": {
                     "type": [
@@ -1973,6 +2366,102 @@
                         "null"
                       ],
                       "description": "what a listener there should know first: voices sent as single sideband, which can't be turned into speech yet, so a garbled hiss, not words"
+                    },
+                    "device": {
+                      "type": "string",
+                      "description": "a radio station's receiver, by id, or any (whichever hears it)"
+                    },
+                    "fm_mhz": {
+                      "type": "array",
+                      "items": {
+                        "type": "number",
+                        "example": 98.6
+                      },
+                      "description": "a broadcast FM station's frequency in MHz",
+                      "example": [
+                        98.6
+                      ]
+                    },
+                    "mhz": {
+                      "type": "array",
+                      "items": {
+                        "type": "number",
+                        "example": 145.5
+                      },
+                      "description": "a radio station's frequency in MHz (NFM or AM)",
+                      "example": [
+                        145.5
+                      ]
+                    },
+                    "watch": {
+                      "type": [
+                        "string",
+                        "array",
+                        "null"
+                      ],
+                      "items": {
+                        "type": "number"
+                      },
+                      "description": "a band watch: a band's id, or [lo_mhz, hi_mhz]"
+                    },
+                    "listen_only": {
+                      "type": "boolean",
+                      "description": "plays without text until its models are downloaded (reason says which)"
+                    },
+                    "out_of_reach": {
+                      "type": [
+                        "string",
+                        "null"
+                      ],
+                      "description": "why its receiver doesn't hear it"
+                    },
+                    "receiver": {
+                      "type": [
+                        "string",
+                        "null"
+                      ],
+                      "description": "the receiver it was given, by id, or any"
+                    },
+                    "pinned": {
+                      "type": [
+                        "string",
+                        "null"
+                      ],
+                      "description": "the receiver it stays on (or any), where it is pinned"
+                    },
+                    "kept": {
+                      "type": "boolean",
+                      "description": "switched on: written whenever a receiver hears it"
+                    },
+                    "written_by": {
+                      "type": [
+                        "string",
+                        "null"
+                      ],
+                      "description": "the receiver writing it now, by id"
+                    },
+                    "waiting": {
+                      "type": [
+                        "string",
+                        "null"
+                      ],
+                      "description": "why a station kept on doesn't run now",
+                      "enum": [
+                        "off",
+                        "confirm",
+                        "no_receiver",
+                        "unplugged",
+                        "held",
+                        "turn",
+                        null
+                      ]
+                    },
+                    "waiting_on": {
+                      "type": [
+                        "string",
+                        "null"
+                      ],
+                      "description": "the one receiver it waits for, by id: the one waiting_why names"
                     }
                   },
                   "required": [
@@ -2157,7 +2646,7 @@
                         },
                         "gain_db": {
                           "type": "number",
-                          "description": "only when it took the gain the station was heard at by hand: that gain"
+                          "description": "only when it took a gain given by hand for the station: that gain"
                         },
                         "gain_words": {
                           "type": "string",
@@ -2226,7 +2715,7 @@
             }
           }
         },
-        "description": "A station whose kind of radio isn't confirmed is refused with code `unconfirmed` and `confirm`, the route that confirms it. A radio station that waits once started says so (`running` false, `waiting_why`); one whose receiver a scan, a check of its setup or being set aside has is refused with those words (code `held` or `set_aside`), nothing changed. A receiver lent elsewhere whose window hears it keeps the loan as its place (`loan_kept`); one the station needs otherwise is given back first. Where a receiver is, its own or a kept loan's, is left out for a kind of radio this token may not be given.\n\nRefusal codes: `not_found`, `unconfirmed`, `switched_off`, `retune`, `out_of_reach`, `held`, `set_aside`, `stopping`, `terms`.",
+        "description": "A station whose kind of radio isn't confirmed is refused with code `unconfirmed`, its `kind`, `act`, `says` and `confirm`, as every refusal waiting for a confirmation. A radio station that waits once started says so (`running` false, `waiting_why`); one whose receiver a scan, a check of its setup or being set aside has is refused with those words (code `held` or `set_aside`), nothing changed. A receiver lent elsewhere whose window hears it keeps the loan as its place (`loan_kept`); one the station needs otherwise is given back first. Where a receiver is, its own or a kept loan's, is left out for a kind of radio this token may not be given.\n\nRefusal codes: `not_found`, `unconfirmed`, `switched_off`, `retune`, `out_of_reach`, `held`, `set_aside`, `stopping`, `terms`.",
         "parameters": [
           {
             "name": "id",
@@ -9516,7 +10005,11 @@
                               "string",
                               "null"
                             ],
-                            "description": "why the gain in use is lower than its own: through its upconverter, below 28.8 MHz, the band's measured gain; null when it isn't"
+                            "description": "why the gain in use is lower than its own: through its upconverter, below 28.8 MHz, the band's measured gain, or a step down while it overloaded there (gain_lowered); null when it isn't"
+                          },
+                          "gain_lowered": {
+                            "type": "boolean",
+                            "description": "through its upconverter, with no gain given there, it overloaded and stepped its gain down by itself, one step of its tuner's table a minute at most; until it is tuned elsewhere, its settings change, nothing uses it any more, or Wavescribe starts again"
                           },
                           "span_mhz": {
                             "type": "array",
@@ -9700,6 +10193,7 @@
                       "hf_gain_db": null,
                       "gain_in_use_db": 20,
                       "gain_capped": null,
+                      "gain_lowered": false,
                       "span_mhz": [
                         91.0,
                         93.0
@@ -9832,7 +10326,11 @@
                         "string",
                         "null"
                       ],
-                      "description": "why the gain in use is lower than its own: through its upconverter, below 28.8 MHz, the band's measured gain; null when it isn't"
+                      "description": "why the gain in use is lower than its own: through its upconverter, below 28.8 MHz, the band's measured gain, or a step down while it overloaded there (gain_lowered); null when it isn't"
+                    },
+                    "gain_lowered": {
+                      "type": "boolean",
+                      "description": "through its upconverter, with no gain given there, it overloaded and stepped its gain down by itself, one step of its tuner's table a minute at most; until it is tuned elsewhere, its settings change, nothing uses it any more, or Wavescribe starts again"
                     },
                     "span_mhz": {
                       "type": "array",
@@ -10000,6 +10498,7 @@
                   "hf_gain_db": null,
                   "gain_in_use_db": 20,
                   "gain_capped": null,
+                  "gain_lowered": false,
                   "span_mhz": [
                     91.0,
                     93.0
@@ -10080,7 +10579,8 @@
                   "center_mhz": {
                     "type": "number",
                     "description": "a frequency in MHz",
-                    "minimum": 0
+                    "minimum": 0,
+                    "example": 145.5
                   },
                   "gain_db": {
                     "type": "number"
@@ -10163,7 +10663,11 @@
                         "string",
                         "null"
                       ],
-                      "description": "why the gain in use is lower than its own: through its upconverter, below 28.8 MHz, the band's measured gain; null when it isn't"
+                      "description": "why the gain in use is lower than its own: through its upconverter, below 28.8 MHz, the band's measured gain, or a step down while it overloaded there (gain_lowered); null when it isn't"
+                    },
+                    "gain_lowered": {
+                      "type": "boolean",
+                      "description": "through its upconverter, with no gain given there, it overloaded and stepped its gain down by itself, one step of its tuner's table a minute at most; until it is tuned elsewhere, its settings change, nothing uses it any more, or Wavescribe starts again"
                     },
                     "span_mhz": {
                       "type": "array",
@@ -10323,6 +10827,7 @@
                   "hf_gain_db": null,
                   "gain_in_use_db": 20,
                   "gain_capped": null,
+                  "gain_lowered": false,
                   "span_mhz": [
                     91.0,
                     93.0
@@ -10468,7 +10973,8 @@
                   "center_mhz": {
                     "type": "number",
                     "description": "a frequency in MHz",
-                    "minimum": 0
+                    "minimum": 0,
+                    "example": 145.5
                   },
                   "gain_db": {
                     "type": "number"
@@ -10639,7 +11145,8 @@
                   "center_mhz": {
                     "type": "number",
                     "description": "a frequency in MHz",
-                    "minimum": 0
+                    "minimum": 0,
+                    "example": 145.5
                   },
                   "force": {
                     "type": "boolean",
@@ -10800,7 +11307,7 @@
             }
           }
         },
-        "description": "Refusal codes: `not_found`, `no_loan`, `held`, `set_aside`, `stopping`.",
+        "description": "Refusal codes: `not_found`, `no_loan`, `held`, `set_aside`, `stopping`, `terms`.",
         "parameters": [
           {
             "name": "id",
@@ -10818,7 +11325,8 @@
           "no_loan",
           "held",
           "set_aside",
-          "stopping"
+          "stopping",
+          "terms"
         ]
       }
     },
@@ -10998,6 +11506,22 @@
                             ]
                           },
                           "description": "the level of each equal slot in dB, lowest frequency first; null where it has no value: no reading there, or a kind of radio this token may not be given"
+                        },
+                        "t": {
+                          "type": "number",
+                          "description": "when it was taken, in seconds since 1970"
+                        },
+                        "center_hz": {
+                          "type": "number",
+                          "description": "where the receiver is centred, in Hz"
+                        },
+                        "sample_rate": {
+                          "type": "number",
+                          "description": "how wide it takes in around center_hz, in Hz"
+                        },
+                        "clipped": {
+                          "type": "number",
+                          "description": "the share of samples at full scale, 0 to 1"
                         }
                       },
                       "description": "the receiver's latest spectrum: the frequencies and the level at each, in dB; null when it isn't running. Where it is centred (center_hz) is left out where the kind of radio there may not be given to this token; a level (db) is null where it has no value: where it reaches a kind not given, and everywhere when center_hz is left out; then how much clipped (clipped) is left out too"
@@ -11167,10 +11691,12 @@
                             "type": [
                               "string",
                               "null"
-                            ]
+                            ],
+                            "description": "wfm, nfm or am; null for a digital band, which gives only noise"
                           },
                           "privacy": {
-                            "type": "string"
+                            "type": "string",
+                            "description": "its kind of radio: broadcast, amateur, utility, private or digital"
                           },
                           "tunable": {
                             "type": "boolean",
@@ -11209,7 +11735,11 @@
                               "string",
                               "null"
                             ],
-                            "description": "ssb where voice there is mostly single sideband"
+                            "description": "ssb where voice there is mostly single sideband",
+                            "enum": [
+                              "ssb",
+                              null
+                            ]
                           },
                           "gain_db": {
                             "type": [
@@ -11224,6 +11754,34 @@
                               "null"
                             ],
                             "description": "what a listener there should know first: voices sent as single sideband, which can't be turned into speech yet, so a garbled hiss, not words"
+                          },
+                          "step_khz": {
+                            "type": [
+                              "number",
+                              "null"
+                            ],
+                            "description": "the step through it, in kHz; null where it has none of its own"
+                          },
+                          "channel_khz": {
+                            "type": [
+                              "number",
+                              "null"
+                            ],
+                            "description": "a channel's width there, in kHz; null: the mode's usual"
+                          },
+                          "channels_mhz": {
+                            "type": "array",
+                            "items": {
+                              "type": "number"
+                            },
+                            "description": "its channels where it has a fixed list (PMR446, marine), in MHz; else empty"
+                          },
+                          "regions": {
+                            "type": "array",
+                            "items": {
+                              "type": "string"
+                            },
+                            "description": "the regions whose band plan has it"
                           }
                         },
                         "required": [
@@ -11231,7 +11789,13 @@
                           "name",
                           "start_mhz",
                           "stop_mhz",
-                          "tunable"
+                          "mode",
+                          "privacy",
+                          "tunable",
+                          "step_khz",
+                          "channel_khz",
+                          "channels_mhz",
+                          "regions"
                         ]
                       }
                     },
@@ -11350,6 +11914,14 @@
                               "null"
                             ],
                             "description": "the station made from it, if any"
+                          },
+                          "ladder": {
+                            "type": [
+                              "object",
+                              "null"
+                            ],
+                            "properties": {},
+                            "description": "in GET /radio only: how far it is identified, in the server's words"
                           }
                         },
                         "required": [
@@ -11542,6 +12114,64 @@
                     "policies": {
                       "type": "object",
                       "properties": {}
+                    },
+                    "confirmations": {
+                      "type": "object",
+                      "properties": {},
+                      "description": "what is confirmed for each kind of radio and what may be done with each (kind_rules), as GET /radio/confirmations gives them"
+                    },
+                    "region_source": {
+                      "type": "string",
+                      "description": "where the region comes from: chosen on the page, in the config, else guessed from the system's time zone or locale (none: no guess)",
+                      "enum": [
+                        "page",
+                        "config",
+                        "zone",
+                        "locale",
+                        "none"
+                      ]
+                    },
+                    "antenna_kinds": {
+                      "type": "array",
+                      "items": {
+                        "type": "object",
+                        "properties": {}
+                      },
+                      "description": "the kinds of antenna, as GET /radio/antennas lists"
+                    },
+                    "antenna_catalogue": {
+                      "type": "string",
+                      "description": "the version of GET /radio/antenna_kinds that goes with this answer"
+                    },
+                    "antennas": {
+                      "type": "array",
+                      "items": {
+                        "type": "object",
+                        "properties": {}
+                      },
+                      "description": "the antennas, as GET /radio/antennas lists them"
+                    },
+                    "tools": {
+                      "type": "object",
+                      "properties": {
+                        "rtl_power": {
+                          "type": "boolean",
+                          "description": "the scanning tool is there"
+                        },
+                        "rtl_sdr": {
+                          "type": "boolean",
+                          "description": "the receiving tool is there"
+                        },
+                        "mac_app": {
+                          "type": "boolean",
+                          "description": "running from the Mac app, which carries its own tools"
+                        }
+                      },
+                      "required": [
+                        "rtl_power",
+                        "rtl_sdr",
+                        "mac_app"
+                      ]
                     },
                     "groups": {
                       "type": "array",
@@ -11787,6 +12417,14 @@
                               "null"
                             ],
                             "description": "the station made from it, if any"
+                          },
+                          "ladder": {
+                            "type": [
+                              "object",
+                              "null"
+                            ],
+                            "properties": {},
+                            "description": "in GET /radio only: how far it is identified, in the server's words"
                           }
                         },
                         "required": [
@@ -12535,12 +13173,20 @@
             }
           }
         },
-        "description": "A scan finds; it confirms nothing and makes no station.\n\nRefusal codes: `paused`, `busy`, `scanning`, `not_reached`, `terms`.",
+        "description": "A scan finds; it confirms nothing and makes no station.\n\nRefusal codes: `paused`, `no_receiver`, `set_aside`, `checking`, `looking`, `busy`, `unknown_group`, `not_offered`, `out_of_band`, `not_reached`, `refused`, `scanning`, `terms`.",
         "x-refusals": [
           "paused",
+          "no_receiver",
+          "set_aside",
+          "checking",
+          "looking",
           "busy",
-          "scanning",
+          "unknown_group",
+          "not_offered",
+          "out_of_band",
           "not_reached",
+          "refused",
+          "scanning",
           "terms"
         ],
         "requestBody": {
@@ -12561,12 +13207,14 @@
                   "start_mhz": {
                     "type": "number",
                     "description": "a frequency in MHz",
-                    "minimum": 0
+                    "minimum": 0,
+                    "example": 145.5
                   },
                   "stop_mhz": {
                     "type": "number",
                     "description": "a frequency in MHz",
-                    "minimum": 0
+                    "minimum": 0,
+                    "example": 145.5
                   },
                   "gain_db": {
                     "type": "number"
@@ -13091,13 +13739,17 @@
             }
           }
         },
-        "description": "Looking around asks nothing, whatever the groups hold: a sweep finds where signals are, never what they carry. A place to check again of a kind of radio this token isn't given is refused (`not_given`); nothing starts.\n\nRefusal codes: `paused`, `looking`, `no_receiver`, `bad_receiver`, `bad_places`, `not_given`, `terms`.",
+        "description": "Looking around asks nothing, whatever the groups hold: a sweep finds where signals are, never what they carry. A place to check again of a kind of radio this token isn't given is refused (`not_given`); nothing starts.\n\nRefusal codes: `paused`, `bad_receiver`, `bad_places`, `unknown_group`, `not_offered`, `looking`, `out_of_band`, `set_aside`, `no_receiver`, `not_given`, `terms`.",
         "x-refusals": [
           "paused",
-          "looking",
-          "no_receiver",
           "bad_receiver",
           "bad_places",
+          "unknown_group",
+          "not_offered",
+          "looking",
+          "out_of_band",
+          "set_aside",
+          "no_receiver",
           "not_given",
           "terms"
         ],
@@ -13114,6 +13766,7 @@
                     "items": {
                       "type": "string"
                     },
+                    "minItems": 1,
                     "description": "where to look first, as look_around chooses"
                   },
                   "rds": {
@@ -13129,6 +13782,7 @@
                     "items": {
                       "type": "string"
                     },
+                    "minItems": 1,
                     "description": "only these receivers look, whatever their role (the look's chosen); none free: no_receiver, saying why"
                   },
                   "places": {
@@ -13139,7 +13793,8 @@
                         "mhz": {
                           "type": "number",
                           "description": "a frequency in MHz",
-                          "minimum": 0
+                          "minimum": 0,
+                          "example": 145.5
                         },
                         "width_khz": {
                           "type": "number",
@@ -13150,6 +13805,7 @@
                         "mhz"
                       ]
                     },
+                    "minItems": 1,
                     "description": "check these places again: no sweep, a walk over the windows that hold them, each answered in walk.places (seen, rung, waits)"
                   }
                 }
@@ -13308,11 +13964,10 @@
             }
           }
         },
-        "description": "Answers the Radio view as this token is given it, as `GET /radio` does.\n\nRefusal codes: `not_offered`, `unknown_group`, `no_groups`.",
+        "description": "Answers the Radio view as this token is given it, as `GET /radio` does.\n\nRefusal codes: `unknown_group`, `not_offered`.",
         "x-refusals": [
-          "not_offered",
           "unknown_group",
-          "no_groups"
+          "not_offered"
         ],
         "requestBody": {
           "required": true,
@@ -13326,6 +13981,7 @@
                     "items": {
                       "type": "string"
                     },
+                    "minItems": 1,
                     "description": "the groups to look in, by id, in the order to sweep them where it costs no time"
                   }
                 },
@@ -13787,7 +14443,7 @@
                         },
                         "gain_db": {
                           "type": "number",
-                          "description": "only when it took the gain the station was heard at by hand: that gain"
+                          "description": "only when it took a gain given by hand for the station: that gain"
                         },
                         "gain_words": {
                           "type": "string",
@@ -13892,7 +14548,8 @@
                   "mhz": {
                     "type": "number",
                     "description": "a frequency in MHz",
-                    "minimum": 0
+                    "minimum": 0,
+                    "example": 145.5
                   },
                   "mode": {
                     "type": "string"
@@ -14082,7 +14739,8 @@
                   "mhz": {
                     "type": "number",
                     "description": "a frequency in MHz",
-                    "minimum": 0
+                    "minimum": 0,
+                    "example": 145.5
                   },
                   "mode": {
                     "type": "string",
@@ -14257,12 +14915,13 @@
             }
           }
         },
-        "description": "Refusal codes: `no_loan`, `held`, `set_aside`, `stopping`.",
+        "description": "Refusal codes: `no_loan`, `held`, `set_aside`, `stopping`, `terms`.",
         "x-refusals": [
           "no_loan",
           "held",
           "set_aside",
-          "stopping"
+          "stopping",
+          "terms"
         ]
       }
     },
@@ -14477,7 +15136,8 @@
                     "items": {
                       "type": "number",
                       "description": "a frequency in MHz",
-                      "minimum": 0
+                      "minimum": 0,
+                      "example": 145.5
                     },
                     "minItems": 1,
                     "maxItems": 2401
@@ -14642,7 +15302,8 @@
                   "mhz": {
                     "type": "number",
                     "description": "a frequency in MHz",
-                    "minimum": 0
+                    "minimum": 0,
+                    "example": 145.5
                   },
                   "on": {
                     "type": "boolean",
@@ -16050,12 +16711,16 @@
             }
           }
         },
-        "description": "A look with no sweep, over only the windows that hold those places, as `GET /radio/look` then shows it: each place answered in its `walk.places`, whether it was seen there on this visit or not. Refused as a look around is (`no_receiver` where no receiver is free for it).\n\nRefusal codes: `not_found`, `bad_places`, `paused`, `looking`, `no_receiver`, `terms`.",
+        "description": "A look with no sweep, over only the windows that hold those places, as `GET /radio/look` then shows it: each place answered in its `walk.places`, whether it was seen there on this visit or not. Refused as a look around is, by the choice of groups kept too; `not_found` for an id not in Found. Its places come from Found, one per id, so they can't be given wrong (no `bad_places`).\n\nRefusal codes: `not_found`, `paused`, `bad_receiver`, `looking`, `unknown_group`, `not_offered`, `out_of_band`, `set_aside`, `no_receiver`, `terms`.",
         "x-refusals": [
           "not_found",
-          "bad_places",
           "paused",
+          "bad_receiver",
           "looking",
+          "unknown_group",
+          "not_offered",
+          "out_of_band",
+          "set_aside",
           "no_receiver",
           "terms"
         ],
@@ -16082,7 +16747,9 @@
                     "items": {
                       "type": "string",
                       "maxLength": 80
-                    }
+                    },
+                    "minItems": 1,
+                    "description": "left out or null: every free one"
                   }
                 },
                 "required": [
@@ -17466,7 +18133,11 @@
                             "string",
                             "null"
                           ],
-                          "description": "why the gain in use is lower than its own: through its upconverter, below 28.8 MHz, the band's measured gain; null when it isn't"
+                          "description": "why the gain in use is lower than its own: through its upconverter, below 28.8 MHz, the band's measured gain, or a step down while it overloaded there (gain_lowered); null when it isn't"
+                        },
+                        "gain_lowered": {
+                          "type": "boolean",
+                          "description": "through its upconverter, with no gain given there, it overloaded and stepped its gain down by itself, one step of its tuner's table a minute at most; until it is tuned elsewhere, its settings change, nothing uses it any more, or Wavescribe starts again"
                         },
                         "span_mhz": {
                           "type": "array",
@@ -17639,6 +18310,7 @@
                     "hf_gain_db": null,
                     "gain_in_use_db": 20,
                     "gain_capped": null,
+                    "gain_lowered": false,
                     "span_mhz": [
                       91.0,
                       93.0
@@ -18128,35 +18800,334 @@
                 "schema": {
                   "type": "object",
                   "properties": {
+                    "since": {
+                      "type": "number",
+                      "description": "from (seconds since 1970)"
+                    },
+                    "until": {
+                      "type": "number",
+                      "description": "to"
+                    },
+                    "bucket_s": {
+                      "type": "number",
+                      "description": "events of one kind at one place closer than this are one; 0: none merged"
+                    },
                     "bands": {
                       "type": "array",
                       "items": {
                         "type": "object",
-                        "properties": {}
+                        "properties": {
+                          "band": {
+                            "type": "string",
+                            "description": "the band's id"
+                          },
+                          "lo_hz": {
+                            "type": "number"
+                          },
+                          "hi_hz": {
+                            "type": "number"
+                          },
+                          "privacy": {
+                            "type": "string",
+                            "description": "the band's kind of radio"
+                          },
+                          "counts": {
+                            "type": "object",
+                            "properties": {},
+                            "description": "how many of each kind",
+                            "additionalProperties": {
+                              "type": "integer"
+                            }
+                          },
+                          "events": {
+                            "type": "array",
+                            "items": {
+                              "type": "object",
+                              "properties": {
+                                "kind": {
+                                  "type": "string",
+                                  "description": "writing, seen, said, overload, gain_lowered, caught or alert"
+                                },
+                                "t_start": {
+                                  "type": "number",
+                                  "description": "from (seconds since 1970)"
+                                },
+                                "t_end": {
+                                  "type": "number",
+                                  "description": "to"
+                                },
+                                "count": {
+                                  "type": "integer",
+                                  "description": "how many it stands for"
+                                },
+                                "freq_hz": {
+                                  "type": "number"
+                                },
+                                "band": {
+                                  "type": [
+                                    "string",
+                                    "null"
+                                  ],
+                                  "description": "the band's id; null outside every band"
+                                },
+                                "privacy": {
+                                  "type": [
+                                    "string",
+                                    "null"
+                                  ],
+                                  "description": "the kind of radio there"
+                                },
+                                "id": {
+                                  "type": "integer",
+                                  "description": "caught and alert: the catch's or the alert's id, where it is still one"
+                                },
+                                "station": {
+                                  "type": [
+                                    "string",
+                                    "null"
+                                  ],
+                                  "description": "writing, caught and alert: the station's id"
+                                },
+                                "receiver": {
+                                  "type": [
+                                    "string",
+                                    "null"
+                                  ],
+                                  "description": "writing, seen, overload and gain_lowered: the receiver's id"
+                                },
+                                "listen_only": {
+                                  "type": "boolean",
+                                  "description": "writing: listened to, nothing written"
+                                },
+                                "shape": {
+                                  "type": [
+                                    "string",
+                                    "null"
+                                  ],
+                                  "description": "seen and said: wide, narrow or am"
+                                },
+                                "clipped": {
+                                  "type": [
+                                    "number",
+                                    "null"
+                                  ],
+                                  "description": "overload: the worst share of samples clipped"
+                                },
+                                "voice": {
+                                  "type": [
+                                    "boolean",
+                                    "null"
+                                  ],
+                                  "description": "caught: whether a voice was heard"
+                                },
+                                "severity": {
+                                  "type": "string",
+                                  "description": "alert: how serious"
+                                },
+                                "gain_db": {
+                                  "type": "number",
+                                  "description": "gain_lowered: the gain it stepped down to, in dB"
+                                },
+                                "lo_hz": {
+                                  "type": "number",
+                                  "description": "overload and gain_lowered: the receiver's window, from"
+                                },
+                                "hi_hz": {
+                                  "type": "number",
+                                  "description": "overload and gain_lowered: to"
+                                }
+                              },
+                              "required": [
+                                "kind",
+                                "t_start",
+                                "t_end",
+                                "count",
+                                "freq_hz",
+                                "band",
+                                "privacy"
+                              ]
+                            }
+                          }
+                        },
+                        "required": [
+                          "band",
+                          "lo_hz",
+                          "hi_hz",
+                          "privacy",
+                          "counts",
+                          "events"
+                        ]
                       }
                     },
                     "receivers": {
                       "type": "array",
                       "items": {
                         "type": "object",
-                        "properties": {}
-                      }
+                        "properties": {
+                          "kind": {
+                            "type": "string",
+                            "enum": [
+                              "unplugged",
+                              "busy",
+                              "stalled",
+                              "failed"
+                            ]
+                          },
+                          "t_start": {
+                            "type": "number"
+                          },
+                          "t_end": {
+                            "type": "number"
+                          },
+                          "receiver": {
+                            "type": "string",
+                            "description": "the receiver's id"
+                          }
+                        },
+                        "required": [
+                          "kind",
+                          "t_start",
+                          "t_end",
+                          "receiver"
+                        ]
+                      },
+                      "description": "a receiver's trouble"
                     },
                     "elsewhere": {
                       "type": "array",
                       "items": {
                         "type": "object",
-                        "properties": {}
-                      }
+                        "properties": {
+                          "kind": {
+                            "type": "string",
+                            "description": "writing, seen, said, overload, gain_lowered, caught or alert"
+                          },
+                          "t_start": {
+                            "type": "number",
+                            "description": "from (seconds since 1970)"
+                          },
+                          "t_end": {
+                            "type": "number",
+                            "description": "to"
+                          },
+                          "count": {
+                            "type": "integer",
+                            "description": "how many it stands for"
+                          },
+                          "freq_hz": {
+                            "type": "number"
+                          },
+                          "band": {
+                            "type": [
+                              "string",
+                              "null"
+                            ],
+                            "description": "the band's id; null outside every band"
+                          },
+                          "privacy": {
+                            "type": [
+                              "string",
+                              "null"
+                            ],
+                            "description": "the kind of radio there"
+                          },
+                          "id": {
+                            "type": "integer",
+                            "description": "caught and alert: the catch's or the alert's id, where it is still one"
+                          },
+                          "station": {
+                            "type": [
+                              "string",
+                              "null"
+                            ],
+                            "description": "writing, caught and alert: the station's id"
+                          },
+                          "receiver": {
+                            "type": [
+                              "string",
+                              "null"
+                            ],
+                            "description": "writing, seen, overload and gain_lowered: the receiver's id"
+                          },
+                          "listen_only": {
+                            "type": "boolean",
+                            "description": "writing: listened to, nothing written"
+                          },
+                          "shape": {
+                            "type": [
+                              "string",
+                              "null"
+                            ],
+                            "description": "seen and said: wide, narrow or am"
+                          },
+                          "clipped": {
+                            "type": [
+                              "number",
+                              "null"
+                            ],
+                            "description": "overload: the worst share of samples clipped"
+                          },
+                          "voice": {
+                            "type": [
+                              "boolean",
+                              "null"
+                            ],
+                            "description": "caught: whether a voice was heard"
+                          },
+                          "severity": {
+                            "type": "string",
+                            "description": "alert: how serious"
+                          },
+                          "gain_db": {
+                            "type": "number",
+                            "description": "gain_lowered: the gain it stepped down to, in dB"
+                          },
+                          "lo_hz": {
+                            "type": "number",
+                            "description": "overload and gain_lowered: the receiver's window, from"
+                          },
+                          "hi_hz": {
+                            "type": "number",
+                            "description": "overload and gain_lowered: to"
+                          }
+                        },
+                        "required": [
+                          "kind",
+                          "t_start",
+                          "t_end",
+                          "count",
+                          "freq_hz",
+                          "band",
+                          "privacy"
+                        ]
+                      },
+                      "description": "outside every known band"
+                    },
+                    "truncated": {
+                      "type": "boolean",
+                      "description": "more happened than one answer lists: the newest are kept"
+                    },
+                    "memory_only": {
+                      "type": "array",
+                      "items": {
+                        "type": "string"
+                      },
+                      "description": "the kinds of radio shown from this run only"
                     }
                   },
                   "required": [
+                    "since",
+                    "until",
+                    "bucket_s",
                     "bands",
                     "receivers",
                     "elsewhere"
                   ]
                 },
                 "example": {
+                  "since": 1764400000.0,
+                  "until": 1764403600.0,
+                  "bucket_s": 0.0,
                   "bands": [],
                   "receivers": [],
                   "elsewhere": []
@@ -18175,7 +19146,7 @@
             }
           }
         },
-        "description": "As far as this token may be given it: an event of a kind of radio that stays on this machine is left out by its own kind, wherever it falls, so no band is listed for it: a band watch on utility radio can catch private radio inside its band (radio/history.py).\n\nRefusal codes: `refused`.",
+        "description": "As far as this token may be given it: an event of a kind of radio that stays on this machine is left out by its own kind, wherever it falls, so no band is listed for it: a band watch on utility radio can catch private radio inside its band (radio/history.py). A range out of its bounds (`since` not before `until`, `hours` not above 0 or over a week, a span over a week) is never right: a parameter out of its bounds (400 `bad_request`).\n\nRefusal codes: `bad_request`.",
         "parameters": [
           {
             "name": "hours",
@@ -18207,7 +19178,175 @@
           }
         ],
         "x-refusals": [
-          "refused"
+          "bad_request"
+        ]
+      }
+    },
+    "/api/v1/receivers/{id}/closeup": {
+      "get": {
+        "operationId": "get_closeup",
+        "summary": "A close look at part of a running receiver's window: fine power bins, worked out from what it takes in while asked",
+        "tags": [
+          "receivers"
+        ],
+        "x-scope": "control",
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "A close look at part of a running receiver's window: fine power bins, worked out from what it takes in while asked",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "receiver": {
+                      "type": "string",
+                      "description": "the receiver's id"
+                    },
+                    "center_hz": {
+                      "type": "integer",
+                      "description": "where the receiver is tuned"
+                    },
+                    "sample_rate": {
+                      "type": "integer",
+                      "description": "how wide its window is, in Hz"
+                    },
+                    "lo_hz": {
+                      "type": "integer",
+                      "description": "the lowest frequency of the part given"
+                    },
+                    "hi_hz": {
+                      "type": "integer",
+                      "description": "the highest"
+                    },
+                    "bins": {
+                      "type": "integer",
+                      "description": "each line's slots: as many as asked, or fewer on a narrow part, where a slot is never finer than the spectrum resolves there (about 12 Hz at best): 1024 asked over 15 kHz on a 2.4 MS/s receiver come as 819 of 18.3 Hz"
+                    },
+                    "bin_hz": {
+                      "type": "number",
+                      "description": "each slot's width"
+                    },
+                    "floor_db": {
+                      "type": "number",
+                      "description": "a row's byte 0, in dB against full scale"
+                    },
+                    "step_db": {
+                      "type": "number",
+                      "description": "what each byte up adds"
+                    },
+                    "rows": {
+                      "type": "array",
+                      "items": {
+                        "type": "array",
+                        "items": {}
+                      },
+                      "description": "its lines, oldest first, each [time, base64 bytes], a byte for each equal slot, lowest frequency first: level = floor_db + byte * step_db; 255 is no value (no reading there, or a kind of radio this token may not be given)"
+                    }
+                  },
+                  "description": "the part of the window given, as it was cut to what the window holds (clear of its edges, at least 10 kHz wide), and its lines over the last 30 s at most. The first answers have no rows yet: a line averages half a second",
+                  "required": [
+                    "receiver",
+                    "lo_hz",
+                    "hi_hz",
+                    "bins",
+                    "bin_hz",
+                    "floor_db",
+                    "step_db",
+                    "rows"
+                  ]
+                },
+                "example": {
+                  "receiver": "a",
+                  "center_hz": 6400000,
+                  "sample_rate": 2400000,
+                  "lo_hz": 5900000,
+                  "hi_hz": 6200000,
+                  "bins": 1024,
+                  "bin_hz": 292.97,
+                  "floor_db": -120.0,
+                  "step_db": 0.5,
+                  "rows": []
+                }
+              }
+            }
+          },
+          "default": {
+            "description": "a refusal (docs/API.md#refusals)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Refusal"
+                }
+              }
+            }
+          }
+        },
+        "description": "Worked out from the IQ the receiver delivers anyway, from the first ask until 3 s after the last: nothing is tuned, started or kept for it, and a receiver nothing runs on is refused (`closed`), as is a part outside its window (`outside_window`). A receiver whose place this token may not be told is refused (`not_given`) before anything is worked out; in the lines, a slot that reaches a kind of radio not given has no value (255).\n\nRefusal codes: `bad_request`, `not_found`, `closed`, `outside_window`, `not_given`, `terms`.",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "pattern": "^[a-z0-9_-]+$",
+              "maxLength": 80
+            }
+          },
+          {
+            "name": "lo",
+            "in": "query",
+            "required": true,
+            "description": "from (MHz), inside the receiver's window",
+            "schema": {
+              "type": "number",
+              "minimum": 0
+            }
+          },
+          {
+            "name": "hi",
+            "in": "query",
+            "required": true,
+            "description": "to (MHz)",
+            "schema": {
+              "type": "number",
+              "minimum": 0
+            }
+          },
+          {
+            "name": "since",
+            "in": "query",
+            "required": false,
+            "description": "only lines after this time (a row's first item)",
+            "schema": {
+              "type": "number",
+              "minimum": 0
+            }
+          },
+          {
+            "name": "bins",
+            "in": "query",
+            "required": false,
+            "description": "slots in a line (default 1024)",
+            "schema": {
+              "type": "integer",
+              "minimum": 64,
+              "maximum": 1024
+            }
+          }
+        ],
+        "x-refusals": [
+          "bad_request",
+          "not_found",
+          "closed",
+          "outside_window",
+          "not_given",
+          "terms"
         ]
       }
     },
@@ -21963,10 +23102,12 @@
                                 "type": [
                                   "string",
                                   "null"
-                                ]
+                                ],
+                                "description": "wfm, nfm or am; null for a digital band, which gives only noise"
                               },
                               "privacy": {
-                                "type": "string"
+                                "type": "string",
+                                "description": "its kind of radio: broadcast, amateur, utility, private or digital"
                               },
                               "tunable": {
                                 "type": "boolean",
@@ -22005,7 +23146,11 @@
                                   "string",
                                   "null"
                                 ],
-                                "description": "ssb where voice there is mostly single sideband"
+                                "description": "ssb where voice there is mostly single sideband",
+                                "enum": [
+                                  "ssb",
+                                  null
+                                ]
                               },
                               "gain_db": {
                                 "type": [
@@ -22020,6 +23165,34 @@
                                   "null"
                                 ],
                                 "description": "what a listener there should know first: voices sent as single sideband, which can't be turned into speech yet, so a garbled hiss, not words"
+                              },
+                              "step_khz": {
+                                "type": [
+                                  "number",
+                                  "null"
+                                ],
+                                "description": "the step through it, in kHz; null where it has none of its own"
+                              },
+                              "channel_khz": {
+                                "type": [
+                                  "number",
+                                  "null"
+                                ],
+                                "description": "a channel's width there, in kHz; null: the mode's usual"
+                              },
+                              "channels_mhz": {
+                                "type": "array",
+                                "items": {
+                                  "type": "number"
+                                },
+                                "description": "its channels where it has a fixed list (PMR446, marine), in MHz; else empty"
+                              },
+                              "regions": {
+                                "type": "array",
+                                "items": {
+                                  "type": "string"
+                                },
+                                "description": "the regions whose band plan has it"
                               }
                             },
                             "required": [
@@ -22027,7 +23200,13 @@
                               "name",
                               "start_mhz",
                               "stop_mhz",
-                              "tunable"
+                              "mode",
+                              "privacy",
+                              "tunable",
+                              "step_khz",
+                              "channel_khz",
+                              "channels_mhz",
+                              "regions"
                             ]
                           },
                           "note": {
@@ -22143,10 +23322,12 @@
                           "type": [
                             "string",
                             "null"
-                          ]
+                          ],
+                          "description": "wfm, nfm or am; null for a digital band, which gives only noise"
                         },
                         "privacy": {
-                          "type": "string"
+                          "type": "string",
+                          "description": "its kind of radio: broadcast, amateur, utility, private or digital"
                         },
                         "tunable": {
                           "type": "boolean",
@@ -22185,7 +23366,11 @@
                             "string",
                             "null"
                           ],
-                          "description": "ssb where voice there is mostly single sideband"
+                          "description": "ssb where voice there is mostly single sideband",
+                          "enum": [
+                            "ssb",
+                            null
+                          ]
                         },
                         "gain_db": {
                           "type": [
@@ -22200,6 +23385,34 @@
                             "null"
                           ],
                           "description": "what a listener there should know first: voices sent as single sideband, which can't be turned into speech yet, so a garbled hiss, not words"
+                        },
+                        "step_khz": {
+                          "type": [
+                            "number",
+                            "null"
+                          ],
+                          "description": "the step through it, in kHz; null where it has none of its own"
+                        },
+                        "channel_khz": {
+                          "type": [
+                            "number",
+                            "null"
+                          ],
+                          "description": "a channel's width there, in kHz; null: the mode's usual"
+                        },
+                        "channels_mhz": {
+                          "type": "array",
+                          "items": {
+                            "type": "number"
+                          },
+                          "description": "its channels where it has a fixed list (PMR446, marine), in MHz; else empty"
+                        },
+                        "regions": {
+                          "type": "array",
+                          "items": {
+                            "type": "string"
+                          },
+                          "description": "the regions whose band plan has it"
                         }
                       },
                       "required": [
@@ -22207,7 +23420,13 @@
                         "name",
                         "start_mhz",
                         "stop_mhz",
-                        "tunable"
+                        "mode",
+                        "privacy",
+                        "tunable",
+                        "step_khz",
+                        "channel_khz",
+                        "channels_mhz",
+                        "regions"
                       ]
                     },
                     "note": {
@@ -22345,10 +23564,12 @@
                           "type": [
                             "string",
                             "null"
-                          ]
+                          ],
+                          "description": "wfm, nfm or am; null for a digital band, which gives only noise"
                         },
                         "privacy": {
-                          "type": "string"
+                          "type": "string",
+                          "description": "its kind of radio: broadcast, amateur, utility, private or digital"
                         },
                         "tunable": {
                           "type": "boolean",
@@ -22387,7 +23608,11 @@
                             "string",
                             "null"
                           ],
-                          "description": "ssb where voice there is mostly single sideband"
+                          "description": "ssb where voice there is mostly single sideband",
+                          "enum": [
+                            "ssb",
+                            null
+                          ]
                         },
                         "gain_db": {
                           "type": [
@@ -22402,6 +23627,34 @@
                             "null"
                           ],
                           "description": "what a listener there should know first: voices sent as single sideband, which can't be turned into speech yet, so a garbled hiss, not words"
+                        },
+                        "step_khz": {
+                          "type": [
+                            "number",
+                            "null"
+                          ],
+                          "description": "the step through it, in kHz; null where it has none of its own"
+                        },
+                        "channel_khz": {
+                          "type": [
+                            "number",
+                            "null"
+                          ],
+                          "description": "a channel's width there, in kHz; null: the mode's usual"
+                        },
+                        "channels_mhz": {
+                          "type": "array",
+                          "items": {
+                            "type": "number"
+                          },
+                          "description": "its channels where it has a fixed list (PMR446, marine), in MHz; else empty"
+                        },
+                        "regions": {
+                          "type": "array",
+                          "items": {
+                            "type": "string"
+                          },
+                          "description": "the regions whose band plan has it"
                         }
                       },
                       "required": [
@@ -22409,7 +23662,13 @@
                         "name",
                         "start_mhz",
                         "stop_mhz",
-                        "tunable"
+                        "mode",
+                        "privacy",
+                        "tunable",
+                        "step_khz",
+                        "channel_khz",
+                        "channels_mhz",
+                        "regions"
                       ]
                     },
                     "note": {
@@ -22491,7 +23750,8 @@
                   "mhz": {
                     "type": "number",
                     "description": "a frequency in MHz",
-                    "minimum": 0
+                    "minimum": 0,
+                    "example": 145.5
                   },
                   "mode": {
                     "type": "string",
@@ -22585,10 +23845,12 @@
                           "type": [
                             "string",
                             "null"
-                          ]
+                          ],
+                          "description": "wfm, nfm or am; null for a digital band, which gives only noise"
                         },
                         "privacy": {
-                          "type": "string"
+                          "type": "string",
+                          "description": "its kind of radio: broadcast, amateur, utility, private or digital"
                         },
                         "tunable": {
                           "type": "boolean",
@@ -22627,7 +23889,11 @@
                             "string",
                             "null"
                           ],
-                          "description": "ssb where voice there is mostly single sideband"
+                          "description": "ssb where voice there is mostly single sideband",
+                          "enum": [
+                            "ssb",
+                            null
+                          ]
                         },
                         "gain_db": {
                           "type": [
@@ -22642,6 +23908,34 @@
                             "null"
                           ],
                           "description": "what a listener there should know first: voices sent as single sideband, which can't be turned into speech yet, so a garbled hiss, not words"
+                        },
+                        "step_khz": {
+                          "type": [
+                            "number",
+                            "null"
+                          ],
+                          "description": "the step through it, in kHz; null where it has none of its own"
+                        },
+                        "channel_khz": {
+                          "type": [
+                            "number",
+                            "null"
+                          ],
+                          "description": "a channel's width there, in kHz; null: the mode's usual"
+                        },
+                        "channels_mhz": {
+                          "type": "array",
+                          "items": {
+                            "type": "number"
+                          },
+                          "description": "its channels where it has a fixed list (PMR446, marine), in MHz; else empty"
+                        },
+                        "regions": {
+                          "type": "array",
+                          "items": {
+                            "type": "string"
+                          },
+                          "description": "the regions whose band plan has it"
                         }
                       },
                       "required": [
@@ -22649,7 +23943,13 @@
                         "name",
                         "start_mhz",
                         "stop_mhz",
-                        "tunable"
+                        "mode",
+                        "privacy",
+                        "tunable",
+                        "step_khz",
+                        "channel_khz",
+                        "channels_mhz",
+                        "regions"
                       ]
                     },
                     "note": {
@@ -22764,10 +24064,12 @@
                           "type": [
                             "string",
                             "null"
-                          ]
+                          ],
+                          "description": "wfm, nfm or am; null for a digital band, which gives only noise"
                         },
                         "privacy": {
-                          "type": "string"
+                          "type": "string",
+                          "description": "its kind of radio: broadcast, amateur, utility, private or digital"
                         },
                         "tunable": {
                           "type": "boolean",
@@ -22806,7 +24108,11 @@
                             "string",
                             "null"
                           ],
-                          "description": "ssb where voice there is mostly single sideband"
+                          "description": "ssb where voice there is mostly single sideband",
+                          "enum": [
+                            "ssb",
+                            null
+                          ]
                         },
                         "gain_db": {
                           "type": [
@@ -22821,6 +24127,34 @@
                             "null"
                           ],
                           "description": "what a listener there should know first: voices sent as single sideband, which can't be turned into speech yet, so a garbled hiss, not words"
+                        },
+                        "step_khz": {
+                          "type": [
+                            "number",
+                            "null"
+                          ],
+                          "description": "the step through it, in kHz; null where it has none of its own"
+                        },
+                        "channel_khz": {
+                          "type": [
+                            "number",
+                            "null"
+                          ],
+                          "description": "a channel's width there, in kHz; null: the mode's usual"
+                        },
+                        "channels_mhz": {
+                          "type": "array",
+                          "items": {
+                            "type": "number"
+                          },
+                          "description": "its channels where it has a fixed list (PMR446, marine), in MHz; else empty"
+                        },
+                        "regions": {
+                          "type": "array",
+                          "items": {
+                            "type": "string"
+                          },
+                          "description": "the regions whose band plan has it"
                         }
                       },
                       "required": [
@@ -22828,7 +24162,13 @@
                         "name",
                         "start_mhz",
                         "stop_mhz",
-                        "tunable"
+                        "mode",
+                        "privacy",
+                        "tunable",
+                        "step_khz",
+                        "channel_khz",
+                        "channels_mhz",
+                        "regions"
                       ]
                     },
                     "note": {
@@ -22912,7 +24252,8 @@
                     "items": {
                       "type": "number",
                       "description": "a frequency in MHz",
-                      "minimum": 0
+                      "minimum": 0,
+                      "example": 145.5
                     },
                     "minItems": 1,
                     "maxItems": 2401
@@ -23001,10 +24342,12 @@
                           "type": [
                             "string",
                             "null"
-                          ]
+                          ],
+                          "description": "wfm, nfm or am; null for a digital band, which gives only noise"
                         },
                         "privacy": {
-                          "type": "string"
+                          "type": "string",
+                          "description": "its kind of radio: broadcast, amateur, utility, private or digital"
                         },
                         "tunable": {
                           "type": "boolean",
@@ -23043,7 +24386,11 @@
                             "string",
                             "null"
                           ],
-                          "description": "ssb where voice there is mostly single sideband"
+                          "description": "ssb where voice there is mostly single sideband",
+                          "enum": [
+                            "ssb",
+                            null
+                          ]
                         },
                         "gain_db": {
                           "type": [
@@ -23058,6 +24405,34 @@
                             "null"
                           ],
                           "description": "what a listener there should know first: voices sent as single sideband, which can't be turned into speech yet, so a garbled hiss, not words"
+                        },
+                        "step_khz": {
+                          "type": [
+                            "number",
+                            "null"
+                          ],
+                          "description": "the step through it, in kHz; null where it has none of its own"
+                        },
+                        "channel_khz": {
+                          "type": [
+                            "number",
+                            "null"
+                          ],
+                          "description": "a channel's width there, in kHz; null: the mode's usual"
+                        },
+                        "channels_mhz": {
+                          "type": "array",
+                          "items": {
+                            "type": "number"
+                          },
+                          "description": "its channels where it has a fixed list (PMR446, marine), in MHz; else empty"
+                        },
+                        "regions": {
+                          "type": "array",
+                          "items": {
+                            "type": "string"
+                          },
+                          "description": "the regions whose band plan has it"
                         }
                       },
                       "required": [
@@ -23065,7 +24440,13 @@
                         "name",
                         "start_mhz",
                         "stop_mhz",
-                        "tunable"
+                        "mode",
+                        "privacy",
+                        "tunable",
+                        "step_khz",
+                        "channel_khz",
+                        "channels_mhz",
+                        "regions"
                       ]
                     },
                     "note": {
@@ -23187,10 +24568,12 @@
                           "type": [
                             "string",
                             "null"
-                          ]
+                          ],
+                          "description": "wfm, nfm or am; null for a digital band, which gives only noise"
                         },
                         "privacy": {
-                          "type": "string"
+                          "type": "string",
+                          "description": "its kind of radio: broadcast, amateur, utility, private or digital"
                         },
                         "tunable": {
                           "type": "boolean",
@@ -23229,7 +24612,11 @@
                             "string",
                             "null"
                           ],
-                          "description": "ssb where voice there is mostly single sideband"
+                          "description": "ssb where voice there is mostly single sideband",
+                          "enum": [
+                            "ssb",
+                            null
+                          ]
                         },
                         "gain_db": {
                           "type": [
@@ -23244,6 +24631,34 @@
                             "null"
                           ],
                           "description": "what a listener there should know first: voices sent as single sideband, which can't be turned into speech yet, so a garbled hiss, not words"
+                        },
+                        "step_khz": {
+                          "type": [
+                            "number",
+                            "null"
+                          ],
+                          "description": "the step through it, in kHz; null where it has none of its own"
+                        },
+                        "channel_khz": {
+                          "type": [
+                            "number",
+                            "null"
+                          ],
+                          "description": "a channel's width there, in kHz; null: the mode's usual"
+                        },
+                        "channels_mhz": {
+                          "type": "array",
+                          "items": {
+                            "type": "number"
+                          },
+                          "description": "its channels where it has a fixed list (PMR446, marine), in MHz; else empty"
+                        },
+                        "regions": {
+                          "type": "array",
+                          "items": {
+                            "type": "string"
+                          },
+                          "description": "the regions whose band plan has it"
                         }
                       },
                       "required": [
@@ -23251,7 +24666,13 @@
                         "name",
                         "start_mhz",
                         "stop_mhz",
-                        "tunable"
+                        "mode",
+                        "privacy",
+                        "tunable",
+                        "step_khz",
+                        "channel_khz",
+                        "channels_mhz",
+                        "regions"
                       ]
                     },
                     "note": {
@@ -23321,7 +24742,8 @@
                   "mhz": {
                     "type": "number",
                     "description": "a frequency in MHz",
-                    "minimum": 0
+                    "minimum": 0,
+                    "example": 145.5
                   },
                   "on": {
                     "type": "boolean",
@@ -23377,7 +24799,7 @@
                         },
                         "gain_db": {
                           "type": "number",
-                          "description": "only when it took the gain the station was heard at by hand: that gain"
+                          "description": "only when it took a gain given by hand for the station: that gain"
                         },
                         "gain_words": {
                           "type": "string",

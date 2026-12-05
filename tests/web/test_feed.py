@@ -165,13 +165,13 @@ def test_through_a_proxy_the_pages_reads_need_a_token(tmp_path: Path) -> None:
         conn.close()
         # The page itself, its health and its files need nothing.
         assert node.call("GET", "/")[0] == 200 and node.call("GET", "/healthz")[0] == 200
-        # The page's controls stay this machine's alone, token or not.
-        assert node.call("GET", "/api/manage/radio/notes", headers=bearer)[0] == 403
+        # The page's controls take more than a read token.
+        assert node.call("GET", "/api/v1/radio/look", headers=bearer)[0] == 403
 
         node.server.public_read = True  # serve --behind-proxy --public-read
         assert node.call("GET", "/api/state")[0] == 200
         assert node.call("GET", "/api/catches")[0] == 200
-        assert node.call("GET", "/api/manage/radio/notes")[0] == 403
+        assert node.call("GET", "/api/v1/radio/look")[0] == 401  # the controls need a token
         assert node.call("GET", "/feed/v1/node")[0] == 401  # the feed still needs a token
 
         # The LAN reads as before, tokens or not; a proxy's header makes it a proxy's request.

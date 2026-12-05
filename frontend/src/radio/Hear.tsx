@@ -219,6 +219,8 @@ export interface HearProps {
   name: string | null;
   /** The person's tick, where its kind asks first; null where it doesn't ask. */
   tick: boolean | null;
+  /** The kind whose sentence the tick is shown with: all it confirms. */
+  tickKind?: string | null;
   /** Each kind's rule (offers.ts), for the station nearest. */
   rules?: Rules | null;
   /** A receiver covering it now, and whether one could go there. */
@@ -258,7 +260,8 @@ export function hearHere(
     policies: Policies;
     receivers: readonly RadioReceiver[];
     jobs: Record<string, Job>;
-    ok: boolean;
+    /** The sentence the person ticked: a tick holds only for the sentence it was given to. */
+    ticked: string | null;
   },
 ): {
   tick: string | null;
@@ -272,15 +275,20 @@ export function hearHere(
   const rule = hearRule(o.cls, o.policies);
   const on = rule.offer && o.ear.m.missing === false;
   const r = o.ear.m.refusal,
-    asked = r?.code === "acknowledge" && sameMhz(r.mhz, o.mhz) ? (r.says ?? null) : null;
-  const tick = on ? (rule.tick ?? asked) : null;
+    asked = r?.code === "acknowledge" && sameMhz(r.mhz, o.mhz) ? (r.says ?? null) : null,
+    ruled = o.cls ?? UNLISTED;
+  // the server asking for another kind than the rule's: its sentence, so a tick confirms that one
+  const theirs = asked && r?.kind && r.kind !== ruled ? r.kind : null;
+  const tick = on ? (theirs ? asked : (rule.tick ?? asked)) : null;
+  const tickKind = !tick ? null : rule.tick && !theirs ? ruled : (r?.kind ?? null);
   const hp: HearProps = {
     ear: o.ear,
     mhz: o.mhz,
     f: o.f,
     mode: o.mode,
     name: o.name,
-    tick: tick ? o.ok : null,
+    tick: tick ? o.ticked === tick : null,
+    tickKind,
     cover: o.cover,
     reachable: o.receivers.some((rx) => o.jobs[rx.id]?.free || o.jobs[rx.id]?.movable),
     busy: (rx) => busyWith(o.jobs[rx]),
@@ -289,7 +297,11 @@ export function hearHere(
     nameAt: o.nameAt,
     rules: o.policies,
   };
-  const warning = tick ? (rule.warning ?? o.policies[o.cls ?? UNLISTED]?.warning ?? null) : null;
+  const warning = !tick
+    ? null
+    : theirs
+      ? (o.policies[theirs]?.warning ?? null)
+      : (rule.warning ?? o.policies[ruled]?.warning ?? null);
   return { tick, warning, fact: rule.fact, note: rule.note, hp, hv: on ? hearOf(hp) : null };
 }
 
@@ -376,7 +388,7 @@ export function HearButton(
         void p.ear.hear({
           mhz: p.mhz,
           mode: p.mode,
-          acknowledge: p.tick === true,
+          acknowledge: p.tick === true ? (p.tickKind ?? null) : null,
           label: p.name ? `${p.name} · ${p.f} MHz` : `${p.f} MHz`,
         });
       }}
@@ -450,7 +462,7 @@ export function HearLines(
                   p.ear.retune,
                   quiet,
                   p.name ? `${p.name} · ${p.f} MHz` : `${p.f} MHz`,
-                  p.tick === true,
+                  p.tick === true ? (p.tickKind ?? null) : null,
                 )
               }
             >

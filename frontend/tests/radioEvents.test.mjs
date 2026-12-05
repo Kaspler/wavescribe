@@ -518,7 +518,7 @@ test("on the dial: Events takes the place of the lanes, the funnels and the rece
   const m = src("Map.tsx");
   assert.match(m, /\{H > 0 && ev && ev\(\{ r, w: LW, xr, h: H, top, bottom, view: r\.view \}\)\}/);
   assert.match(m, /\{H > 0 &&\s+!ev &&\s+lanes\.map/);
-  assert.match(m, /\{!ev &&\s+\(?\s*<svg className="rd-funnels"/);
+  assert.match(m, /\{!ev &&\s+\(?\s*<Funnels\b/);
   assert.match(m, /\{H > 0 &&\s+!ev &&\s+tabs\.map/);
   assert.match(m, /\{H > 0 && lt && \(\s*\/\/ the reach light[^\n]*\n\s*<span className="rd-rl"/);
   assert.match(
@@ -556,7 +556,6 @@ test("one home: Events opens Caught and shares its range, filters and choice; an
   assert.match(e, /k === "said" \? `\$\{l\}, not what`/);
   assert.doesNotMatch(e, /never words|never written down/);
   assert.match(e, /memoryWords\([^;]*,\s+\(c\) => kindName\(S\.kindNames, c\),?\s*\)/);
-  assert.match(src("data.ts"), /api<EventsAnswer>\("GET", `\/radio\/events\?hours=\$\{hours\}`\)/);
   // the narrow list: the rows above Caught's list
   assert.match(src("List.tsx"), /map=\{\s*<EventRows\s+ev=\{evd\}/);
   // Events has an address a link can come back to; switching keeps it, whichever tab is open

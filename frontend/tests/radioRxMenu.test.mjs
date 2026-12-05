@@ -316,8 +316,6 @@ test("Add a receiver, after the last chip: what the Mac sees beyond the receiver
   );
   assert.match(add, /<AddLine\s+[^>]*offered\s+\/>/, "the way by serial number, once");
   assert.doesNotMatch(add, /post\(|"\/receivers"/, "no second way to add one");
-  const data = readFileSync(new URL("../src/radio/data.ts", import.meta.url), "utf8");
-  assert.match(data, /dongles \? "\/radio\?dongles=1" : "\/radio"/);
   const screen = readFileSync(new URL("../src/radio/Screen.tsx", import.meta.url), "utf8");
   const bar = screen.slice(
     screen.search(/<div className="rd-rxbar" role="group" aria-label="Receivers">\n\s+\{here\.map/),

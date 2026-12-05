@@ -25,7 +25,7 @@ import { S } from "../lib/live";
 import { emit, useTopics } from "../lib/store";
 import { type Band, bandLabel } from "../manage/bands";
 import { bandAt } from "../manage/dial";
-import { api, v1 } from "../lib/http";
+import { v1 } from "../lib/http";
 import { waitsForTerms } from "../lib/waitsForTerms";
 import {
   EAR_SOURCE,
@@ -43,7 +43,20 @@ import { OpenSquelch, SubLine } from "./BarLine";
 import { goTo } from "../radio/goto";
 import { hearByRules } from "../radio/hearAsk";
 import { HearAskDialog } from "../radio/HearAskDialog";
-import { chooseStep, STEP_TOPIC, stepNow, stepped, stepsThere } from "../radio/steps";
+import {
+  aimNext,
+  channelOf,
+  chooseStep,
+  endWords,
+  type NextTarget,
+  nextTargets,
+  pairWords,
+  STEP_TOPIC,
+  stepNow,
+  stepped,
+  stepsThere,
+  useNextMarks,
+} from "../radio/steps";
 import { stepOf as stepValue, stepReach } from "../radio/tune";
 import { reachOf } from "../lib/reach";
 import { ear, type Policies } from "../radio/data";
@@ -52,21 +65,16 @@ import { openNow } from "../lib/kinds";
 import { hearNote, UNLISTED } from "../radio/offers";
 import { openKeep } from "../shell/keep";
 // a frequency in the same words as the Radio screen names it (446.00625, 92.35)
-import { fmtMhz, mhzWords, policiesOf } from "../radio/words";
+import { fmtMhz, mhzWords, policiesOf, tunerFigure } from "../radio/words";
 import { Icon } from "./Icon";
-import {
-  type BarRefusal,
-  barView,
-  earName,
-  edgeWords,
-  isTrial,
-  opensAt,
-  trialNow,
-} from "./playingBar";
+import { type BarRefusal, barView, earName, isTrial, opensAt, trialNow } from "./playingBar";
 import { BAR_SAID_TOPIC, barSaid, barSay } from "./barSaid";
+import { barKey, useBarStepKeys } from "./barKeys";
 import { keepHere, loanLine } from "../radio/loan";
 import { SaveHere } from "../radio/SaveHere";
-import { Button, Select } from "./ui";
+import { Pairs } from "./StepPairs";
+import { TuneField, type TuneUnit } from "./TuneField";
+import { Button } from "./ui";
 import "./nowPlaying.css";
 
 /** The band plan, what each kind of radio asks first and where the kept stations are, from the
@@ -142,16 +150,61 @@ const tuneOf = (e: Ear, band: Band | null) => {
   const mode = e.mode || band?.mode || "nfm";
   return { mode, b: band && band.mode === mode ? band : null };
 };
+/** Why `n` steps from the ear go nowhere: its band's end, else its receiver's (steps.ts). */
+const endOf = (e: Ear, band: Band | null, n: number) =>
+  endWords(n, { band: band ? bandLabel(band) : null, rx: e.receiver });
 /** Where `n` steps from the ear go by the step chosen (radio/steps.ts), or null at an end. */
 function stepOf(e: Ear, band: Band | null, n: number): number | null {
   const { mode, b } = tuneOf(e, band);
   return stepped(e.mhz, n, b, mode, stepReach(info?.receivers ?? [], e.receiver));
 }
 
+/** A band's name, by its id, as Radio names it; null where the page doesn't know it yet. */
+function labelOf(id: string): string | null {
+  const b = info?.bands.find((x) => x.id === id);
+  return b ? bandLabel(b) : null;
+}
+
+/** The bar's two pairs for the ear `e` (StepPairs.tsx), heard as `t.mode` (in `t.b` where it is
+ * heard that band's way): the step chosen there and its menu (steps.ts), each arrow's words, and
+ * Next signal from the marks around it, on every page; their keys while drawn. `onHear` goes to a
+ * signal, `onEnd` says why nothing is further that way. */
+function BarPairs(p: {
+  e: Ear;
+  t: { b: Band | null; mode: string };
+  ends: { down: string | null; up: string | null };
+  busy: boolean;
+  onStep: (n: number) => void;
+  onHear: (to: NextTarget) => void;
+  onEnd: (text: string) => void;
+}) {
+  const step = stepNow(p.t.b, p.t.mode);
+  const next = nextTargets(useNextMarks(true), p.e.mhz, info?.bands ?? []);
+  const jump = (dir: 1 | -1) => {
+    const to = dir > 0 ? next.up : next.down;
+    if (to) p.onHear(to);
+    else p.onEnd(endWords(dir, { jump: true }));
+  };
+  useBarStepKeys(p.onStep, jump);
+  // Next signal pointed at: an open close-up rings where it goes
+  const aim = (d: 1 | -1 | null) => aimNext((d && (d > 0 ? next.up : next.down)?.mhz) ?? null);
+  useEffect(() => () => aimNext(null), []);
+  return (
+    <Pairs
+      words={pairWords(step, p.ends, { down: next.down?.f ?? null, up: next.up?.f ?? null })}
+      value={String(step)}
+      options={stepsThere(p.t.b, p.t.mode)}
+      busy={p.busy}
+      onStep={p.onStep}
+      onJump={jump}
+      onAim={aim}
+      onPick={(v) => chooseStep(p.t.b, p.t.mode, stepValue(v))}
+    />
+  );
+}
+
 export function NowPlaying() {
   useTopics("audio", "status", "state", BAR_SAID_TOPIC, STEP_TOPIC);
-  // the frequency being typed over, until Enter or Escape
-  const [draft, setDraft] = useState<string | null>(null);
   // why a click on the Radio page didn't play, said here for a while (barSaid.ts)
   const told = barSaid();
   const [refusal, setRefusal] = useState<BarRefusal | null>(null);
@@ -202,10 +255,8 @@ export function NowPlaying() {
       const f = S.byId[id]?.fm_mhz?.[0];
       return f == null ? null : fmtMhz(f, f >= 87.5 && f <= 108 ? "wfm" : null);
     },
-    bandName: (id) => {
-      const b = info?.bands.find((x) => x.id === id);
-      return b ? bandLabel(b) : null;
-    },
+    bandName: labelOf,
+    channel: e ? channelOf(band, e.mhz) : null,
     fmt: fmtMhz,
     open: !e || !info ? null : openNow(rules, e.privacy ?? UNLISTED, "add"),
     kept,
@@ -263,7 +314,7 @@ export function NowPlaying() {
           acknowledge: null,
           receiver: x.receiver,
         });
-      else await ear.hear({ mhz: x.mhz, mode: x.mode, acknowledge: false });
+      else await ear.hear({ mhz: x.mhz, mode: x.mode, acknowledge: null });
       return true;
     } catch (err) {
       setRefusal(refusalOf(x.mhz, err));
@@ -279,17 +330,20 @@ export function NowPlaying() {
       setBusy(false);
     }
   };
+  const hearAt = (to: number, mode: string | null) =>
+    e &&
+    !busy &&
+    act(() =>
+      ear
+        .hear({ mhz: to, mode, acknowledge: null, ...squelchStep(e.mhz, to, mode) })
+        .catch((err) => setRefusal(refusalOf(to, err))),
+    );
   const step = (n: number) => {
     const to = n < 0 ? v.can.down && stepOf(e!, band, n) : v.can.up && stepOf(e!, band, n);
     if (!e || busy) return;
-    // at the band's end: said, never greyed out
-    if (to == null || to === false)
-      return setEdge({ mhz: e.mhz, text: edgeWords(n, band ? bandLabel(band) : null) });
-    act(() =>
-      ear
-        .hear({ mhz: to, mode: e.mode, acknowledge: false, ...squelchStep(e.mhz, to, e.mode) })
-        .catch((err) => setRefusal(refusalOf(to, err))),
-    );
+    // at the band's end: said in the bar's line; elsewhere it goes there, with the squelch chosen
+    if (to == null || to === false) return setEdge({ mhz: e.mhz, text: endOf(e, band, n) });
+    hearAt(to, e.mode);
   };
   // only noise here: the ear goes to the station nearest instead (the person's click)
   const toNearest = () => {
@@ -298,7 +352,7 @@ export function NowPlaying() {
     const md = (info && bandAt(info.bands, n.mhz)?.mode) || e.mode;
     act(() =>
       ear
-        .hear({ mhz: n.mhz, mode: md, acknowledge: false })
+        .hear({ mhz: n.mhz, mode: md, acknowledge: null })
         .catch((err) => setRefusal(refusalOf(n.mhz, err))),
     );
   };
@@ -324,7 +378,7 @@ export function NowPlaying() {
   const keepRx = () =>
     act(async () => {
       try {
-        const r = await keepHere(api);
+        const r = await keepHere();
         if (r.words) barSay(r.words);
       } catch (err) {
         setRefusal(refusalOf(e!.mhz, err));
@@ -392,24 +446,20 @@ export function NowPlaying() {
 
   // a frequency typed over the bar's: heard by the rules of a click (radio/hearAsk.ts), the one
   // panel asked where it needs one, what can't play said here
-  const hearTyped = (text: string) => {
+  const hearTyped = (text: string, unit: TuneUnit = "MHz") => {
     // read as Go to reads it, but whether a receiver reaches it is the server's to say, in its own
     // words: the page only offers the kHz the same digits name (a broadcast channel below 30 MHz,
-    // or where only the kHz is in reach), never taken unasked
+    // or where only the kHz is in reach), never taken unasked. Typed in kHz, a bare number is the
+    // kHz or the MHz its receivers reach (goto.ts inKhzField).
     const bands = info?.bands ?? [];
-    const g = goTo(text, [], bands);
-    setDraft(null);
+    const rxs = info?.receivers ?? [],
+      reaches = rxs.map((r) => reachOf(r.tunes_mhz));
+    const hint = unit === "kHz" ? { unit, reaches } : null;
+    const g = goTo(text, [], bands, hint);
     if (!g || !e) return;
     if ("error" in g) return barSay(g.error);
     // the kHz offered only where a receiver here reaches it; with none known, as the digits read
-    const rxs = info?.receivers ?? [];
-    const reached = rxs.length
-      ? goTo(
-          text,
-          rxs.map((r) => reachOf(r.tunes_mhz)),
-          bands,
-        )
-      : g;
+    const reached = rxs.length ? goTo(text, reaches, bands, hint) : g;
     const offer = reached?.offer;
     const khz = offer ? +(offer.mhz * 1000).toFixed(3) : 0;
     const goThere = offer ? { label: "Go there", run: () => hearTyped(`${khz}k`) } : undefined;
@@ -438,17 +488,13 @@ export function NowPlaying() {
           v1("POST", "/api/v1/radio/ear/take", { body: { take } }).catch(() => {});
         },
       },
-      { mhz: g.mhz, mode, acknowledge: false, label: f, f, name: null, kind: b?.privacy ?? null },
+      { mhz: g.mhz, mode, acknowledge: null, label: f, f, name: null, kind: b?.privacy ?? null },
     ).then(() => {
       // it plays: the offer alone
       if (offered && !spoke) barSay(offered, undefined, goThere);
     });
   };
-  // ↑ ↓ step what is heard (Shift: ten), from anywhere a control doesn't use them first (a
-  // receiver's handle keeps them for its window); Escape, where nothing else takes it, or ⌘.
-  // stops it
-  const keys = useRef(step);
-  keys.current = step;
+  // Escape, where nothing else takes it, or ⌘. stops what plays (the pairs take the arrows)
   const stopKey = useRef(stop);
   stopKey.current = stop;
   const can = useRef(v.can);
@@ -456,33 +502,9 @@ export function NowPlaying() {
   // the page's own Escape (back, in App.tsx) leaves a key this has taken
   useEffect(() => {
     const on = (k: KeyboardEvent) => {
-      const stepping = can.current.step,
-        stoppable = can.current.stop;
-      if ((!stepping && !stoppable) || k.defaultPrevented || k.ctrlKey || k.altKey) return;
-      const t = k.target as HTMLElement;
-      if (
-        (k.key === "Escape" &&
-          !k.metaKey &&
-          !t.closest?.(
-            "input, textarea, select, [contenteditable], [role=dialog], dialog, [role=menu]",
-          )) ||
-        (k.metaKey && k.key === ".")
-      ) {
-        if (!stoppable) return;
-        k.preventDefault();
-        return stopKey.current();
-      }
-      if (!stepping || k.metaKey || (k.key !== "ArrowUp" && k.key !== "ArrowDown")) return;
-      if (
-        t.closest?.(
-          "input, textarea, select, [contenteditable], [role=dialog], dialog, [role=listbox], [role=menu]",
-        )
-      )
-        return;
-      // a receiver's handle keeps ↑ ↓ for its window; Shift with them steps what you hear
-      if (!k.shiftKey && t.closest?.("[role=slider]")) return;
+      if (barKey(k, { step: false, stop: can.current.stop })?.act !== "stop") return;
       k.preventDefault();
-      keys.current((k.key === "ArrowUp" ? 1 : -1) * (k.shiftKey ? 10 : 1));
+      stopKey.current();
     };
     addEventListener("keydown", on);
     return () => removeEventListener("keydown", on);
@@ -539,38 +561,7 @@ export function NowPlaying() {
             {v.name && <span>{v.name}</span>}
             {v.name && v.freq && " · "}
             {v.freq && v.can.step && e ? (
-              // the tuner's frequency: typed over, Enter goes there, Escape leaves it as it was
-              <span className="np-f np-tune">
-                <input
-                  className="np-fin"
-                  value={draft ?? fmtMhz(e.mhz, e.mode)}
-                  inputMode="decimal"
-                  spellCheck={false}
-                  size={Math.max(4, (draft ?? fmtMhz(e.mhz, e.mode)).length)}
-                  style={{
-                    width: `${Math.max(4, (draft ?? fmtMhz(e.mhz, e.mode)).length) + 0.5}ch`,
-                  }}
-                  aria-label="Frequency in MHz: type another and press Enter"
-                  title="Type another frequency and press Enter"
-                  onFocus={(x) => x.currentTarget.select()}
-                  onChange={(x) => setDraft(x.target.value)}
-                  onBlur={() => setDraft(null)}
-                  onKeyDown={(x) => {
-                    if (x.key === "Enter") {
-                      x.preventDefault();
-                      hearTyped(x.currentTarget.value);
-                      x.currentTarget.blur();
-                    } else if (x.key === "Escape") {
-                      x.preventDefault();
-                      setDraft(null);
-                      x.currentTarget.blur();
-                    }
-                  }}
-                />
-                <span className="np-unit" aria-hidden="true">
-                  MHz
-                </span>
-              </span>
+              <TuneField {...tunerFigure(e.mhz, e.mode, e.band)} onEnter={hearTyped} />
             ) : (
               v.freq && <span className="np-f">{v.freq}</span>
             )}
@@ -623,35 +614,21 @@ export function NowPlaying() {
             </Button>
           </div>
         )}
+        {v.can.step && tune && e && (
+          <BarPairs
+            e={e}
+            t={tune}
+            ends={{
+              down: v.can.down ? null : endOf(e, band, -1),
+              up: v.can.up ? null : endOf(e, band, 1),
+            }}
+            busy={busy}
+            onStep={step}
+            onHear={(to) => hearAt(to.mhz, to.mode)}
+            onEnd={(text) => setEdge({ mhz: e.mhz, text })}
+          />
+        )}
         <div className="np-ctl">
-          {v.can.step && tune && (
-            <>
-              <Button
-                icon="down"
-                aria-label="Down one step"
-                title="Down one step (↓; Shift for ten)"
-                disabled={busy}
-                onClick={() => step(-1)}
-              />
-              <Button
-                icon="up"
-                aria-label="Up one step"
-                title="Up one step (↑; Shift for ten)"
-                disabled={busy}
-                onClick={() => step(1)}
-              />
-              <Select
-                className="np-step"
-                aria-label="Step"
-                title="How far a step goes"
-                value={String(stepNow(tune.b, tune.mode))}
-                options={stepsThere(tune.b, tune.mode).map(
-                  (o) => [o.value, o.label] as [string, string],
-                )}
-                onChange={(x) => chooseStep(tune.b, tune.mode, stepValue(x.target.value))}
-              />
-            </>
-          )}
           {loan && (
             <>
               <Button

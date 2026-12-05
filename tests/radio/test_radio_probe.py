@@ -25,6 +25,7 @@ from tests.support.wait import wait_for
 from wavescribe.config import SdrDevice
 from wavescribe.dsp.wfm import AUDIO_RATE, WfmDemodulator, iq_from_u8
 from wavescribe.radio import confirmations, ladder, probe
+from wavescribe.radio.bandplan import device_gain
 from wavescribe.radio.marking import MarkKeeper
 from wavescribe.radio.marks import Mark
 from wavescribe.radio.probe import Learnt, Prober, Target
@@ -45,6 +46,9 @@ class Dongle:
     def __init__(self, center_hz: int) -> None:
         self.config = SdrDevice("a", "SIM00001", center_hz, 20.0)
         self.load = 0.0
+
+    def gain_now(self) -> tuple[float, str | None]:  # read, not taken
+        return device_gain(self.config)
 
     def __getattr__(self, name: str) -> Any:
         raise AssertionError(f"a probe asked its dongle for {name}")

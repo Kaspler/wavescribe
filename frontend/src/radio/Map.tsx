@@ -19,6 +19,11 @@ import type { FallState, RadioReceiver } from "./data";
 import { S } from "../lib/live";
 import { isMenuKey } from "../lib/menu";
 import { useSize } from "./hooks";
+import { useDialWheel, type WheelNow } from "./dialWheel";
+import { closeLanes, laneClose, useCloseupOpen, zoomKey } from "./closeup";
+import type { Part } from "./closeupRows";
+import { Fold } from "./Fold";
+import { Funnels } from "./Funnels";
 import { Lane, type LaneLent } from "./Lane";
 import type { WalkFind } from "./look";
 import type { LaneName } from "./laneNames";
@@ -31,8 +36,6 @@ import type { MapGeo } from "./Events";
 import {
   clampView,
   DESK,
-  funnelEdge,
-  funnelPath,
   glideAt,
   inView,
   laneLayout,
@@ -41,6 +44,7 @@ import {
   panView,
   rulerEnds,
   rulerTicks,
+  type Ruler,
   type Span,
   timeLabels,
   underShortwave,
@@ -60,6 +64,7 @@ import {
   spanAt,
   travelTo,
   widthOf,
+  windowArrow,
 } from "./travel";
 import {
   bandRange,
@@ -79,7 +84,7 @@ import { bandCtx, ctxOn, markCtx } from "./CtxMenu";
 /** What is chosen; a band chosen from a receiver's menu says `with` which receiver Watch this band offers. */
 export type Sel =
   | { t: "band"; id: string; with?: string }
-  | { t: "freq"; mhz: number; mode?: string }
+  | { t: "freq"; mhz: number; mode?: string; open?: boolean }
   | { t: "rx"; id: string }
   | { t: "mark"; id: number; mhz: number }
   | null;
@@ -262,13 +267,68 @@ function useTops(targets: Record<string, number>, view: string): Record<string, 
   });
   return out;
 }
-/** How far a pinch, or Ctrl and the wheel, goes before the scale comes one step closer or farther. */
-const PINCH_PX = 40;
 /** How long a word at the zoom's ends ("As close as it goes.") stays beside it. */
 const NOTE_MS = 2500;
 /** ⇧↑ ⇧↓ on a window while nothing plays. */
 export const NOTHING_HEARD =
   "Nothing is heard just now. On a receiver's handle, ↑ ↓ move its window; ⇧↑ ⇧↓ step what you hear by ten.";
+
+/** The band names in view (`named`, and `sws`, the shortwave bands named as one), never
+ * overlapping, each as near the part of its band in view as the others allow; between the ruler's
+ * two end notes while they all fit there, else the whole height. */
+function bandLabels(
+  named: Band[],
+  sws: Band[],
+  selBand: string | null,
+  r: Ruler,
+  { H, top, bottom, ENDS }: { H: number; top: number; bottom: number; ENDS: Span },
+) {
+  const [vlo, vhi] = r.view,
+    [LO, HI] = ENDS;
+  const swAll: Band | null = sws.length
+    ? {
+        ...sws[0],
+        id: "shortwave",
+        start_mhz: Math.min(...sws.map((b) => b.start_mhz)),
+        stop_mhz: Math.max(...sws.map((b) => b.stop_mhz)),
+      }
+    : null;
+  const labBands = swAll ? [...named, swAll] : named;
+  const tight = labBands.length * 27 > H - 8;
+  const labs = labBands.map((b) => {
+    const full = selBand === b.id,
+      a = Math.max(b.start_mhz, vlo),
+      z = Math.min(b.stop_mhz, vhi);
+    return {
+      b,
+      full,
+      group: b === swAll,
+      ideal: (r.y(z) + r.y(a)) / 2,
+      h: (tight ? 19 : 24) + (full ? 15 : 0),
+    };
+  });
+  const gap = tight ? 2 : 3,
+    need = labs.reduce((t, L) => t + L.h + gap, 0);
+  const topEnd = vhi >= HI * (1 - 1e-9),
+    botEnd = vlo <= LO * (1 + 1e-9);
+  const yTop = Math.max(top, r.y(HI)),
+    yBot = Math.min(bottom, r.y(LO));
+  const ends = H > 0 && need <= yBot - yTop;
+  const labTops = H ? layout1D(labs, gap, ends ? yTop : 4, ends ? yBot : H - 4) : [];
+  return { labs, labTops, tight, ends, topEnd, botEnd };
+}
+
+/** A key that isn't the dial's to zoom with: already taken, with a modifier, or typed in a field, a
+ * dialog or a menu. */
+const notForZoom = (e: KeyboardEvent) =>
+  e.defaultPrevented ||
+  e.metaKey ||
+  e.ctrlKey ||
+  e.altKey ||
+  (e.target instanceof Element &&
+    !!e.target.closest(
+      "input, textarea, select, [contenteditable='true'], [role='dialog'], [role='menu']",
+    ));
 
 export function Dial(p: DialProps) {
   const [lzRef, { w: W, h: H }] = useSize<HTMLDivElement>();
@@ -292,6 +352,8 @@ export function Dial(p: DialProps) {
     bottom = H - D.pb,
     run = Math.max(1, bottom - top);
   const allBands = onDial(p.bands);
+  const cu = useCloseupOpen(p, allBands), // a band or a station chosen opens one
+    open = idle || ev ? null : cu.closeup;
   const shownBands = zoomed
     ? allBands.filter((b) => b.stop_mhz >= vlo && b.start_mhz <= vhi)
     : allBands;
@@ -338,7 +400,7 @@ export function Dial(p: DialProps) {
     Object.fromEntries(laid.map((l) => [l.id, l.top])),
     `${H} ${vlo} ${vhi} ${p.receivers.map((rx) => rx.id).join(" ")}`,
   );
-  const lanes = laid.map((l) => ({ ...l, top: tops[l.id] ?? l.top }));
+  const lanes = closeLanes(laid, tops, open, r.y, top, bottom);
   // each window as the view shows it: a window outside comes to a point at the edge it lies past
   const shown = (it: (typeof lanes)[number]) => inView(it.win, top, bottom);
   const selBand = p.sel?.t === "band" ? p.sel.id : null;
@@ -395,73 +457,18 @@ export function Dial(p: DialProps) {
   const whole = () => (zoomed ? setTold(null) : tell("The whole scale is in view.", true));
   const lzTop = () => lzRef.current?.getBoundingClientRect().top ?? 0;
 
-  // Ctrl and the wheel, or a pinch (Ctrl and the wheel in most browsers, a gesture in Safari),
-  // zoom around the frequency under the pointer; zoomed in, the wheel over the scale, its names,
-  // the funnels or a lane scrolls along it.
-  const live = useRef({
-    zoomed,
-    idle,
-    run,
-    zoomAt: (_dir: 1 | -1, _y: number) => {},
-    pan: (_px: number) => {},
-  });
+  // the wheel and a pinch (dialWheel.ts), as things stand at each turn
+  const live = useRef<WheelNow>({ zoomed, idle, zoomAt: () => {}, pan: () => {} });
   live.current = {
-    zoomed,
+    zoomed: zoomed || !!open,
     idle,
-    run,
-    zoomAt: (dir, y) => zoom(dir, r.mhz(y - lzTop())),
-    pan: (px) => setView((v) => panView(ENDS, v, (px / run) * Math.log(vhi / vlo))),
+    zoomAt: (dir, y) => (open ? open.zoom(dir) : zoom(dir, r.mhz(y - lzTop()))),
+    pan: (px) =>
+      open
+        ? open.pan(px / run)
+        : setView((v) => panView(ENDS, v, (px / run) * Math.log(vhi / vlo))),
   };
-  useEffect(() => {
-    const el = lzRef.current;
-    if (!el) return;
-    let acc = 0,
-      last = 0,
-      cool = 0,
-      base = 1;
-    const onWheel = (e: WheelEvent) => {
-      const L = live.current;
-      if (L.idle) return;
-      const dy = e.deltaY * (e.deltaMode === 1 ? 16 : e.deltaMode === 2 ? 400 : 1);
-      if (e.ctrlKey) {
-        e.preventDefault();
-        const now = performance.now();
-        if (now - last > 300) acc = 0;
-        last = now;
-        acc += dy;
-        if (now < cool || Math.abs(acc) < PINCH_PX) return;
-        L.zoomAt(acc < 0 ? 1 : -1, e.clientY);
-        acc = 0;
-        cool = now + 180;
-        return;
-      }
-      // over the scale or a lane alike, the wheel scrolls the scale (a receiver moves by its handle)
-      if (!L.zoomed) return;
-      e.preventDefault();
-      L.pan(-dy);
-    };
-    type Gesture = Event & { scale: number; clientY: number };
-    const start = (e: Event) => {
-      e.preventDefault();
-      base = 1;
-    };
-    const change = (e: Event) => {
-      e.preventDefault();
-      const g = e as Gesture,
-        k = g.scale / base;
-      if (live.current.idle || (k < 1.5 && k > 1 / 1.5)) return;
-      live.current.zoomAt(k > 1 ? 1 : -1, g.clientY);
-      base = g.scale;
-    };
-    el.addEventListener("wheel", onWheel, { passive: false });
-    el.addEventListener("gesturestart", start);
-    el.addEventListener("gesturechange", change);
-    return () => {
-      el.removeEventListener("wheel", onWheel);
-      el.removeEventListener("gesturestart", start);
-      el.removeEventListener("gesturechange", change);
-    };
-  }, []);
+  useDialWheel(lzRef, live);
 
   // Zoomed in, dragging the scale (not a handle or a mark) scrolls along it, and two fingers on a
   // touch screen pinch it; a press that doesn't move still chooses the band there.
@@ -481,7 +488,7 @@ export function Dial(p: DialProps) {
         return;
       }
     }
-    if (!zoomed) return;
+    if (!zoomed || open) return; // the scale stays put while a close-up is open
     (e.currentTarget as HTMLElement).setPointerCapture(e.pointerId);
     pan.current = { pid: e.pointerId, y0: e.clientY, v0: vw, moved: false };
   };
@@ -536,22 +543,12 @@ export function Dial(p: DialProps) {
   // + − and 0 anywhere on the screen, never while typing in a field or in a dialog
   const keyZoom = useRef((_e: KeyboardEvent) => {});
   keyZoom.current = (e) => {
-    const t = e.target as HTMLElement | null;
-    if (
-      idle ||
-      e.defaultPrevented ||
-      e.metaKey ||
-      e.ctrlKey ||
-      e.altKey ||
-      t?.closest?.(
-        "input, textarea, select, [contenteditable='true'], [role='dialog'], [role='menu']",
-      )
-    )
-      return;
-    if (e.key === "+" || e.key === "=") zoom(1);
-    else if (e.key === "-" || e.key === "_") zoom(-1);
-    else if (e.key === "0") whole();
-    else return;
+    // they zoom what you look at: the close-up while one is open (the scale stays), else the scale
+    const k = idle || notForZoom(e) ? null : zoomKey(e.key, !!open);
+    if (!k) return;
+    if ("part" in k) open?.zoom(k.part);
+    else if (k.scale) zoom(k.scale);
+    else whole();
     e.preventDefault();
   };
   useEffect(() => {
@@ -618,8 +615,8 @@ export function Dial(p: DialProps) {
       e.preventDefault();
       return p.onSel({ t: "rx", id: rx.id });
     }
-    // ⇧↑ ⇧↓ step what you hear by ten (the listening bar takes them), not the window
-    if (e.shiftKey && (e.key === "ArrowUp" || e.key === "ArrowDown")) {
+    // ⇧↑ ⇧↓ (ten steps) and ⌥↑ ⌥↓ (the next signal) are the listening bar's, not the window's
+    if (windowArrow(e) === "bar") {
       if (!p.ear) {
         e.preventDefault();
         toast(NOTHING_HEARD);
@@ -642,11 +639,12 @@ export function Dial(p: DialProps) {
 
   // dragging a lane's picture scrolls the scale, zoomed in, as dragging the scale does; the
   // receiver moves by its handle
-  const lanePan0 = useRef<{ v0: View | null } | null>(null);
+  const lanePan0 = useRef<{ v0: View | null; p0: Part | null } | null>(null);
   const onLanePan = (dy: number, done: boolean) => {
-    if (!zoomed) return;
-    lanePan0.current ??= { v0: vw };
-    setView(panView(ENDS, lanePan0.current.v0, (dy / run) * Math.log(vhi / vlo)));
+    if (!zoomed && !open) return;
+    lanePan0.current ??= { v0: vw, p0: open?.shown ?? null };
+    if (open) open.pan(dy / run, lanePan0.current.p0);
+    else setView(panView(ENDS, lanePan0.current.v0, (dy / run) * Math.log(vhi / vlo)));
     if (done) {
       lanePan0.current = null;
       tell(viewWords(ENDS, vw));
@@ -659,38 +657,13 @@ export function Dial(p: DialProps) {
   // to show its metre bands; at 2 times those, and the rest of HF from 4 times (scale.ts unnamed)
   const z = vw?.z ?? 1;
   const dim = (b: Band) => unnamed(b.id, z, selBand);
-  const named = shownBands.filter((b) => !dim(b));
-  const sws = shownBands.filter((b) => underShortwave(b.id, z));
-  const swAll: Band | null = sws.length
-    ? {
-        ...sws[0],
-        id: "shortwave",
-        start_mhz: Math.min(...sws.map((b) => b.start_mhz)),
-        stop_mhz: Math.max(...sws.map((b) => b.stop_mhz)),
-      }
-    : null;
-  const labBands = swAll ? [...named, swAll] : named;
-  const tight = labBands.length * 27 > H - 8;
-  const labs = labBands.map((b) => {
-    const full = selBand === b.id,
-      a = Math.max(b.start_mhz, vlo),
-      z = Math.min(b.stop_mhz, vhi);
-    return {
-      b,
-      full,
-      group: b === swAll,
-      ideal: (r.y(z) + r.y(a)) / 2,
-      h: (tight ? 19 : 24) + (full ? 15 : 0),
-    };
-  });
-  const gap = tight ? 2 : 3,
-    need = labs.reduce((t, L) => t + L.h + gap, 0);
-  const topEnd = vhi >= HI * (1 - 1e-9),
-    botEnd = vlo <= LO * (1 + 1e-9);
-  const yTop = Math.max(top, r.y(HI)),
-    yBot = Math.min(bottom, r.y(LO));
-  const ends = H > 0 && need <= yBot - yTop;
-  const labTops = H ? layout1D(labs, gap, ends ? yTop : 4, ends ? yBot : H - 4) : [];
+  const { labs, labTops, tight, ends, topEnd, botEnd } = bandLabels(
+    shownBands.filter((b) => !dim(b)),
+    shownBands.filter((b) => underShortwave(b.id, z)),
+    selBand,
+    r,
+    { H, top, bottom, ENDS },
+  );
 
   // handles that would sit on each other step aside
   const tabX: number[] = [];
@@ -849,14 +822,14 @@ export function Dial(p: DialProps) {
               type="button"
               aria-label="Zoom out"
               title="Farther: more of the scale. Also the − key, Ctrl and the wheel, or a pinch."
-              onClick={() => zoom(-1)}
+              onClick={() => (open ? open.zoom(-1) : zoom(-1))}
             >
               <Icon name="minus" size={13} aria-hidden="true" />
             </button>
             <button
               type="button"
               className="rd-zv"
-              onClick={whole}
+              onClick={() => (open ? open.zoom(0) : whole())}
               aria-label={
                 zoomed
                   ? `${vw!.z} times closer. Back to the whole scale`
@@ -874,7 +847,7 @@ export function Dial(p: DialProps) {
               type="button"
               aria-label="Zoom in"
               title="Closer, around the band chosen. Also the + key, Ctrl and the wheel, or a pinch."
-              onClick={() => zoom(1)}
+              onClick={() => (open ? open.zoom(1) : zoom(1))}
             >
               <Icon name="plus" size={13} aria-hidden="true" />
             </button>
@@ -891,7 +864,23 @@ export function Dial(p: DialProps) {
           lanes.map((it) => {
             const i = p.receivers.findIndex((x) => x.id === it.id),
               rx = p.receivers[i],
-              s = span(rx);
+              win = span(rx),
+              cu1 = open?.rx === rx.id ? open : null,
+              s: Span = cu1 ? [cu1.shown.lo, cu1.shown.hi] : win;
+            if (it.folded)
+              return (
+                <Fold
+                  key={rx.id}
+                  id={rx.id}
+                  colour={p.colours[rx.id]}
+                  span={win}
+                  words={p.jobs[rx.id].words}
+                  top={it.top}
+                  h={it.h}
+                  w={LW}
+                  onOpen={cu.close}
+                />
+              );
             const ear =
               p.ear && p.ear.rx === rx.id && p.ear.mhz >= s[0] && p.ear.mhz <= s[1] ? p.ear : null;
             return (
@@ -900,7 +889,8 @@ export function Dial(p: DialProps) {
                 id={rx.id}
                 colour={p.colours[rx.id]}
                 span={s}
-                centre={(s[0] + s[1]) / 2}
+                centre={(win[0] + win[1]) / 2}
+                close={cu1 && laneClose(cu1, p.jobs[rx.id])}
                 top={it.top}
                 h={it.h}
                 w={LW}
@@ -939,44 +929,7 @@ export function Dial(p: DialProps) {
               />
             );
           })}
-        {!ev && (
-          <svg className="rd-funnels" aria-hidden="true" width={W} height={H}>
-            <defs>
-              {lanes.map((it) => {
-                const c = p.colours[it.id];
-                return (
-                  <linearGradient key={it.id} id={`rd-fg-${it.id}`} x1="0" x2="1" y1="0" y2="0">
-                    <stop offset="0" style={{ stopColor: c, stopOpacity: 0.07 }} />
-                    <stop offset="0.75" style={{ stopColor: c, stopOpacity: 0.22 }} />
-                    <stop offset="1" style={{ stopColor: c, stopOpacity: 0.5 }} />
-                  </linearGradient>
-                );
-              })}
-            </defs>
-            {lanes.map((it) => {
-              const c = p.colours[it.id],
-                w = shown(it),
-                b1 = w.top,
-                b2 = w.top + w.height;
-              return (
-                <g key={it.id}>
-                  <path
-                    d={funnelPath(LW, xr, it.top, it.top + it.h, b1, b2)}
-                    fill={`url(#rd-fg-${it.id})`}
-                  />
-                  <path
-                    d={funnelEdge(LW, xr, it.top, b1)}
-                    style={{ fill: "none", stroke: c, strokeOpacity: 0.55 }}
-                  />
-                  <path
-                    d={funnelEdge(LW, xr, it.top + it.h, b2)}
-                    style={{ fill: "none", stroke: c, strokeOpacity: 0.55 }}
-                  />
-                </g>
-              );
-            })}
-          </svg>
-        )}
+        {!ev && <Funnels w={W} h={H} x0={LW} x1={xr} colours={p.colours} lanes={lanes} />}
         <div
           className={`rd-ruler${!idle && p.sweep?.length ? " looking" : ""}`}
           style={{ left: xr }}

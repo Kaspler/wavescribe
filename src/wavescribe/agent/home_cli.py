@@ -92,15 +92,15 @@ def own_url() -> str:
 
 
 def ask(client: Any, method: str, path: str, body: Any = None) -> Any:
-    """The server's JSON answer. A change (POST), and anything the page's settings answer
-    (``/api/manage/``) or the API (``/api/v1/``, as the person on this machine), goes with the
-    page's header. Raises ``Refused`` with the server's reason, or ``NotReached``."""
+    """The server's JSON answer. Every request but a read of the feed (``/feed/v1``) asks the
+    API as the person on this machine, with the page's header. Raises ``Refused`` with the
+    server's reason, or ``NotReached``."""
     import json
 
     from wavescribe.agent.client import Refused, Unreachable
 
     try:
-        control = method != "GET" or path.startswith(("/api/manage/", "/api/v1/"))
+        control = method != "GET" or not path.startswith("/feed/")
         try:
             with client.open(method, path, body=body, control=control) as resp:
                 return json.loads(resp.read())

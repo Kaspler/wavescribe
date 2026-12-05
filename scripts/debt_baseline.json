@@ -38,7 +38,7 @@
     "src/wavescribe/radio/keeper.py": 23,
     "src/wavescribe/radio/ladder.py": 7,
     "src/wavescribe/radio/live.py": 9,
-    "src/wavescribe/radio/look.py": 7,
+    "src/wavescribe/radio/look.py": 4,
     "src/wavescribe/radio/marking.py": 8,
     "src/wavescribe/radio/offers.py": 1,
     "src/wavescribe/radio/plan.py": 13,
@@ -61,17 +61,16 @@
     "src/wavescribe/terms.py": 2,
     "src/wavescribe/token_cli.py": 4,
     "src/wavescribe/trials.py": 4,
-    "src/wavescribe/web/api.py": 26,
+    "src/wavescribe/web/api.py": 21,
     "src/wavescribe/web/digest.py": 1,
     "src/wavescribe/web/feed.py": 6,
-    "src/wavescribe/web/server.py": 17,
+    "src/wavescribe/web/server.py": 16,
     "src/wavescribe/web/v1/core.py": 11,
     "src/wavescribe/web/v1/digests.py": 9,
     "src/wavescribe/web/v1/find.py": 1,
     "src/wavescribe/web/v1/heard.py": 3,
     "src/wavescribe/web/v1/jobs.py": 3,
     "src/wavescribe/web/v1/journey.py": 1,
-    "src/wavescribe/web/v1/parity.py": 2,
     "src/wavescribe/web/v1/plan.py": 3,
     "src/wavescribe/web/v1/radio.py": 6,
     "src/wavescribe/web/v1/settings.py": 3,
@@ -241,8 +240,7 @@
       "radio/List.tsx",
       "radio/Panel.tsx",
       "radio/Screen.tsx",
-      "radio/caught.ts",
-      "radio/data.ts"
+      "radio/caught.ts"
     ],
     "frontend/tests/radioCheckPath.test.mjs": [
       "lib/api-types.ts",
@@ -274,7 +272,6 @@
       "radio/Map.tsx",
       "radio/Panel.tsx",
       "radio/Screen.tsx",
-      "radio/data.ts",
       "radio/eventMap.ts"
     ],
     "frontend/tests/radioFirstNotes.test.mjs": [
@@ -346,7 +343,6 @@
       "radio/Panel.tsx",
       "radio/PlanSheet.tsx",
       "radio/Screen.tsx",
-      "radio/data.ts",
       "radio/marks.ts",
       "radio/radio.css"
     ],
@@ -411,7 +407,6 @@
       "components/nowPlaying.css"
     ],
     "frontend/tests/radioParity.test.mjs": [
-      "components/NowPlaying.tsx",
       "radio/AchievementNote.tsx",
       "radio/GoToField.tsx",
       "radio/List.tsx",
@@ -456,7 +451,6 @@
       "radio/RxMenu.tsx",
       "radio/Screen.tsx",
       "radio/SetupLink.tsx",
-      "radio/data.ts",
       "radio/radio.css"
     ],
     "frontend/tests/radioScale.test.mjs": [
@@ -586,7 +580,6 @@
     ],
     "frontend/tests/shortcuts.test.mjs": [
       "App.tsx",
-      "components/NowPlaying.tsx",
       "radio/HearDetails.tsx",
       "radio/Map.tsx",
       "radio/goto.ts"
@@ -658,14 +651,6 @@
       "lib/router.ts",
       "manage/Manage.tsx"
     ],
-    "tests/web/test_page_routes_exist.py": [
-      "*",
-      "lib/http.ts",
-      "radio/data.ts",
-      "radio/found.ts",
-      "radio/loan.ts",
-      "radio/marks.ts"
-    ],
     "tests/web/test_route_literals.py": [
       "*"
     ]
@@ -712,7 +697,7 @@
   "page Any": {
     "frontend/src/components/MuteMenu.tsx": 3,
     "frontend/src/journey/Journey.tsx": 7,
-    "frontend/src/lib/http.ts": 8,
+    "frontend/src/lib/http.ts": 4,
     "frontend/src/manage/AlertRules.tsx": 34,
     "frontend/src/manage/FeedApi.tsx": 2,
     "frontend/src/manage/Internet.tsx": 2,
@@ -733,7 +718,7 @@
     "frontend/src/radio/setup/Gone.tsx": 2,
     "frontend/src/radio/setup/MySetup.tsx": 5,
     "frontend/src/radio/setup/OneByOne.tsx": 8,
-    "frontend/src/radio/setup/ReceiverParts.tsx": 10,
+    "frontend/src/radio/setup/ReceiverParts.tsx": 9,
     "frontend/src/reading/ruleMutes.ts": 3,
     "frontend/src/shell/Earlier.tsx": 1,
     "frontend/src/shell/InternetPage.tsx": 15,
@@ -742,7 +727,7 @@
   },
   "one home: page requests": {},
   "one home: API routes": {
-    "src/wavescribe/web/server.py": 18
+    "src/wavescribe/web/server.py": 14
   },
   "one home: files written whole": {
     "src/wavescribe/radio/tuners.py": 1,

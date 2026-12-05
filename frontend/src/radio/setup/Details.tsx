@@ -13,6 +13,7 @@ import { type Band, watchListensWords } from "../../manage/bands";
 import type { Receiver } from "../../manage/dial";
 import { ScanProgress } from "../../manage/Radio";
 import { watchOf } from "../../manage/Receivers";
+import { learnOwnSignals } from "../data";
 import { ignoredWords, parseMarks } from "../marks";
 import { SCALE } from "./model";
 import {
@@ -25,7 +26,6 @@ import {
   StatusTags,
   TuningFields,
   WidthFields,
-  learnOwnSignals,
   useTuning,
 } from "./ReceiverParts";
 import {

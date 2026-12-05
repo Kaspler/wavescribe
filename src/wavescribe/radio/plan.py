@@ -1,7 +1,7 @@
 # SPDX-License-Identifier: Apache-2.0
 """Stations you can add from here: after a look around, or later from everything heard, which
 finds the receivers plugged in here can write at once, and a plan for them
-(``GET /api/manage/radio/plan``; ``POST`` adds a choice).
+(``GET /api/v1/radio/plan``; ``POST`` adds a choice).
 
 A find is a frequency of the heard list (radio/catalog.py). Everything that proposes stations
 (this plan and its *Start with these*, ``radio plan`` and its ``--add``, v1's follow, a headless
@@ -862,7 +862,7 @@ def _group_names() -> dict[str, str]:
 def view(
     app: Any, query: Mapping[str, Any], *, classes: frozenset[str] | None = None
 ) -> dict[str, Any]:
-    """``GET /api/manage/radio/plan``: what was found and the plan for it. From the last look
+    """``GET /api/v1/radio/plan``: what was found and the plan for it. From the last look
     around's finds (heard since it started), or everything heard with ``all``, or when there
     was no look since Wavescribe started. ``finds`` (ids) asks the plan for that choice instead
     of the proposal, changing nothing. ``classes``: only finds of these kinds of radio (an API
@@ -1042,10 +1042,9 @@ def _shorts(
 def keep(  # noqa: C901 - every refusal of following the finds, each with its own code
     app: Any, body: Mapping[str, Any], *, kinds: Collection[str] | None = None
 ) -> dict[str, Any]:
-    """``POST /api/manage/radio/plan``: follow the finds chosen (``finds``), each in the language
-    given for it (``languages``: id -> BCP-47; else ``_on_air``); ``acknowledge``, a list of
-    kinds of radio that ask first, is the person confirming, as they follow them, that they may
-    listen to those kinds (kept for each kind, ``by``: the page or the CLI). Refused as a whole
+    """``POST /api/v1/radio/plan``: follow the finds chosen (``finds``), each in the language
+    given for it (``languages``: id -> BCP-47; else ``_on_air``). A kind of radio that asks
+    first is confirmed by its own call beforehand (radio/confirmations.py). Refused as a whole
     while listening is paused (``paused``), while a look around runs (``looking``), for a find
     not heard here (``unknown_find``), and with ``plan`` when the plan changed since
     (``changed``, with the plan as it stands).
@@ -1066,17 +1065,6 @@ def keep(  # noqa: C901 - every refusal of following the finds, each with its ow
     chosen = _ids(body.get("finds"))
     if not chosen:
         raise RadioError("Choose at least one find to add.", "no_finds")
-    ack = body.get("acknowledge") or []
-    if not isinstance(ack, list) or any(
-        not isinstance(c, str) or c not in bandplan.POLICIES or not asks_first(c) for c in ack
-    ):
-        raise RadioError(
-            "acknowledge is a list of the kinds of radio that ask first "
-            "(utility, private) that you confirm.",
-            "bad_acknowledge",
-        )
-    for c in dict.fromkeys(ack):  # the person's own act, at the moment they follow them
-        app.confirm_listen(c, "cli" if body.get("by") == "cli" else "page")
     languages = body.get("languages") or {}
     if not isinstance(languages, dict) or not all(
         isinstance(k, str) and isinstance(v, str) for k, v in languages.items()

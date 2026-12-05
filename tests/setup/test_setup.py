@@ -492,7 +492,7 @@ def test_the_time_zone_says_where_the_mac_is_before_its_region_setting(
     def where() -> tuple[list[dict], dict | None, str, str]:
         """The suggestions, and the band plan the Radio tab shows and where it came from."""
         w = ok(node, "GET", "/where")
-        status, radio = node.call("GET", "/api/manage/radio")
+        status, radio = node.call("GET", "/api/v1/radio")
         assert status == 200 and radio["region_source"] == w["region_source"]
         return w["suggestions"], w["suggestion"], radio["region"], w["region_source"]
 

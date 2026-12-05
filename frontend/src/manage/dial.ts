@@ -36,7 +36,7 @@ export function bandAt<B extends DialBand>(bands: B[], mhz: number): B | null {
 /** A receiver's edges, [lo, hi] in MHz, as `span_mhz` gives them. */
 export type Span = [number, number];
 
-/** A receiver as `/api/manage/radio` and `/api/v1/receivers` give it, where it is set; the
+/** A receiver as `/api/v1/radio` and `/api/v1/receivers` give it, where it is set; the
  * fields this page doesn't decide on pass through. */
 export interface Receiver {
   id: string;

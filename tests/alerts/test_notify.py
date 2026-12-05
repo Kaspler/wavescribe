@@ -601,7 +601,7 @@ def test_a_stream_here_says_turned_off_and_closing_it_brings_wavescribe_back(
         assert off.status == 200
         assert off.next("status")["notifier"] == "none"
         assert node.call("GET", "/api/hello")[1]["notifier"] == "none"
-        assert node.call("GET", "/api/manage/status")[1]["notifier"] == "none"  # Health says so
+        assert node.call("GET", "/api/v1/health")[1]["notifier"] == "none"  # Health says so
         status, body = node.call("POST", "/api/v1/notify/test")
         assert status == 200
         assert body == {
@@ -611,7 +611,7 @@ def test_a_stream_here_says_turned_off_and_closing_it_brings_wavescribe_back(
         assert actions.calls == []  # nothing posted another way
         off.close()
         wait_for(lambda: node.app.notifier.who == "server")
-        assert node.call("GET", "/api/manage/status")[1]["notifier"] == "server"
+        assert node.call("GET", "/api/v1/health")[1]["notifier"] == "server"
         assert node.call("POST", "/api/v1/notify/test")[1] == {"shown_by": "server"}
         assert len(actions.calls) == 1
     finally:

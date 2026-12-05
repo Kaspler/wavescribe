@@ -4,6 +4,7 @@
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { test } from "node:test";
+import { elements, page, render, text } from "./render.mjs";
 import { History } from "../src/radio/history.ts";
 import {
   MAX_ROWS,
@@ -69,7 +70,7 @@ test("a level is read between the two nearest bins, and nowhere outside the row"
   assert.equal(levelAt({ ...r, level: new Uint8Array(0) }, 92), null);
 });
 
-// -- the server's waterfall: GET /api/manage/radio/receivers/<id>/waterfall ---------------------
+// -- the server's waterfall: GET /api/v1/receivers/<id>/waterfall ---------------------------------
 
 /** A line of `n` bytes at `base`, with `peak` at bin `at`, as base64. */
 const line = (n = 1024, base = 40, at = 600, peak = 80) => {
@@ -443,4 +444,357 @@ test("a lane's caption and names keep 4.5:1 whatever the waterfall draws behind 
   for (const sel of [".rd-cap", ".rd-tname"])
     assert.match(rule(sel), /background: var\(--rd-back\)/, sel);
   assert.doesNotMatch(rule(".rd-cap"), /text-shadow/);
+});
+
+test("a close-up's rows: decoded as the waterfall's, 255 no value, kept by time and capped", async () => {
+  const { CloseupRows, closeupFall, CLOSEUP_KEEP } = await import("../src/radio/closeupRows.ts");
+  const b64 = (bytes) => btoa(String.fromCharCode(...bytes));
+  const answer = {
+    receiver: "a",
+    lo_hz: 5_900_000,
+    hi_hz: 6_200_000,
+    bins: 4,
+    bin_hz: 75_000,
+    floor_db: -120,
+    step_db: 0.5,
+    rows: [
+      [10, b64([0, 40, 255, 0])],
+      [10.5, b64([0, 0, 120, 0])],
+      [10.4, b64([1, 1, 1, 1])], // older than the one before it: left out
+      [11, "not base64!"],
+    ],
+  };
+  const f = closeupFall(answer);
+  assert.deepEqual(
+    f.rows.map((r) => r.t),
+    [10, 10.5],
+  );
+  assert.deepEqual([f.rows[0].lo, f.rows[0].hi], [5.9, 6.2]);
+  // 255 is no value: drawn as nothing, never a level
+  assert.equal(levelAt(f.rows[0], 6.1125), null);
+  assert.ok(levelAt(f.rows[1], 6.1125) > levelAt(f.rows[1], 5.9375));
+  // kept by time: the next ask goes on from the last row, a row seen twice is kept once
+  const kept = new CloseupRows();
+  kept.add(f.rows);
+  kept.add(
+    closeupFall({
+      ...answer,
+      rows: [
+        [10.5, b64([0, 0, 0, 0])],
+        [11, b64([0, 0, 0, 0])],
+      ],
+    }).rows,
+  );
+  assert.deepEqual(
+    kept.rows.map((r) => r.t),
+    [10, 10.5, 11],
+  );
+  assert.equal(kept.since, 11);
+  // at most ten minutes, and at most 2 MB however short the time
+  assert.deepEqual(CLOSEUP_KEEP, { seconds: 600, bytes: 2 * 1024 * 1024 });
+  kept.add(closeupFall({ ...answer, rows: [[700, b64([0, 0, 0, 0])]] }).rows);
+  assert.deepEqual(
+    kept.rows.map((r) => r.t),
+    [700],
+  );
+  const wide = new CloseupRows();
+  const line = b64(new Array(1024).fill(7));
+  const many = Array.from({ length: 3000 }, (_, i) => [1000 + i * 0.01, line]);
+  wide.add(closeupFall({ ...answer, bins: 1024, rows: many }).rows);
+  assert.ok(wide.bytes <= CLOSEUP_KEEP.bytes, String(wide.bytes));
+  assert.equal(wide.rows.at(-1).t, many.at(-1)[0]);
+  // folded: nothing kept
+  wide.clear();
+  assert.deepEqual([wide.rows.length, wide.since, wide.bytes], [0, null, 0]);
+});
+
+test("a close-up is asked once a second from its last row, and not at all folded or hidden", async () => {
+  const { CloseupLook, CLOSEUP_MS } = await import("../src/radio/closeupRows.ts");
+  assert.equal(CLOSEUP_MS, 1000);
+  const b64 = (bytes) => btoa(String.fromCharCode(...bytes));
+  const asked = [];
+  let t = 10;
+  const get = async (rx, query) => {
+    asked.push([rx, { ...query }]);
+    t += 1;
+    return {
+      lo_hz: 5.9e6,
+      hi_hz: 6.2e6,
+      bins: 2,
+      step_db: 0.5,
+      floor_db: -120,
+      rows: [[t, b64([0, 9])]],
+    };
+  };
+  const look = new CloseupLook("a", { lo: 5.9, hi: 6.2 }, 2000);
+  await look.ask(get);
+  await look.ask(get);
+  // the first ask has no `since` (the server sends its last 30 s); then each goes on from the last
+  // row; `bins` is the lane's height in device pixels, at most 1024
+  assert.deepEqual(asked, [
+    ["a", { lo: 5.9, hi: 6.2, bins: 1024 }],
+    ["a", { lo: 5.9, hi: 6.2, bins: 1024, since: 11 }],
+  ]);
+  assert.deepEqual(
+    look.kept.rows.map((r) => r.t),
+    [11, 12],
+  );
+  // a hidden page asks nothing; a folded close-up asks nothing and keeps nothing
+  assert.equal(await look.ask(get, true), false);
+  look.fold();
+  assert.equal(await look.ask(get), false);
+  assert.equal(asked.length, 2);
+  assert.equal(look.kept.rows.length, 0);
+  assert.equal(new CloseupLook("a", { lo: 5.9, hi: 6.2 }, 300.4).bins, 300);
+  // never under the route's 64; a new lane height keeps the rows and goes on from the last
+  assert.equal(new CloseupLook("a", { lo: 5.9, hi: 6.2 }, 40).bins, 64);
+  const tall = new CloseupLook("a", { lo: 5.9, hi: 6.2 }, 300);
+  await tall.ask(get);
+  tall.resize(500);
+  await tall.ask(get);
+  assert.deepEqual(
+    [asked.at(-1)[1].bins, asked.at(-1)[1].since, tall.kept.rows.length],
+    [500, 13, 2],
+  );
+});
+
+test("a refused close-up says why and is asked again only every 10 s", async () => {
+  const { CloseupLook, CLOSEUP_REFUSED_MS } = await import("../src/radio/closeupRows.ts");
+  const refusal = (status, message) => Object.assign(new Error(message), { status });
+  for (const status of [409, 403]) {
+    let asked = 0;
+    const look = new CloseupLook("a", { lo: 5.9, hi: 6.2 }, 300);
+    const no = async () => (asked++, Promise.reject(refusal(status, "Nothing runs on A.")));
+    await assert.rejects(look.ask(no, false, 0));
+    assert.equal(look.refused, "Nothing runs on A.");
+    assert.equal(await look.ask(no, false, CLOSEUP_REFUSED_MS - 1), false);
+    // then again (a station started there, the kind allowed): a good answer clears it
+    assert.equal(await look.ask(async () => (asked++, {}), false, CLOSEUP_REFUSED_MS), true);
+    assert.deepEqual([asked, look.refused, CLOSEUP_REFUSED_MS], [2, null, 10000]);
+  }
+  const blip = new CloseupLook("a", { lo: 5.9, hi: 6.2 }, 300);
+  await assert.rejects(blip.ask(() => Promise.reject(refusal(502, "Bad gateway"))));
+  assert.equal(blip.refused, null);
+});
+
+test("a close-up's fine rows are drawn over the recent part, clear elsewhere, a line where they start", async () => {
+  const { finePicture, FINE_ROW_S } = await import("../src/radio/closeupRows.ts");
+  const { timeMap } = await import("../src/radio/scale.ts");
+  const lut = new Uint8ClampedArray(256 * 3).map((_, i) => Math.floor(i / 3));
+  const row = (t, level, none) => ({
+    t,
+    centre: 6.05,
+    lo: 5.9,
+    hi: 6.2,
+    level: Uint8Array.from(level),
+    ...(none ? { none: Uint8Array.from(none) } : {}),
+  });
+  // two slots a row: 5.9–6.05 low, 6.05–6.2 high
+  const rows = [row(100, [10, 200]), row(100.5, [20, 210]), row(101, [30, 0], [0, 1])];
+  const tm = timeMap(200),
+    now = 101;
+  const pic = finePicture(rows, tm, now, { lo: 5.9, hi: 6.2 }, 200, 4, 1, lut);
+  assert.equal(FINE_ROW_S, 0.5);
+  const px = (x, y) => [...pic.data.subarray((y * 200 + x) * 4, (y * 200 + x) * 4 + 4)];
+  // the newest column: its top (high slot) has no value, so it is clear; the bottom has its level
+  assert.equal(px(199, 0)[3], 0);
+  assert.deepEqual(px(199, 3), [30, 30, 30, 255]);
+  // a second back: the first row's level, top and bottom
+  const x1 = Math.floor(tm.x(1.2));
+  assert.deepEqual([px(x1, 0)[0], px(x1, 3)[0]], [200, 10]);
+  // older than the fine rows: clear, the coarse waterfall shows through
+  assert.equal(px(Math.floor(tm.x(5)), 2)[3], 0);
+  // where they start: a row stands for the half second before its time
+  assert.equal(pic.start, tm.x(1.5));
+  assert.equal(finePicture([], tm, now, { lo: 5.9, hi: 6.2 }, 200, 4, 1, lut).start, null);
+});
+
+test("in a close-up, the pointer and a click land on the nearest step", async () => {
+  const { closeupFor, closeView } = await import("../src/radio/closeup.ts");
+  const sw = {
+    id: "sw-49m",
+    name: "49 m",
+    start_mhz: 5.9,
+    stop_mhz: 6.2,
+    mode: "am",
+    step_khz: 5,
+    channels_mhz: [],
+    tunable: true,
+  };
+  const pmr = {
+    id: "pmr446",
+    name: "Walkie-talkies",
+    start_mhz: 446.0,
+    stop_mhz: 446.2,
+    mode: "nfm",
+    step_khz: 12.5,
+    channels_mhz: Array.from({ length: 16 }, (_, i) => +(446.00625 + 0.0125 * i).toFixed(5)),
+    tunable: true,
+  };
+  const view = (band, span) =>
+    closeView(
+      closeupFor([{ id: "a", span_mhz: span }], { band }, [band]),
+      [band],
+      () => {},
+      () => {},
+    );
+  const a = view(sw, [5.2, 7.6]);
+  assert.equal(a.snap(6.0312), 6.03);
+  assert.equal(a.snap(6.0338), 6.035);
+  // never past the part shown
+  assert.equal(a.snap(6.3), 6.2);
+  // where the band's own step is its channels, the nearest channel
+  assert.equal(view(pmr, [445, 447.4]).snap(446.04), 446.04375);
+  // round a station with no band: where the pointer is
+  const s = closeupFor([{ id: "f", span_mhz: [92, 94.4] }], { mhz: 94.3 }, []);
+  assert.equal(
+    closeView(
+      s,
+      [],
+      () => {},
+      () => {},
+    ).snap(94.2345),
+    94.2345,
+  );
+});
+
+test("past the window's edge a close-up is empty, says so, and offers to move the receiver", async () => {
+  const { closeupFor, closeView, closeEdges, laneClose } = await import("../src/radio/closeup.ts");
+  const { CloseEdges } = await page("radio/CloseHead.tsx");
+  const band = (id, name, start_mhz, stop_mhz) => ({
+    id,
+    name,
+    start_mhz,
+    stop_mhz,
+    tunable: true,
+    channels_mhz: [],
+  });
+  const B41 = band("sw-41m", "Shortwave 41 m", 7.2, 7.45);
+  const moved = [];
+  const c = closeupFor([{ id: "a", span_mhz: [5.0, 7.4] }], { band: B41 }, [B41]);
+  const v = closeView(
+    c,
+    [B41],
+    () => {},
+    () => {},
+    (rx, mhz) => moved.push([rx, mhz]),
+  );
+  // the edge at 7.4 MHz, 100 px down a 500 px lane; above it, outside
+  assert.deepEqual(closeEdges(c, 500), [
+    { mhz: 7.4, y: 100, outside: [0, 100], words: "A's window ends at 7400 kHz" },
+  ]);
+  const m = render(CloseEdges, { close: laneClose(v, { words: "free", movable: true }), h: 500 });
+  assert.match(text(m), /Outside A's window/);
+  assert.match(text(m), /A's window ends at 7400 kHz/);
+  const [b] = elements(m, "button");
+  assert.ok(b, "a Move button");
+  assert.match(text(m), /Move A to take in all of Shortwave 41 m/);
+  v.move();
+  assert.deepEqual(moved, [["a", 7.325]]);
+  // a receiver that can't move now: no button; a band inside the window: no edge
+  assert.equal(
+    elements(
+      render(CloseEdges, { close: laneClose(v, { words: "free", movable: false }), h: 500 }),
+      "button",
+    ).length,
+    0,
+  );
+  const inside = closeupFor([{ id: "a", span_mhz: [5.0, 7.6] }], { band: B41 }, [B41]);
+  assert.deepEqual(closeEdges(inside, 500), []);
+  // the window's foot inside the part: "starts at"
+  const low = closeupFor([{ id: "a", span_mhz: [7.25, 9.65] }], { band: B41 }, [B41]);
+  assert.equal(closeEdges(low, 500)[0].words, "A's window starts at 7250 kHz");
+});
+
+test("a band with nothing on the air says so, and when it is busy, as its guide does", async () => {
+  const { closeupFor, quietWords } = await import("../src/radio/closeup.ts");
+  const { CloseHead } = await page("radio/CloseHead.tsx");
+  const B49 = {
+    id: "sw-49m",
+    name: "49 m",
+    start_mhz: 5.9,
+    stop_mhz: 6.2,
+    tunable: true,
+    channels_mhz: [],
+  };
+  const c = closeupFor([{ id: "a", span_mhz: [5.2, 7.6] }], { band: B49 }, [B49]);
+  const mark = (id, mhz) => ({ id, mhz });
+  const look = (shape) => ({ shape });
+  // nothing here or active in the part: the line, with the guide's busy line as it is
+  const q = quietWords(
+    c,
+    "Shortwave 49 m",
+    [mark(1, 6.4), mark(2, 6.05)],
+    { 1: look("here"), 2: look("ghost") },
+    null,
+  );
+  assert.deepEqual(q, {
+    line: "Nothing on the air in Shortwave 49 m just now.",
+    busy: "After dark: 49, 41 and 31 m. By day: 25 m and up.",
+  });
+  // something on the air there, or the detector still learning the window: nothing said
+  assert.equal(quietWords(c, "Shortwave 49 m", [mark(2, 6.05)], { 2: look("active") }, null), null);
+  assert.equal(quietWords(c, "Shortwave 49 m", [], {}, "looking"), null);
+  // round a station (no band): nothing said
+  assert.equal(quietWords({ ...c, band: null }, null, [], {}, null), null);
+  const view = { ...c, label: "Shortwave 49 m", chips: [], quiet: q, close() {}, choose() {} };
+  const m = render(CloseHead, { view, words: "free" });
+  assert.match(
+    text(m),
+    /Nothing on the air in Shortwave 49 m just now\.\s*After dark: 49, 41 and 31 m\. By day: 25 m and up\./,
+  );
+  // no Move offered there: the page doesn't guess a band from the clock
+  assert.doesNotMatch(text(m), /Move/);
+  // refused: the server's words instead, never "nothing on the air" where nothing is received
+  const no = text(render(CloseHead, { view, words: "free", refused: "Nothing runs on A." }));
+  assert.match(no, /Nothing runs on A\./);
+  assert.doesNotMatch(no, /Nothing on the air/);
+});
+
+test("pointing at Next signal rings where it goes, in the close-up that shows it", async () => {
+  const { aimNext, aimedAt, AIM_TOPIC } = await import("../src/radio/steps.ts");
+  const { on } = await import("../src/lib/store.ts");
+  const { NextRing } = await page("radio/Fine.tsx");
+  let told = 0;
+  const stop = on(AIM_TOPIC, () => told++);
+  aimNext(6.04);
+  aimNext(6.04);
+  assert.deepEqual([aimedAt(), told], [6.04, 1]);
+  // in the part shown: a ring at its place; outside it: nothing
+  const m = render(NextRing, { part: { lo: 5.9, hi: 6.2 }, h: 300 });
+  const [ring] = elements(m, "i");
+  assert.equal(ring.class, "rd-cu-ring");
+  assert.match(ring.style, /top:160px/);
+  assert.equal(render(NextRing, { part: { lo: 7.2, hi: 7.45 }, h: 300 }), "");
+  // let go of the arrow: no ring
+  aimNext(null);
+  assert.equal(render(NextRing, { part: { lo: 5.9, hi: 6.2 }, h: 300 }), "");
+  stop();
+});
+
+test("+ − 0 zoom what you look at: the part while a close-up is open, else the scale", async () => {
+  const { zoomKey, zoomPart, panPart } = await import("../src/radio/closeup.ts");
+  // the same key, in each state; while one is open, nothing moves the scale
+  for (const [key, dir] of [
+    ["+", 1],
+    ["=", 1],
+    ["-", -1],
+    ["_", -1],
+    ["0", 0],
+  ]) {
+    assert.deepEqual(zoomKey(key, false), { scale: dir });
+    assert.deepEqual(zoomKey(key, true), { part: dir });
+  }
+  assert.equal(zoomKey("x", true), null);
+  const win = { lo: 5.2, hi: 7.6 };
+  // closer: half as wide round its middle, down to 10 kHz; farther: twice, up to the whole window
+  assert.deepEqual(zoomPart({ lo: 5.9, hi: 6.2 }, win, 1), { lo: 5.975, hi: 6.125 });
+  assert.deepEqual(zoomPart({ lo: 6.0, hi: 6.012 }, win, 1), { lo: 6.001, hi: 6.011 });
+  assert.deepEqual(zoomPart({ lo: 5.9, hi: 6.2 }, win, -1), { lo: 5.75, hi: 6.35 });
+  assert.deepEqual(zoomPart({ lo: 5.2, hi: 6.8 }, win, -1), win);
+  assert.deepEqual(zoomPart({ lo: 5.9, hi: 6.2 }, win, 0), win);
+  // the wheel and a drag scroll it inside the window, and stop at its edges
+  assert.deepEqual(panPart({ lo: 5.9, hi: 6.2 }, win, 0.5), { lo: 6.05, hi: 6.35 });
+  assert.deepEqual(panPart({ lo: 7.2, hi: 7.5 }, win, 1), { lo: 7.3, hi: 7.6 });
+  assert.deepEqual(panPart({ lo: 5.3, hi: 5.6 }, win, -1), { lo: 5.2, hi: 5.5 });
 });

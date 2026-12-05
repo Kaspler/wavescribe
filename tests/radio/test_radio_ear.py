@@ -41,7 +41,7 @@ pytestmark = pytest.mark.usefixtures("sky")  # the stand-in rtl_sdr, from test_r
 
 def refused(r: Running, **body: object) -> dict:
     status, got = r.call("POST", URL, body)
-    assert status == 400, got
+    assert status == 409, got  # Wavescribe's own refusal, as /api/v1 answers one
     return got
 
 
@@ -200,12 +200,13 @@ def test_no_receiver_holding_it_borrows_the_one_that_loses_least(tmp_path: Path)
         assert [d.center_hz for d in r.app.config.devices] == [92_000_000, 145_000_000]
         r.call("DELETE", URL)
         wait_for(lambda: sdr.find_device("SIM00002") is None)
-        for bad, code in (
-            ({"mhz": "soon"}, "bad_frequency"),
-            ({"mhz": 0.3}, "not_reached"),  # long wave: no receiver reaches it
-            ({"mhz": 92.9, "mode": "usb"}, "bad_mode"),
+        for bad, said in (
+            ({"mhz": "soon"}, (400, "bad_request")),  # what the API's description turns down
+            ({"mhz": 0.3}, (409, "not_reached")),  # long wave: no receiver reaches it
+            ({"mhz": 92.9, "mode": "usb"}, (409, "bad_mode")),
         ):
-            assert refused(r, **bad)["code"] == code, bad
+            status, got = r.call("POST", URL, bad)
+            assert (status, got["code"]) == said, (bad, got)
     finally:
         r.close()
 
@@ -221,7 +222,7 @@ def test_the_ear_stops_when_its_receiver_moves_away(tmp_path: Path) -> None:
         time.sleep(1.0)
         before = now(r)["signal_db"]
         # A move that still holds it: it goes on, heard from the new place.
-        status, _ = r.call("POST", "/api/manage/receivers/a/move", {"center_mhz": 92.2})
+        status, _ = r.call("POST", "/api/v1/receivers/a/move", {"center_mhz": 92.2})
         assert status == 200
         wait_for(lambda: sdr.find_device("SIM00001").config.center_hz == 92_200_000)
         # Its level is measured afresh from the new place: the old one, none while the channel
@@ -235,7 +236,7 @@ def test_the_ear_stops_when_its_receiver_moves_away(tmp_path: Path) -> None:
         assert now(r)["stopped"] is None and all(sound(q, 0.2))
         assert abs(now(r)["signal_db"] - before) < 6, (before, now(r)["signal_db"])
         # One that doesn't: it stops and says so.
-        status, _ = r.call("POST", "/api/manage/receivers/a/move", {"center_mhz": 98.0})
+        status, _ = r.call("POST", "/api/v1/receivers/a/move", {"center_mhz": 98.0})
         assert status == 200
         wait_for(lambda: now(r)["stopped"] == "moved")
         ear = now(r)

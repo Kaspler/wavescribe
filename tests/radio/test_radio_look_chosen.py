@@ -1,5 +1,5 @@
 # SPDX-License-Identifier: Apache-2.0
-"""A look around with only the receivers chosen (``receivers`` of /api/manage/radio/look: a
+"""A look around with only the receivers chosen (``receivers`` of /api/v1/radio/look: a
 receiver's own "look around with this one alone"), on the stand-in rtl_power; and each
 stretch's picture shown while the look runs."""
 
@@ -20,9 +20,11 @@ def test_only_the_receivers_chosen_look_and_pictures_show_at_once(
     tmp_path: Path,
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    for body in ({"receivers": ["zz"]}, {"receivers": []}, {"receivers": "y"}):
+    status, err = two.call("POST", LOOK, {"receivers": ["zz"]})
+    assert (status, err["code"]) == (409, "bad_receiver")
+    for body in ({"receivers": []}, {"receivers": "y"}):  # none, or not a list: the schema's
         status, err = two.call("POST", LOOK, body)
-        assert (status, err["code"]) == (400, "bad_receiver"), body
+        assert (status, err["code"]) == (400, "bad_request"), body
     monkeypatch.setenv("FAKE_POWER_SIGNALS", "98.0:150:25,145.5:8:20,435.0:8:20")
     monkeypatch.setenv("FAKE_POWER_TIMING", "0.2,0.04")
     status, got = two.call("POST", LOOK, {"rds": False, "receivers": ["Y"]})
@@ -51,7 +53,7 @@ def test_none_chosen_free_says_why(two: Running) -> None:  # noqa: F811
 
     with claiming(two.app, "x", "a scan"):
         status, err = two.call("POST", LOOK, {"receivers": ["x"]})
-    assert (status, err["code"], err["receivers"]) == (400, "no_receiver", ["x"])
+    assert (status, err["code"], err["receivers"]) == (409, "no_receiver", ["x"])
     assert err["error"].startswith("No receiver you chose is free to look around: receiver X ")
     assert two.call("GET", LOOK)[1]["look"] is None  # none started
 

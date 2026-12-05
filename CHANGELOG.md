@@ -15,9 +15,18 @@ What changed in Wavescribe, newest first, by theme. The guides say how each part
   refused there until then; `radio scan`, `spurs`, `bands` and `tune`, and `listen`, open it for
   a moment to read its tuner first, unless another program has it or it is set aside.
 - Through the upconverter, a receiver runs at the lower of its own gain and the band's, unless
-  you give a gain for that tune or station.
-- A station kept from the hand tuner keeps the gain it was heard at, and asks first when that
-  would change the receiver's other stations.
+  you give a gain for that tune or station. A V4 opened for the first time from 24 to 28.8 MHz
+  takes that lower gain as soon as it says it is a V4, not at the next restart.
+- Through the upconverter, a receiver that keeps overloading steps its gain down by itself, one
+  step of its tuner's table at most once a minute, down to its lowest; it never raises it, and
+  a gain you gave there is left alone. Clipping in bursts, as a fading station's, counts. The
+  step lasts while the receiver stays open where it is with the same settings; tuned elsewhere,
+  with its settings changed, closed, or with Wavescribe started again, it goes back. Its details
+  say "Lowered: the receiver was overloading.", and each step is a line in `radio events` and
+  `GET /api/v1/radio/events`; the Radio page's map doesn't draw them yet.
+- A station added from the hand tuner keeps a gain given to the hand tuner, and asks first when
+  that would change the receiver's other stations; a step down the receiver took by itself is
+  never kept.
 - A long wire and a loop are the antennas made for these bands; any other is *possible* there
   at most.
 - A find in a shortwave broadcast band, taken in through an upconverter, is a signal to hear
@@ -54,13 +63,96 @@ What changed in Wavescribe, newest first, by theme. The guides say how each part
   the squelch.", `squelch_words`) with the level that opens it (`squelch_lowest_db`).
 - A wide signal that isn't FM radio says what Hear it will give: what an FM or AM radio makes
   of it (`hear_note` on a scan's find, a heard entry's, the plan's and a mark's).
+- The listening bar steps with two pairs of arrows beside the frequency: the step, round the
+  step menu, and **Next signal**, which goes to the next signal a receiver's window holds from
+  any page (⌥↓ ⌥↑). Each arrow says where it goes and its key; at an end it is dimmed and says
+  why. A held step goes on, once and then three times a second. The keys are named once, until
+  one is used. On a phone the pairs take a row of their own.
+- The step menu says "12.5 kHz steps" and "Channel by channel", the band's own first.
+- On medium wave and shortwave the bar's frequency is in kHz, and a bare number typed there is
+  read as kHz where a receiver reaches that, else as MHz (94.1 goes to 94.1 MHz). Under it, the
+  channel heard where the band lists channels, and outside every band "Not in a band" with how
+  it is heard (it said "Not in a known band").
+
+### The Radio page
+
+- Choosing a band, or a station in Your stations, opens a close-up: its receiver's lane takes
+  the dial with a picture fine enough to tell stations 5 kHz apart, the other lanes fold to one
+  line each, and its head has a chip for each band in the window. Its scale ticks each step or
+  channel, a click lands on the nearest step, the edge of the window offers to move the
+  receiver, and a band with nothing on the air says so. While it is open, + − 0, the wheel and
+  a drag zoom and scroll the close-up, not the scale, and pointing at Next signal rings where it
+  goes.
+- On a phone, a receiver's row in Radio's list opens to the same close-up as rows: the band
+  chips, a strip of the newest fine picture with a mark for each signal, and the signals in
+  frequency order. A tap hears one, or opens it in Go to where hearing it asks first.
 
 ### The API
 
+- `GET /api/v1/receivers/{id}/closeup` looks closely at part of a running receiver's window: fine
+  power bins (about 300 Hz each over 300 kHz), in the waterfall's rows, while asked. Clients that
+  don't ask see no change.
+- The page's own reads leave no audit line: with Radio open, the log kept a line for each of
+  its requests, 14,000 an hour, and 17,600 with a close-up open too, as measured. What it does,
+  and a read refused, still leaves one, as every request with a token does.
+- After the terms of use change, nothing new starts on the radio until they are accepted again,
+  through `/api/v1` as on the page: starting or making a station, following a plan, a scan, a
+  look around, checking a place or a receiver, moving one or giving it a new centre or sample
+  rate, undoing a move, keeping a loan, its spectrum, the hand tuner and the ear answer 409
+  `terms` first, and a waterfall asked for opens no idle receiver. What runs carries on, and a
+  receiver's gain, ppm or antenna can still be changed.
 - The `wavescribe radio` commands that reach a running Wavescribe, and `token`, `terms`, `jobs`,
   `setup`, `doctor`, `models remove` and the home commands, go through `/api/v1`.
 - The page's own routes for those are gone, and for the hand tuner, roles, kept policies,
-  confirmations, models and downloads; of the hand tuner's, `DELETE /api/manage/live/{id}` stays.
+  confirmations, models and downloads.
+- The page hears by hand, lends a receiver to it and lets go of the hand tuner through
+  `/api/v1`: `/api/manage/ear…`, `/api/manage/receivers/{id}/loan…` and
+  `/api/manage/live/{id}` are gone (404). Use `/api/v1/radio/ear…`,
+  `/api/v1/receivers/{id}/loan…` and `DELETE /api/v1/radio/hand/{id}`: they refuse with 409
+  where those gave 400, and a remembered answer other than `ask` or `always` is `bad_request`.
+  `/api/v1` never reads `acknowledge` in a body: a client confirms a kind of radio with
+  `POST /api/v1/radio/confirmations/{kind}/listen` (an admin token's call), which the 409 names
+  as `confirm`.
+- The page lists, adds, changes, starts and stops stations, reads the machine's health, and
+  moves a receiver, undoes the move, sets it aside and reads its spectrum through `/api/v1`:
+  `/api/manage/stations…`, `/api/manage/status` and `/api/manage/receivers/{id}/move`, `…/undo`,
+  `…/set-aside` and `…/spectrum` are gone (404). Use `/api/v1/stations…`, `GET /api/v1/health`
+  and `/api/v1/receivers/{id}/…`: they refuse with 409 where those gave 400; a body of the wrong
+  type is `bad_request` (400), a frequency in a string included (`mhz` is a list of numbers,
+  `center_mhz` a number), and the refusal says the shape it takes with an example
+  (`body.mhz must be array, e.g. [145.5]`); and `GET /api/v1/stations` has no `errors` or
+  `devices` (the receivers are `GET /api/v1/receivers`).
+- A refusal for want of a confirmation to listen (409 `acknowledge`) no longer tells a client to
+  set `acknowledge = true`, which `/api/v1` doesn't read: its words end with the call that
+  confirms the kind, as its `confirm` does. Every such refusal (`acknowledge`, `unconfirmed`)
+  names its `kind`, `act`, `says` and `confirm`: switching on a station that is off until its
+  kind is confirmed named its kind only as `privacy`.
+- Adding a station or a band watch of a kind of radio that asks first says on the page what to
+  do: tick the sentence above, then add it again; the server's sentence is under Details.
+- A station in `GET /api/v1/stations` describes its receiver and frequencies (`device`,
+  `fm_mhz`, `mhz`, `watch`), why its receiver doesn't hear it (`out_of_reach`), which receiver
+  writes it or why it waits (`receiver`, `pinned`, `kept`, `written_by`, `waiting`,
+  `waiting_on`) and `listen_only`; a receiver's spectrum line its `t`, `center_hz`,
+  `sample_rate` and `clipped`. The answers are unchanged; their description now says so.
+- The page reads the radio view, a receiver's waterfall, the marks, what happened by band, the
+  notes and the achievements, ignores or forgets a mark and notes a frequency through `/api/v1`:
+  `GET /api/manage/radio`, `/api/manage/radio/receivers/{id}/waterfall`,
+  `/api/manage/radio/marks…`, `…/events`, `…/notes…` and `…/achievements` are gone
+  (404). Use `GET /api/v1/radio`, `GET /api/v1/receivers/{id}/waterfall` and
+  `/api/v1/radio/marks…`, `…/events`, `…/notes…` and `…/achievements`: a query or body
+  of the wrong type, and a range of events out of its bounds, is `bad_request` (400).
+  `GET /api/v1/radio` and `GET /api/v1/radio/events` describe their rows: a band's steps,
+  channels and regions, a found frequency's `ladder`, the antennas' catalogue and the tools
+  here, and each event with the fields of its kind. The answers are unchanged.
+- The page scans, looks around, reads and follows the plan, and saves, forgets and checks the
+  finds through `/api/v1`: `/api/manage/radio/scan`, `…/look`, `…/plan` and `…/found…`
+  are gone (404), and with them the whole of `/api/manage`. Use `/api/v1/radio/scan`,
+  `…/look`, `…/plan` and `…/found…`: they refuse with 409 where those gave 400, and a
+  body of the wrong shape, an empty `groups`, `receivers` or `places` for a look among them, is
+  `bad_request` (400), as an empty `groups` is for `POST /api/v1/radio/look_around` (no longer
+  `no_groups`) and an empty `receivers` for `…/found/check` (left out or null, it is every
+  free receiver). The page confirms each kind ticked on the plan's sheet by its own call before
+  it follows the plan, so the confirmation stays even when following is then refused.
 - `/api/pause` and `/api/resume` are gone: use `POST /api/v1/pause` and `POST /api/v1/resume`.
 - New: `GET /api/v1/hello`, `POST /api/v1/notify/test` and `POST /api/v1/notify/{id}/{answer}`.
 - Receivers give `tuner_reach`, `gain_in_use_db` and `gain_capped`.

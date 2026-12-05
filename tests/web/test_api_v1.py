@@ -1,6 +1,6 @@
 # SPDX-License-Identifier: Apache-2.0
 """``/api/v1``: tokens and their scopes, the refusals every route shares, the limits, the audit
-line, the stations, the parity with the page's routes and the route table's own examples."""
+line, the stations and the route table's own examples."""
 
 from __future__ import annotations
 
@@ -19,7 +19,7 @@ from tests.support.radio import radio_app, sky, stations  # noqa: F401 (sky: a f
 from tests.support.v1 import audited, call, token
 from tests.support.wait import wait_for
 from wavescribe.app import UNCONFIRMED
-from wavescribe.web.v1 import ROUTES, parity
+from wavescribe.web.v1 import ROUTES
 from wavescribe.web.v1.schema import validate, walk
 from wavescribe.web.v1.table import MAX_BODY, SCOPES, Limiter, Route, nullable, s
 
@@ -258,13 +258,34 @@ def test_opening_a_stream_whose_certificate_cant_be_checked_needs_an_admin_token
     assert taken_back[0] == 200
 
 
-def test_an_unconfirmed_station_refuses_to_start_and_names_the_route_that_confirms(
-    node: Running,
+# Each route that can answer ``unconfirmed``, how it is brought about, and the kind and act it
+# then waits for.
+UNCONFIRMED_CASES = [
+    ("POST /stations/{id}/start", "/stations/b/start", None, "broadcast", "listen"),
+    ("POST /online/{cls}", "/online/utility", {"on": True}, "utility", "send_out"),
+    ("POST /radio/policy/{cls}", "/radio/policy/utility", {"export": True}, "utility", "send_out"),
+]
+
+
+@pytest.mark.parametrize(
+    ("key", "path", "body", "kind", "act"), UNCONFIRMED_CASES, ids=[c[0] for c in UNCONFIRMED_CASES]
+)
+def test_each_unconfirmed_refusal_names_kind_act_says_and_confirm(
+    node: Running, key: str, path: str, body: dict | None, kind: str, act: str
 ) -> None:
-    node.app.unavailable["b"] = UNCONFIRMED
-    status, data, _ = call(node, "POST", "/stations/b/start", token(node, "control"))
-    assert status == 409 and data["code"] == "unconfirmed"
-    assert data["confirm"] == "POST /api/v1/stations/b/confirm"
+    from wavescribe.radio.confirmations import says
+    from wavescribe.web.v1.table import confirm_route
+
+    node.app.unavailable["b"] = UNCONFIRMED  # a station off until its kind is confirmed
+    status, data, _ = call(node, "POST", path, token(node, "admin"), body=body)
+    assert (status, data["code"]) == (409, "unconfirmed"), data
+    assert (data["kind"], data["act"], data["says"]) == (kind, act, says(kind, act))
+    assert data["confirm"] == confirm_route(kind, act)
+
+
+def test_the_unconfirmed_walk_covers_every_route_declaring_it() -> None:
+    declared = {r.key for r in ROUTES if "unconfirmed" in r.refusals}
+    assert declared == {c[0] for c in UNCONFIRMED_CASES}
 
 
 def test_pause_and_resume(node: Running) -> None:
@@ -276,26 +297,6 @@ def test_pause_and_resume(node: Running) -> None:
 
 
 # -- the table --------------------------------------------------------------------------------
-
-
-def test_every_page_route_has_a_v1_route_or_a_stated_reason() -> None:
-    assert parity.problems() == []
-    assert all(
-        kind in (parity.PAGE, parity.MISSING) and why for kind, why in parity.EXEMPT.values()
-    )
-
-
-def test_a_page_route_with_a_part_it_may_leave_out_is_two_to_cover() -> None:
-    """One page route that serves a path with and without its last part (forget one frequency
-    the scans found, or all of them) is two things a person can do: each needs its own v1
-    route, so the parity can't count one as the other."""
-    pattern = r"^/api/manage/radio/heard(?:/(?P<freq>[0-9]+))?$"
-    assert parity.manage_keys("DELETE", pattern) == (
-        "DELETE /radio/heard/{freq}",
-        "DELETE /radio/heard",
-    )
-    v1 = {r.key for r in ROUTES}  # the page's route is gone; each has its own v1 route
-    assert {"DELETE /radio/heard/{freq}", "DELETE /radio/heard"} <= v1
 
 
 def test_every_route_is_declared_whole_and_its_example_fits() -> None:

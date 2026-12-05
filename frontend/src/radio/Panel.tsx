@@ -483,7 +483,7 @@ function BandView(p: PanelProps & { band: Band }) {
     p.ear.hear({
       mhz,
       mode: b.mode,
-      acknowledge: false,
+      acknowledge: null,
       label: earLabel(name, fmtMhz(mhz, b.mode)),
     });
     toHeading();
@@ -569,7 +569,7 @@ function BandView(p: PanelProps & { band: Band }) {
                 policies: p.policies,
                 receivers: p.receivers,
                 jobs: p.jobs,
-                ok: false,
+                ticked: null,
               });
               const playing = hh?.hv?.state === "playing";
               const canHear =
@@ -693,7 +693,7 @@ function FreqView(p: PanelProps & { mhz: number; mark?: Mark | null; want?: stri
   const named =
     !!lad && (lad.status.id === "confirmed" || lad.status.id === "looks_like") && !!name;
   const what = [
-    b ? bandLabel(b) : "Not in a known band",
+    b ? bandLabel(b) : "Not in a band",
     m ? kindWords(m.kind) : "",
     h || m ? `${markWord(cls, p.policies)} on the air` : "",
   ]
@@ -728,7 +728,7 @@ function FreqView(p: PanelProps & { mhz: number; mark?: Mark | null; want?: stri
   // a signal to hear first (the server's listen_first): its note said, Hear it its one act
   const first = k ? null : listenFirst(h);
   const keepOn = !k && !first && !look?.dismiss && (!look || look.keep);
-  const [ok, setOk] = useState(false);
+  const [ticked, setTicked] = useState<string | null>(null);
   // what Hear it and Keep still need, pointed at when pressed: the tick, or a receiver free
   const told = useTold();
   // the class at another frequency, as this panel takes it here: its band's, else the mark's there
@@ -761,7 +761,7 @@ function FreqView(p: PanelProps & { mhz: number; mark?: Mark | null; want?: stri
     policies: p.policies,
     receivers: p.receivers,
     jobs: p.jobs,
-    ok,
+    ticked,
     classOf: classAt,
     fmt: fmtAt,
     nameAt,
@@ -819,7 +819,7 @@ function FreqView(p: PanelProps & { mhz: number; mark?: Mark | null; want?: stri
     const nm = p.marks.find((x) => sameSignal(x, mhz)) ?? null,
       md = bandAt(shown, mhz)?.mode ?? mode;
     p.onSel(nm ? { t: "mark", id: nm.id, mhz: nm.mhz } : { t: "freq", mhz });
-    p.ear.hear({ mhz, mode: md, acknowledge: false, label: earLabel(label, fmtMhz(mhz, md)) });
+    p.ear.hear({ mhz, mode: md, acknowledge: null, label: earLabel(label, fmtMhz(mhz, md)) });
     requestAnimationFrame(() =>
       document.querySelector<HTMLElement>(".rd-panel .rd-bhead h2")?.focus(),
     );
@@ -880,8 +880,8 @@ function FreqView(p: PanelProps & { mhz: number; mark?: Mark | null; want?: stri
             id="rd-freq-tick"
             says={asks}
             warning={warning}
-            checked={ok}
-            onChange={setOk}
+            checked={ticked === asks}
+            onChange={(on) => setTicked(on ? asks : null)}
             told={told}
           />
         )}
@@ -958,7 +958,7 @@ function FreqView(p: PanelProps & { mhz: number; mark?: Mark | null; want?: stri
             ear={p.ear}
             e={p.ear.m.ear}
             band={b ?? null}
-            tick={hp.tick}
+            ticked={hp.tick === true ? (hp.tickKind ?? null) : null}
             label={earLabel(name || null, f)}
           />
         )}
@@ -1113,7 +1113,7 @@ function KeptList(p: PanelProps) {
           const band =
             mhz == null && k.watch != null ? bandOfWatch({ watch: k.watch }, p.bands) : null;
           const sel: Sel =
-            mhz != null ? { t: "freq", mhz } : band ? { t: "band", id: band.id } : null;
+            mhz != null ? { t: "freq", mhz, open: true } : band ? { t: "band", id: band.id } : null;
           const body = (
             <>
               <span className="rd-kt">

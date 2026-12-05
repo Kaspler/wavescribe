@@ -17,8 +17,8 @@ holds them to it). The pre-commit hook runs the quick steps.
 Each step says what it runs and the summary says how each went. A step whose tool isn't here is
 skipped, with how to get it; in CI (`CI` set), where each job installs its tools, it fails. What
 a runner may lack and its job can't install (Xcode 27.1, which the shell's format is checked
-with) is skipped there too, with a warning, and fails in the nightly run (`--strict`), so that a
-skip that lasts is seen.
+with, and which its jobs take from GitHub's `xcode-27` image) is skipped there too, with a
+warning, and fails in the nightly run (`--strict`), so that a skip that lasts is seen.
 The steps that run in the project's environment sync it to uv.lock once (`uv sync --locked`, as
 CI does), then run without syncing (`uv run --no-sync`), so no step changes it; with
 `UV_NO_SYNC` set, the environment is used as it is.
@@ -50,6 +50,8 @@ DIST = "src/wavescribe/web/dist"
 BASELINE = ".basedpyright/baseline.json"
 SHELL = re.compile(rb"#!.*[/ ](ba|da|k|z)?sh( |$)")  # a first line that runs a shell
 # The Xcode the shell was formatted with (27.1.x): swift-format's rules change between releases.
+# The jobs that check it run on GitHub's image for its major release (`xcode-27`), which carries
+# each 27.x; tests/tooling/test_check_steps.py holds ci.yml and nightly.yml to it.
 XCODE = "27.1"
 # What the import check reads: in the hook, written out as they are staged.
 LAYERS = (

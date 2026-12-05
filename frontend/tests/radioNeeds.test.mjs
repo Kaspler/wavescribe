@@ -72,7 +72,7 @@ test("Hear it: pointed at the tick, or why no receiver is free; greyed out only 
   assert.match(E.hearHint("b", false, "scanning"), /Hear it once it's/);
 });
 
-test("the words it says", () => {
+test("the words it says", async () => {
   // under a confirmation's tick, what it needs: never the confirmation's own words, the server's
   assert.equal(W.CONFIRM_SAY, "Tick this first if it's true for you: only you can confirm it.");
   assert.equal("TICK_SAY" in W, false);
@@ -87,8 +87,14 @@ test("the words it says", () => {
     W.noFreeWords(["c"], { c: { words: "unplugged" } }),
     "No receiver is free: C is unplugged.",
   );
-  assert.equal(B.edgeWords(1, "Aircraft"), "The top of Aircraft: no step further up.");
-  assert.equal(B.edgeWords(-1, null), "The bottom of what it tunes: no step further down.");
+  // one sentence for an end, the bar's and Radio's arrows alike: the band's, else the receiver's
+  const { endWords } = await import("../src/radio/steps.ts");
+  assert.equal(endWords(1, { band: "Aircraft" }), "The top of Aircraft: no step further up.");
+  assert.equal(endWords(-1, { rx: "b" }), "The bottom of what B tunes: no step further down.");
+  assert.equal(endWords(-1, {}), "The bottom of what it tunes: no step further down.");
+  assert.equal(endWords(1, { rx: "left" }), "The top of what LEFT tunes: no step further up.");
+  assert.equal(endWords(1, { jump: true }), "No signal further up in the receivers' windows.");
+  assert.equal(endWords(-1, { jump: true }), "No signal further down in the receivers' windows.");
   const look = src("radio/LookAround.tsx");
   assert.match(
     look,

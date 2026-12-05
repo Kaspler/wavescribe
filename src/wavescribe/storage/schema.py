@@ -203,7 +203,8 @@ CREATE TABLE IF NOT EXISTS marks (
 -- (``prune_history``): private radio stays out by default, digital services always.
 CREATE TABLE IF NOT EXISTS radio_events (
     id INTEGER PRIMARY KEY,
-    kind TEXT NOT NULL,                 -- writing|seen|said|overload|unplugged|busy|stalled|failed
+    kind TEXT NOT NULL,                 -- writing|seen|said|overload|gain_lowered|unplugged|busy|
+                                        -- stalled|failed
     t_start REAL NOT NULL,
     t_end REAL NOT NULL,
     count INTEGER NOT NULL DEFAULT 1,   -- transmissions or finds in the span
@@ -213,9 +214,11 @@ CREATE TABLE IF NOT EXISTS radio_events (
     receiver TEXT,
     station_id TEXT,
     how TEXT,                           -- seen, said: wide|narrow|am; writing: text|listen
-    lo_hz INTEGER,                      -- overload: the receiver's window then
+    lo_hz INTEGER,                      -- overload: the receiver's window then;
+                                        -- gain_lowered: the window
     hi_hz INTEGER,
-    level REAL                          -- overload: the worst share of samples clipped
+    level REAL                          -- overload: the worst share of samples clipped;
+                                        -- gain_lowered: the gain it stepped down to, dB
 );
 CREATE INDEX IF NOT EXISTS radio_events_end ON radio_events (t_end);
 -- Summaries made (digest/), asked for or on a schedule: what each said, for the list of past

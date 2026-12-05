@@ -165,14 +165,14 @@ def test_a_receiver_with_an_e4000_refuses_its_gap_everywhere_it_is_tuned(
     status, err = node.call("POST", "/api/v1/radio/hand/c", {"mhz": 1175})
     assert status == 409 and words in err["error"]
     status, err = node.call(
-        "POST", "/api/manage/radio/scan", {"device": "c", "start_mhz": 1150, "stop_mhz": 1160}
+        "POST", "/api/v1/radio/scan", {"device": "c", "start_mhz": 1150, "stop_mhz": 1160}
     )
-    assert status == 400 and words in err["error"]
-    status, err = node.call("POST", "/api/manage/receivers/c/move", {"center_mhz": 1175})
-    assert status == 400 and err["error"] == f"Receiver C's E4000 tuner {words}."
+    assert status == 409 and words in err["error"]
+    status, err = node.call("POST", "/api/v1/receivers/c/move", {"center_mhz": 1175})
+    assert status == 409 and err["error"] == f"Receiver C's E4000 tuner {words}."
     # Receiver A's tuner isn't known yet: the R820T's range, as before.
-    status, err = node.call("POST", "/api/manage/receivers/a/move", {"center_mhz": 2000})
-    assert status == 400 and err["error"] == "Receiver A tunes 24 to 1766 MHz, no higher."
+    status, err = node.call("POST", "/api/v1/receivers/a/move", {"center_mhz": 2000})
+    assert status == 409 and err["error"] == "Receiver A tunes 24 to 1766 MHz, no higher."
 
 
 @pytest.mark.usefixtures("kept_tuners")

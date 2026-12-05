@@ -481,7 +481,7 @@ def test_the_radio_view_says_what_is_plugged_in_where_no_receiver_is_set_up(
     try:
         status, view, _ = call(node, "GET", "/radio", token(node, "control"))
         assert status == 200 and view["receivers"] == [], view
-        page = node.call("GET", "/api/manage/radio")[1]  # as the page's view gives them
+        page = node.call("GET", "/api/v1/radio")[1]  # as the page's view gives them
         assert view["listing"] and {k: view[k] for k in SETUP_SCREEN} == {
             k: page[k] for k in SETUP_SCREEN
         }, view

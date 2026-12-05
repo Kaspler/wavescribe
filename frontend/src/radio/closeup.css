@@ -1,0 +1,269 @@
+/* The close-up on the Radio map (closeup.ts): the open lane takes the dial's height, the others
+   fold to one line each (Fold.tsx), a click on one gives the lanes back. */
+.rd-fold {
+  position: absolute;
+  left: 0;
+  z-index: 1;
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  padding: 0 10px 0 6px;
+  border: 0;
+  border-radius: 0 7px 7px 0;
+  background: var(--band);
+  box-shadow: 0 0 0 1px color-mix(in srgb, var(--c) 34%, transparent);
+  color: var(--band-ink);
+  font: inherit;
+  font-size: var(--t-sm);
+  white-space: nowrap;
+  text-align: left;
+  cursor: pointer;
+}
+.rd-fold:hover {
+  box-shadow: 0 0 0 1px color-mix(in srgb, var(--c) 60%, transparent);
+}
+.rd-fold:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
+}
+.rd-fold > * {
+  flex: none;
+}
+.rd-fold-w {
+  flex: 0 1 auto;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  color: var(--band-ink-2);
+}
+.rd-fold-o {
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
+  margin-left: auto;
+  color: var(--band-ink-2);
+}
+.rd-fold:hover .rd-fold-o {
+  color: var(--band-ink);
+}
+/* the head (CloseHead.tsx) takes the caption's place: what it shows, then the band chips */
+.rd-lane.closeup .rd-cap {
+  visibility: hidden;
+}
+/* the lane's notes (a look's loan, covering…) under the head and its chips */
+.rd-lane.closeup .rd-notes {
+  top: 70px;
+}
+.rd-cu-head {
+  position: absolute;
+  left: 5px;
+  top: 7px;
+  z-index: 4;
+  display: grid;
+  justify-items: start;
+  gap: 6px;
+  max-width: calc(100% - 10px);
+}
+.rd-cu-cap {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  max-width: 100%;
+  padding: 1px 5px;
+  border-radius: 4px;
+  background: var(--rd-back);
+  color: var(--band-ink);
+  font-size: var(--t-sm);
+  white-space: nowrap;
+}
+.rd-cu-cap > * {
+  flex: none;
+}
+.rd-cu-cap b {
+  font-weight: 600;
+}
+.rd-cu-w {
+  flex: 0 1 auto !important;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  color: var(--band-ink-2);
+}
+.rd-cu-chips {
+  display: inline-flex;
+  flex-wrap: wrap;
+  gap: 2px;
+  padding: 2px;
+  border: 1px solid color-mix(in srgb, var(--band-ink) 18%, transparent);
+  border-radius: 6px;
+  background: var(--rd-back);
+}
+.rd-cu-chip {
+  min-height: 24px;
+  padding: 0 9px;
+  border: 0;
+  border-radius: 4px;
+  background: transparent;
+  color: var(--band-ink-2);
+  font: inherit;
+  font-size: var(--t-sm);
+  white-space: nowrap;
+  cursor: pointer;
+}
+.rd-cu-chip:hover {
+  color: var(--band-ink);
+}
+.rd-cu-chip.on {
+  background: var(--band-ink);
+  color: var(--band);
+  font-weight: 600;
+}
+.rd-cu-chip small {
+  margin-left: 4px;
+  font-size: var(--t-xs);
+  font-weight: 400;
+  opacity: 0.7;
+}
+.rd-cu-chip:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 1px;
+}
+@media (pointer: coarse) {
+  .rd-cu-chip {
+    min-height: 44px;
+  }
+}
+/* a band with nothing on the air: that, and when it is busy */
+.rd-cu-quiet {
+  max-width: 300px;
+  margin: 4px 0 0;
+  padding: 8px 10px;
+  border-radius: 6px;
+  background: color-mix(in srgb, var(--band) 92%, transparent);
+  color: var(--band-ink-2);
+  font-size: var(--t-sm);
+  line-height: 1.45;
+  text-wrap: pretty;
+}
+.rd-cu-quiet b {
+  color: var(--band-ink);
+  font-weight: 600;
+}
+/* past the receiver's window (CloseEdges): nothing drawn there, what it is, and the way to move;
+   the window's edge a line in the receiver's colour, with where it is */
+.rd-cu-out {
+  position: absolute;
+  left: 0;
+  right: 0;
+  z-index: 3;
+  display: flex;
+  align-items: center;
+  padding: 0 14px;
+  background: var(--band);
+}
+.rd-cu-outw {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px 12px;
+  color: var(--band-ink);
+  font-size: var(--t-sm);
+}
+.rd-cu-move {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  min-height: 28px;
+  padding: 0 10px;
+  border: 1px solid color-mix(in srgb, var(--band-ink) 22%, transparent);
+  border-radius: 6px;
+  background: color-mix(in srgb, var(--band-ink) 8%, var(--band));
+  color: var(--band-ink);
+  font: inherit;
+  cursor: pointer;
+}
+.rd-cu-move:hover {
+  border-color: color-mix(in srgb, var(--band-ink) 40%, transparent);
+}
+.rd-cu-move:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
+}
+@media (pointer: coarse) {
+  .rd-cu-move {
+    min-height: 44px;
+  }
+}
+.rd-cu-edge {
+  position: absolute;
+  left: 0;
+  right: 0;
+  z-index: 3;
+  height: 0;
+  border-top: 2px solid var(--c);
+  pointer-events: none;
+}
+.rd-cu-edge span {
+  position: absolute;
+  font-style: normal;
+  left: 50%;
+  top: 3px;
+  transform: translateX(-50%);
+  padding: 0 5px;
+  border-radius: 3px;
+  background: var(--rd-back);
+  color: var(--band-ink-2);
+  font-size: var(--t-xs);
+  white-space: nowrap;
+}
+.rd-cu-edge.foot span {
+  top: auto;
+  bottom: 3px;
+}
+/* its scale ticks every step (closeup.ts closeTicks); the step you hear on in the accent colour */
+.rd-lane.closeup .rd-tks span.on {
+  color: var(--accent);
+  font-weight: 600;
+}
+.rd-lane.closeup .rd-tks span.on i {
+  left: -9px;
+  width: 8px;
+  height: 2px;
+  margin-top: -0.5px;
+  background: var(--accent);
+}
+/* where Next signal goes, while its arrow is pointed at or focused (Fine.tsx NextRing): a ring
+   at the "now" edge, and a faint line across */
+.rd-cu-ring {
+  position: absolute;
+  left: 0;
+  right: 0;
+  z-index: 2;
+  height: 0;
+  border-top: 1px dashed color-mix(in srgb, var(--accent) 55%, transparent);
+  pointer-events: none;
+}
+.rd-cu-ring::after {
+  content: "";
+  position: absolute;
+  right: 6px;
+  top: -10px;
+  width: 18px;
+  height: 18px;
+  box-sizing: border-box;
+  border: 2px solid var(--accent);
+  border-radius: 50%;
+}
+/* the fine rows over the coarse picture (Fine.tsx), with the same fade to the past as the
+   waterfall's own canvas (.rd-wf canvas), and a faint line where they start */
+.rd-wf .rd-fine {
+  pointer-events: none;
+}
+.rd-fine-start {
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  width: 0;
+  border-left: 1px dashed color-mix(in srgb, var(--band-ink) 28%, transparent);
+  pointer-events: none;
+}

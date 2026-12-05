@@ -43,7 +43,7 @@ test("older links open the page that took their place", () => {
     at: { mhz: 145.5125, mode: "nfm" },
   });
   assert.deepEqual(parse("#/radio/at/92.4"), { kind: "radio", at: { mhz: 92.4 } });
-  assert.deepEqual(parse("#/radio/at/0.666/am"), { kind: "radio", at: { mhz: 0.666, mode: "am" } });
+  assert.deepEqual(parse("#/radio/at/0.9/am"), { kind: "radio", at: { mhz: 0.9, mode: "am" } });
   assert.deepEqual(parse("#/radio/at/101.5/usb"), { kind: "radio", at: { mhz: 101.5 } }); // a kind it doesn't know
   for (const h of ["#/radio/at/145.5125/nfm", "#/radio/at/92.4", "#/radio/at/101.5/usb"]) {
     assert.equal(movedHash(h), null, h);

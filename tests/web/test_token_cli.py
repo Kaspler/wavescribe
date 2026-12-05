@@ -46,13 +46,11 @@ def test_behind_a_proxy_only_the_key_makes_a_request_this_machines(
         assert status == 201 and made["token"].startswith("wst_")
         # A proxy on this machine forwarding the key's header still needs the key itself.
         proxied = {"X-Forwarded-For": "203.0.113.5"}
-        status, refused = node.call("GET", "/api/manage/stations", headers=proxied)
-        assert status == 403 and "through a proxy" in refused["error"]
-        assert "LAN" not in refused["error"] and "wavescribe token" in refused["error"]
         status, refused = node.call(
             "POST", "/api/notify/0b5f6a5e-0000-4000-8000-000000000000/shown", {}, headers=proxied
         )
         assert status == 403 and "through a proxy" in refused["error"]
+        assert "LAN" not in refused["error"] and "wavescribe token" in refused["error"]
         assert node.call("GET", "/api/v1/tokens", headers=proxied)[0] == 401
         assert node.call("GET", "/api/v1/tokens", headers={**proxied, KEY_HEADER: key})[0] == 200
         # The key counts from this machine's address only.

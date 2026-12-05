@@ -17,7 +17,7 @@ import {
   act,
   toast,
 } from "../../components/ui";
-import { type Any, ApiError, post, v1 } from "../../lib/http";
+import { type Any, ApiError, v1 } from "../../lib/http";
 import { usePoll } from "../../lib/poll";
 import {
   type Band,
@@ -359,20 +359,6 @@ export function StationsTable({ d, bands }: { d: Receiver; bands: Band[] }) {
       })}
     </Table>
   );
-}
-
-/** Starts learning the receiver's own signals, with its antenna disconnected: the one scan
- * Wavescribe runs at a time. `pause` stops the stations it runs until it is done. Returns the scan
- * job. On /api/manage until /api/v1's scan takes `learn_spurs` and `pause`. */
-export async function learnOwnSignals(device: string, pause = false): Promise<Any> {
-  return (
-    await post("/radio/scan", {
-      device,
-      band: "all",
-      learn_spurs: true,
-      ...(pause ? { pause: true } : {}),
-    })
-  ).scan;
 }
 
 /** What a watch on the receiver listens on, for the spectrum to shade: its first and last channel,

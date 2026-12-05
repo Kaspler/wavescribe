@@ -146,6 +146,30 @@ export interface ListStations {
       band?: string | null;
       /** what a listener there should know first: voices sent as single sideband, which can't be turned into speech yet, so a garbled hiss, not words */
       note?: string | null;
+      /** a radio station's receiver, by id, or any (whichever hears it) */
+      device?: string;
+      /** a broadcast FM station's frequency in MHz */
+      fm_mhz?: number[];
+      /** a radio station's frequency in MHz (NFM or AM) */
+      mhz?: number[];
+      /** a band watch: a band's id, or [lo_mhz, hi_mhz] */
+      watch?: string | number[] | null;
+      /** plays without text until its models are downloaded (reason says which) */
+      listen_only?: boolean;
+      /** why its receiver doesn't hear it */
+      out_of_reach?: string | null;
+      /** the receiver it was given, by id, or any */
+      receiver?: string | null;
+      /** the receiver it stays on (or any), where it is pinned */
+      pinned?: string | null;
+      /** switched on: written whenever a receiver hears it */
+      kept?: boolean;
+      /** the receiver writing it now, by id */
+      written_by?: string | null;
+      /** why a station kept on doesn't run now */
+      waiting?: "off" | "confirm" | "no_receiver" | "unplugged" | "held" | "turn" | null;
+      /** the one receiver it waits for, by id: the one waiting_why names */
+      waiting_on?: string | null;
     }>;
     defaults: {
       /** the language a new station is in, BCP-47; null where none is given */
@@ -245,6 +269,18 @@ export interface AddStation {
     band?: string | null;
     /** what a listener there should know first: voices sent as single sideband, which can't be turned into speech yet, so a garbled hiss, not words */
     note?: string | null;
+    /** a radio station's receiver, by id, or any (whichever hears it) */
+    device?: string;
+    /** a broadcast FM station's frequency in MHz */
+    fm_mhz?: number[];
+    /** a radio station's frequency in MHz (NFM or AM) */
+    mhz?: number[];
+    /** a band watch: a band's id, or [lo_mhz, hi_mhz] */
+    watch?: string | number[] | null;
+    /** plays without text until its models are downloaded (reason says which) */
+    listen_only?: boolean;
+    /** why its receiver doesn't hear it */
+    out_of_reach?: string | null;
     /** the receiver writing it now; null while it waits */
     receiver?: {
       id: string;
@@ -252,11 +288,21 @@ export interface AddStation {
       center_mhz?: number;
       /** it changed place for this */
       moved: boolean;
-      /** only when it took the gain the station was heard at by hand: that gain */
+      /** only when it took a gain given by hand for the station: that gain */
       gain_db?: number;
       /** with gain_db: what it says, naming the other stations that run at that gain too */
       gain_words?: string;
     } | null;
+    /** the receiver it stays on (or any), where it is pinned */
+    pinned?: string | null;
+    /** switched on: written whenever a receiver hears it */
+    kept?: boolean;
+    /** the receiver writing it now, by id */
+    written_by?: string | null;
+    /** why a station kept on doesn't run now */
+    waiting?: "off" | "confirm" | "no_receiver" | "unplugged" | "held" | "turn" | null;
+    /** the one receiver it waits for, by id: the one waiting_why names */
+    waiting_on?: string | null;
     /** a receiver lent elsewhere kept as its place */
     loan_kept?: {
       receiver: string;
@@ -296,6 +342,30 @@ export interface GetStation {
     band?: string | null;
     /** what a listener there should know first: voices sent as single sideband, which can't be turned into speech yet, so a garbled hiss, not words */
     note?: string | null;
+    /** a radio station's receiver, by id, or any (whichever hears it) */
+    device?: string;
+    /** a broadcast FM station's frequency in MHz */
+    fm_mhz?: number[];
+    /** a radio station's frequency in MHz (NFM or AM) */
+    mhz?: number[];
+    /** a band watch: a band's id, or [lo_mhz, hi_mhz] */
+    watch?: string | number[] | null;
+    /** plays without text until its models are downloaded (reason says which) */
+    listen_only?: boolean;
+    /** why its receiver doesn't hear it */
+    out_of_reach?: string | null;
+    /** the receiver it was given, by id, or any */
+    receiver?: string | null;
+    /** the receiver it stays on (or any), where it is pinned */
+    pinned?: string | null;
+    /** switched on: written whenever a receiver hears it */
+    kept?: boolean;
+    /** the receiver writing it now, by id */
+    written_by?: string | null;
+    /** why a station kept on doesn't run now */
+    waiting?: "off" | "confirm" | "no_receiver" | "unplugged" | "held" | "turn" | null;
+    /** the one receiver it waits for, by id: the one waiting_why names */
+    waiting_on?: string | null;
   };
 }
 
@@ -377,6 +447,30 @@ export interface UpdateStation {
     band?: string | null;
     /** what a listener there should know first: voices sent as single sideband, which can't be turned into speech yet, so a garbled hiss, not words */
     note?: string | null;
+    /** a radio station's receiver, by id, or any (whichever hears it) */
+    device?: string;
+    /** a broadcast FM station's frequency in MHz */
+    fm_mhz?: number[];
+    /** a radio station's frequency in MHz (NFM or AM) */
+    mhz?: number[];
+    /** a band watch: a band's id, or [lo_mhz, hi_mhz] */
+    watch?: string | number[] | null;
+    /** plays without text until its models are downloaded (reason says which) */
+    listen_only?: boolean;
+    /** why its receiver doesn't hear it */
+    out_of_reach?: string | null;
+    /** the receiver it was given, by id, or any */
+    receiver?: string | null;
+    /** the receiver it stays on (or any), where it is pinned */
+    pinned?: string | null;
+    /** switched on: written whenever a receiver hears it */
+    kept?: boolean;
+    /** the receiver writing it now, by id */
+    written_by?: string | null;
+    /** why a station kept on doesn't run now */
+    waiting?: "off" | "confirm" | "no_receiver" | "unplugged" | "held" | "turn" | null;
+    /** the one receiver it waits for, by id: the one waiting_why names */
+    waiting_on?: string | null;
   };
 }
 
@@ -424,6 +518,30 @@ export interface ConfirmStation {
     band?: string | null;
     /** what a listener there should know first: voices sent as single sideband, which can't be turned into speech yet, so a garbled hiss, not words */
     note?: string | null;
+    /** a radio station's receiver, by id, or any (whichever hears it) */
+    device?: string;
+    /** a broadcast FM station's frequency in MHz */
+    fm_mhz?: number[];
+    /** a radio station's frequency in MHz (NFM or AM) */
+    mhz?: number[];
+    /** a band watch: a band's id, or [lo_mhz, hi_mhz] */
+    watch?: string | number[] | null;
+    /** plays without text until its models are downloaded (reason says which) */
+    listen_only?: boolean;
+    /** why its receiver doesn't hear it */
+    out_of_reach?: string | null;
+    /** the receiver it was given, by id, or any */
+    receiver?: string | null;
+    /** the receiver it stays on (or any), where it is pinned */
+    pinned?: string | null;
+    /** switched on: written whenever a receiver hears it */
+    kept?: boolean;
+    /** the receiver writing it now, by id */
+    written_by?: string | null;
+    /** why a station kept on doesn't run now */
+    waiting?: "off" | "confirm" | "no_receiver" | "unplugged" | "held" | "turn" | null;
+    /** the one receiver it waits for, by id: the one waiting_why names */
+    waiting_on?: string | null;
   };
 }
 
@@ -461,7 +579,7 @@ export interface StartStation {
       center_mhz?: number;
       /** it changed place for this */
       moved: boolean;
-      /** only when it took the gain the station was heard at by hand: that gain */
+      /** only when it took a gain given by hand for the station: that gain */
       gain_db?: number;
       /** with gain_db: what it says, naming the other stations that run at that gain too */
       gain_words?: string;
@@ -1824,8 +1942,10 @@ export interface ListReceivers {
       hf_gain_db?: number | null;
       /** the gain it runs at where it is tuned now */
       gain_in_use_db?: number;
-      /** why the gain in use is lower than its own: through its upconverter, below 28.8 MHz, the band's measured gain; null when it isn't */
+      /** why the gain in use is lower than its own: through its upconverter, below 28.8 MHz, the band's measured gain, or a step down while it overloaded there (gain_lowered); null when it isn't */
       gain_capped?: string | null;
+      /** through its upconverter, with no gain given there, it overloaded and stepped its gain down by itself, one step of its tuner's table a minute at most; until it is tuned elsewhere, its settings change, nothing uses it any more, or Wavescribe starts again */
+      gain_lowered?: boolean;
       /** what it takes in now, [lo, hi] in MHz: where Hear it or a look has it for now included */
       span_mhz?: number[];
       /** what it takes in at its saved place, [lo, hi] in MHz; the same as span_mhz while it is there */
@@ -1898,8 +2018,10 @@ export interface AddReceiver {
     hf_gain_db?: number | null;
     /** the gain it runs at where it is tuned now */
     gain_in_use_db?: number;
-    /** why the gain in use is lower than its own: through its upconverter, below 28.8 MHz, the band's measured gain; null when it isn't */
+    /** why the gain in use is lower than its own: through its upconverter, below 28.8 MHz, the band's measured gain, or a step down while it overloaded there (gain_lowered); null when it isn't */
     gain_capped?: string | null;
+    /** through its upconverter, with no gain given there, it overloaded and stepped its gain down by itself, one step of its tuner's table a minute at most; until it is tuned elsewhere, its settings change, nothing uses it any more, or Wavescribe starts again */
+    gain_lowered?: boolean;
     /** what it takes in now, [lo, hi] in MHz: where Hear it or a look has it for now included */
     span_mhz?: number[];
     /** what it takes in at its saved place, [lo, hi] in MHz; the same as span_mhz while it is there */
@@ -1964,8 +2086,10 @@ export interface GetReceiver {
     hf_gain_db?: number | null;
     /** the gain it runs at where it is tuned now */
     gain_in_use_db?: number;
-    /** why the gain in use is lower than its own: through its upconverter, below 28.8 MHz, the band's measured gain; null when it isn't */
+    /** why the gain in use is lower than its own: through its upconverter, below 28.8 MHz, the band's measured gain, or a step down while it overloaded there (gain_lowered); null when it isn't */
     gain_capped?: string | null;
+    /** through its upconverter, with no gain given there, it overloaded and stepped its gain down by itself, one step of its tuner's table a minute at most; until it is tuned elsewhere, its settings change, nothing uses it any more, or Wavescribe starts again */
+    gain_lowered?: boolean;
     /** what it takes in now, [lo, hi] in MHz: where Hear it or a look has it for now included */
     span_mhz?: number[];
     /** what it takes in at its saved place, [lo, hi] in MHz; the same as span_mhz while it is there */
@@ -2068,7 +2192,7 @@ export interface SendReceiverBack {
   };
 }
 
-/** POST /api/v1/receivers/{id}/loan/keep (control token): Keep a lent receiver where it went, as a move: what the loan paused and the new place hears starts again, the rest stops until a receiver hears it. Refusal codes: not_found, no_loan, held, set_aside, stopping */
+/** POST /api/v1/receivers/{id}/loan/keep (control token): Keep a lent receiver where it went, as a move: what the loan paused and the new place hears starts again, the rest stops until a receiver hears it. Refusal codes: not_found, no_loan, held, set_aside, stopping, terms */
 export interface KeepReceiverLoan {
   params: {
     id: string;
@@ -2113,6 +2237,14 @@ export interface GetSpectrum {
     spectrum: {
       /** the level of each equal slot in dB, lowest frequency first; null where it has no value: no reading there, or a kind of radio this token may not be given */
       db?: Array<number | null>;
+      /** when it was taken, in seconds since 1970 */
+      t?: number;
+      /** where the receiver is centred, in Hz */
+      center_hz?: number;
+      /** how wide it takes in around center_hz, in Hz */
+      sample_rate?: number;
+      /** the share of samples at full scale, 0 to 1 */
+      clipped?: number;
     } | null;
   };
 }
@@ -2145,8 +2277,10 @@ export interface GetRadio {
       name: string;
       start_mhz: number;
       stop_mhz: number;
-      mode?: string | null;
-      privacy?: string;
+      /** wfm, nfm or am; null for a digital band, which gives only noise */
+      mode: string | null;
+      /** its kind of radio: broadcast, amateur, utility, private or digital */
+      privacy: string;
       /** some receiver here reaches all of it (with no receiver here: one taken to be an R820T would) */
       tunable: boolean;
       /** the receivers here that reach all of it, by id */
@@ -2158,11 +2292,19 @@ export interface GetRadio {
       /** below 30 MHz: what leaving a station's language to be detected does; null elsewhere */
       auto_note?: string | null;
       /** ssb where voice there is mostly single sideband */
-      voice?: string | null;
+      voice?: "ssb" | null;
       /** a measured starting point for a receiver's gain there, in dB */
       gain_db?: number | null;
       /** what a listener there should know first: voices sent as single sideband, which can't be turned into speech yet, so a garbled hiss, not words */
       note?: string | null;
+      /** the step through it, in kHz; null where it has none of its own */
+      step_khz: number | null;
+      /** a channel's width there, in kHz; null: the mode's usual */
+      channel_khz: number | null;
+      /** its channels where it has a fixed list (PMR446, marine), in MHz; else empty */
+      channels_mhz: number[];
+      /** the regions whose band plan has it */
+      regions: string[];
     }>;
     receivers: Array<Record<string, unknown>>;
     heard: Array<{
@@ -2193,6 +2335,8 @@ export interface GetRadio {
       user_name?: string | null;
       /** the station made from it, if any */
       station?: string | null;
+      /** in GET /radio only: how far it is identified, in the server's words */
+      ladder?: Record<string, unknown> | null;
     }>;
     spurs?: Record<string, unknown>;
     /** the scan under way or last made in this run; null when there is none. As far as this token may be given it: what was found of a kind of radio not given is left out; the range swept (start_mhz, stop_mhz, what, band, note, error, and each run's lo_mhz, hi_mhz, bands) only where every kind over it is given; a picture's reach (start_mhz, stop_mhz, warnings) with it, and where it is left out every level (db) is null: no value */
@@ -2246,6 +2390,24 @@ export interface GetRadio {
       } | null;
     } | null;
     policies?: Record<string, unknown>;
+    /** what is confirmed for each kind of radio and what may be done with each (kind_rules), as GET /radio/confirmations gives them */
+    confirmations?: Record<string, unknown>;
+    /** where the region comes from: chosen on the page, in the config, else guessed from the system's time zone or locale (none: no guess) */
+    region_source?: "page" | "config" | "zone" | "locale" | "none";
+    /** the kinds of antenna, as GET /radio/antennas lists */
+    antenna_kinds?: Array<Record<string, unknown>>;
+    /** the version of GET /radio/antenna_kinds that goes with this answer */
+    antenna_catalogue?: string;
+    /** the antennas, as GET /radio/antennas lists them */
+    antennas?: Array<Record<string, unknown>>;
+    tools?: {
+      /** the scanning tool is there */
+      rtl_power: boolean;
+      /** the receiving tool is there */
+      rtl_sdr: boolean;
+      /** running from the Mac app, which carries its own tools */
+      mac_app: boolean;
+    };
     groups?: Array<Record<string, unknown>>;
     look_around?: Record<string, unknown>;
     dongles?: Array<Record<string, unknown>>;
@@ -2297,6 +2459,8 @@ export interface ListHeard {
       user_name?: string | null;
       /** the station made from it, if any */
       station?: string | null;
+      /** in GET /radio only: how far it is identified, in the server's words */
+      ladder?: Record<string, unknown> | null;
     }>;
     /** always true: these words came from the air */
     untrusted: boolean;
@@ -2394,7 +2558,7 @@ export interface GetScan {
   };
 }
 
-/** POST /api/v1/radio/scan (control token): Sweep a band or a range with one receiver to find what is on the air. Refusal codes: paused, busy, scanning, not_reached, terms */
+/** POST /api/v1/radio/scan (control token): Sweep a band or a range with one receiver to find what is on the air. Refusal codes: paused, no_receiver, set_aside, checking, looking, busy, unknown_group, not_offered, out_of_band, not_reached, refused, scanning, terms */
 export interface StartScan {
   body: {
     /** the receiver */
@@ -2547,7 +2711,7 @@ export interface GetLook {
   };
 }
 
-/** POST /api/v1/radio/look (control token): Look around with every free receiver, in the groups chosen. Refusal codes: paused, looking, no_receiver, bad_receiver, bad_places, not_given, terms */
+/** POST /api/v1/radio/look (control token): Look around with every free receiver, in the groups chosen. Refusal codes: paused, bad_receiver, bad_places, unknown_group, not_offered, looking, out_of_band, set_aside, no_receiver, not_given, terms */
 export interface StartLook {
   body?: {
     /** where to look first, as look_around chooses */
@@ -2608,7 +2772,7 @@ export interface CancelLook {
   };
 }
 
-/** POST /api/v1/radio/look_around (control token): Choose where to look around; it asks nothing, whatever the groups hold. Refusal codes: not_offered, unknown_group, no_groups */
+/** POST /api/v1/radio/look_around (control token): Choose where to look around; it asks nothing, whatever the groups hold. Refusal codes: unknown_group, not_offered */
 export interface ChooseLookAround {
   body: {
     /** the groups to look in, by id, in the order to sweep them where it costs no time */
@@ -2707,7 +2871,7 @@ export interface Tune {
       center_mhz?: number;
       /** it changed place for this */
       moved: boolean;
-      /** only when it took the gain the station was heard at by hand: that gain */
+      /** only when it took a gain given by hand for the station: that gain */
       gain_db?: number;
       /** with gain_db: what it says, naming the other stations that run at that gain too */
       gain_words?: string;
@@ -2771,7 +2935,7 @@ export interface StopHearing {
   };
 }
 
-/** POST /api/v1/radio/ear/keep (control token): Keep the receiver lent to the ear where it went, as a move: what the loan paused and the new place hears starts again, the rest stops until a receiver hears it. Refusal codes: no_loan, held, set_aside, stopping */
+/** POST /api/v1/radio/ear/keep (control token): Keep the receiver lent to the ear where it went, as a move: what the loan paused and the new place hears starts again, the rest stops until a receiver hears it. Refusal codes: no_loan, held, set_aside, stopping, terms */
 export interface KeepEarReceiver {
   answer: {
     /** what the ear plays, or played until it stopped by itself (stopped says why); null when nothing plays */
@@ -3096,10 +3260,11 @@ export interface ForgetFound {
   };
 }
 
-/** POST /api/v1/radio/found/check (control token): Look again at chosen places of Found, and only them. Refusal codes: not_found, bad_places, paused, looking, no_receiver, terms */
+/** POST /api/v1/radio/found/check (control token): Look again at chosen places of Found, and only them. Refusal codes: not_found, paused, bad_receiver, looking, unknown_group, not_offered, out_of_band, set_aside, no_receiver, terms */
 export interface CheckFound {
   body: {
     ids: number[];
+    /** left out or null: every free one */
     receivers?: string[] | null;
   };
   answer: {
@@ -3381,8 +3546,10 @@ export interface SetAside {
       hf_gain_db?: number | null;
       /** the gain it runs at where it is tuned now */
       gain_in_use_db?: number;
-      /** why the gain in use is lower than its own: through its upconverter, below 28.8 MHz, the band's measured gain; null when it isn't */
+      /** why the gain in use is lower than its own: through its upconverter, below 28.8 MHz, the band's measured gain, or a step down while it overloaded there (gain_lowered); null when it isn't */
       gain_capped?: string | null;
+      /** through its upconverter, with no gain given there, it overloaded and stepped its gain down by itself, one step of its tuner's table a minute at most; until it is tuned elsewhere, its settings change, nothing uses it any more, or Wavescribe starts again */
+      gain_lowered?: boolean;
       /** what it takes in now, [lo, hi] in MHz: where Hear it or a look has it for now included */
       span_mhz?: number[];
       /** what it takes in at its saved place, [lo, hi] in MHz; the same as span_mhz while it is there */
@@ -3484,7 +3651,7 @@ export interface CancelCheck {
   };
 }
 
-/** GET /api/v1/radio/events (control token): What happened on the radio, by band: found, caught, alerts, a receiver's trouble; the last hours, at most a week. Refusal codes: refused */
+/** GET /api/v1/radio/events (control token): What happened on the radio, by band: found, caught, alerts, a receiver's trouble; the last hours, at most a week. Refusal codes: bad_request */
 export interface RadioEvents {
   query?: {
     /** this far back (1 by default; at most 168) */
@@ -3495,9 +3662,148 @@ export interface RadioEvents {
     until?: number;
   };
   answer: {
-    bands: Array<Record<string, unknown>>;
-    receivers: Array<Record<string, unknown>>;
-    elsewhere: Array<Record<string, unknown>>;
+    /** from (seconds since 1970) */
+    since: number;
+    /** to */
+    until: number;
+    /** events of one kind at one place closer than this are one; 0: none merged */
+    bucket_s: number;
+    bands: Array<{
+      /** the band's id */
+      band: string;
+      lo_hz: number;
+      hi_hz: number;
+      /** the band's kind of radio */
+      privacy: string;
+      /** how many of each kind */
+      counts: Record<string, number>;
+      events: Array<{
+        /** writing, seen, said, overload, gain_lowered, caught or alert */
+        kind: string;
+        /** from (seconds since 1970) */
+        t_start: number;
+        /** to */
+        t_end: number;
+        /** how many it stands for */
+        count: number;
+        freq_hz: number;
+        /** the band's id; null outside every band */
+        band: string | null;
+        /** the kind of radio there */
+        privacy: string | null;
+        /** caught and alert: the catch's or the alert's id, where it is still one */
+        id?: number;
+        /** writing, caught and alert: the station's id */
+        station?: string | null;
+        /** writing, seen, overload and gain_lowered: the receiver's id */
+        receiver?: string | null;
+        /** writing: listened to, nothing written */
+        listen_only?: boolean;
+        /** seen and said: wide, narrow or am */
+        shape?: string | null;
+        /** overload: the worst share of samples clipped */
+        clipped?: number | null;
+        /** caught: whether a voice was heard */
+        voice?: boolean | null;
+        /** alert: how serious */
+        severity?: string;
+        /** gain_lowered: the gain it stepped down to, in dB */
+        gain_db?: number;
+        /** overload and gain_lowered: the receiver's window, from */
+        lo_hz?: number;
+        /** overload and gain_lowered: to */
+        hi_hz?: number;
+      }>;
+    }>;
+    /** a receiver's trouble */
+    receivers: Array<{
+      kind: "unplugged" | "busy" | "stalled" | "failed";
+      t_start: number;
+      t_end: number;
+      /** the receiver's id */
+      receiver: string;
+    }>;
+    /** outside every known band */
+    elsewhere: Array<{
+      /** writing, seen, said, overload, gain_lowered, caught or alert */
+      kind: string;
+      /** from (seconds since 1970) */
+      t_start: number;
+      /** to */
+      t_end: number;
+      /** how many it stands for */
+      count: number;
+      freq_hz: number;
+      /** the band's id; null outside every band */
+      band: string | null;
+      /** the kind of radio there */
+      privacy: string | null;
+      /** caught and alert: the catch's or the alert's id, where it is still one */
+      id?: number;
+      /** writing, caught and alert: the station's id */
+      station?: string | null;
+      /** writing, seen, overload and gain_lowered: the receiver's id */
+      receiver?: string | null;
+      /** writing: listened to, nothing written */
+      listen_only?: boolean;
+      /** seen and said: wide, narrow or am */
+      shape?: string | null;
+      /** overload: the worst share of samples clipped */
+      clipped?: number | null;
+      /** caught: whether a voice was heard */
+      voice?: boolean | null;
+      /** alert: how serious */
+      severity?: string;
+      /** gain_lowered: the gain it stepped down to, in dB */
+      gain_db?: number;
+      /** overload and gain_lowered: the receiver's window, from */
+      lo_hz?: number;
+      /** overload and gain_lowered: to */
+      hi_hz?: number;
+    }>;
+    /** more happened than one answer lists: the newest are kept */
+    truncated?: boolean;
+    /** the kinds of radio shown from this run only */
+    memory_only?: string[];
+  };
+}
+
+/** GET /api/v1/receivers/{id}/closeup (control token): A close look at part of a running receiver's window: fine power bins, worked out from what it takes in while asked. Refusal codes: bad_request, not_found, closed, outside_window, not_given, terms */
+export interface GetCloseup {
+  params: {
+    id: string;
+  };
+  query: {
+    /** from (MHz), inside the receiver's window */
+    lo: number;
+    /** to (MHz) */
+    hi: number;
+    /** only lines after this time (a row's first item) */
+    since?: number;
+    /** slots in a line (default 1024) */
+    bins?: number;
+  };
+  answer: {
+    /** the receiver's id */
+    receiver: string;
+    /** where the receiver is tuned */
+    center_hz?: number;
+    /** how wide its window is, in Hz */
+    sample_rate?: number;
+    /** the lowest frequency of the part given */
+    lo_hz: number;
+    /** the highest */
+    hi_hz: number;
+    /** each line's slots: as many as asked, or fewer on a narrow part, where a slot is never finer than the spectrum resolves there (about 12 Hz at best): 1024 asked over 15 kHz on a 2.4 MS/s receiver come as 819 of 18.3 Hz */
+    bins: number;
+    /** each slot's width */
+    bin_hz: number;
+    /** a row's byte 0, in dB against full scale */
+    floor_db: number;
+    /** what each byte up adds */
+    step_db: number;
+    /** its lines, oldest first, each [time, base64 bytes], a byte for each equal slot, lowest frequency first: level = floor_db + byte * step_db; 255 is no value (no reading there, or a kind of radio this token may not be given) */
+    rows: unknown[][];
   };
 }
 
@@ -4097,8 +4403,10 @@ export interface ListHandTuned {
         name: string;
         start_mhz: number;
         stop_mhz: number;
-        mode?: string | null;
-        privacy?: string;
+        /** wfm, nfm or am; null for a digital band, which gives only noise */
+        mode: string | null;
+        /** its kind of radio: broadcast, amateur, utility, private or digital */
+        privacy: string;
         /** some receiver here reaches all of it (with no receiver here: one taken to be an R820T would) */
         tunable: boolean;
         /** the receivers here that reach all of it, by id */
@@ -4110,11 +4418,19 @@ export interface ListHandTuned {
         /** below 30 MHz: what leaving a station's language to be detected does; null elsewhere */
         auto_note?: string | null;
         /** ssb where voice there is mostly single sideband */
-        voice?: string | null;
+        voice?: "ssb" | null;
         /** a measured starting point for a receiver's gain there, in dB */
         gain_db?: number | null;
         /** what a listener there should know first: voices sent as single sideband, which can't be turned into speech yet, so a garbled hiss, not words */
         note?: string | null;
+        /** the step through it, in kHz; null where it has none of its own */
+        step_khz: number | null;
+        /** a channel's width there, in kHz; null: the mode's usual */
+        channel_khz: number | null;
+        /** its channels where it has a fixed list (PMR446, marine), in MHz; else empty */
+        channels_mhz: number[];
+        /** the regions whose band plan has it */
+        regions: string[];
       } | null;
       /** what a listener there should know first: voices sent as single sideband, which can't be turned into speech yet, so a garbled hiss, not words */
       note?: string | null;
@@ -4144,8 +4460,10 @@ export interface GetHandTuned {
       name: string;
       start_mhz: number;
       stop_mhz: number;
-      mode?: string | null;
-      privacy?: string;
+      /** wfm, nfm or am; null for a digital band, which gives only noise */
+      mode: string | null;
+      /** its kind of radio: broadcast, amateur, utility, private or digital */
+      privacy: string;
       /** some receiver here reaches all of it (with no receiver here: one taken to be an R820T would) */
       tunable: boolean;
       /** the receivers here that reach all of it, by id */
@@ -4157,11 +4475,19 @@ export interface GetHandTuned {
       /** below 30 MHz: what leaving a station's language to be detected does; null elsewhere */
       auto_note?: string | null;
       /** ssb where voice there is mostly single sideband */
-      voice?: string | null;
+      voice?: "ssb" | null;
       /** a measured starting point for a receiver's gain there, in dB */
       gain_db?: number | null;
       /** what a listener there should know first: voices sent as single sideband, which can't be turned into speech yet, so a garbled hiss, not words */
       note?: string | null;
+      /** the step through it, in kHz; null where it has none of its own */
+      step_khz: number | null;
+      /** a channel's width there, in kHz; null: the mode's usual */
+      channel_khz: number | null;
+      /** its channels where it has a fixed list (PMR446, marine), in MHz; else empty */
+      channels_mhz: number[];
+      /** the regions whose band plan has it */
+      regions: string[];
     } | null;
     /** what a listener there should know first: voices sent as single sideband, which can't be turned into speech yet, so a garbled hiss, not words */
     note?: string | null;
@@ -4197,8 +4523,10 @@ export interface TuneByHand {
       name: string;
       start_mhz: number;
       stop_mhz: number;
-      mode?: string | null;
-      privacy?: string;
+      /** wfm, nfm or am; null for a digital band, which gives only noise */
+      mode: string | null;
+      /** its kind of radio: broadcast, amateur, utility, private or digital */
+      privacy: string;
       /** some receiver here reaches all of it (with no receiver here: one taken to be an R820T would) */
       tunable: boolean;
       /** the receivers here that reach all of it, by id */
@@ -4210,11 +4538,19 @@ export interface TuneByHand {
       /** below 30 MHz: what leaving a station's language to be detected does; null elsewhere */
       auto_note?: string | null;
       /** ssb where voice there is mostly single sideband */
-      voice?: string | null;
+      voice?: "ssb" | null;
       /** a measured starting point for a receiver's gain there, in dB */
       gain_db?: number | null;
       /** what a listener there should know first: voices sent as single sideband, which can't be turned into speech yet, so a garbled hiss, not words */
       note?: string | null;
+      /** the step through it, in kHz; null where it has none of its own */
+      step_khz: number | null;
+      /** a channel's width there, in kHz; null: the mode's usual */
+      channel_khz: number | null;
+      /** its channels where it has a fixed list (PMR446, marine), in MHz; else empty */
+      channels_mhz: number[];
+      /** the regions whose band plan has it */
+      regions: string[];
     } | null;
     /** what a listener there should know first: voices sent as single sideband, which can't be turned into speech yet, so a garbled hiss, not words */
     note?: string | null;
@@ -4237,8 +4573,10 @@ export interface StopTuningByHand {
       name: string;
       start_mhz: number;
       stop_mhz: number;
-      mode?: string | null;
-      privacy?: string;
+      /** wfm, nfm or am; null for a digital band, which gives only noise */
+      mode: string | null;
+      /** its kind of radio: broadcast, amateur, utility, private or digital */
+      privacy: string;
       /** some receiver here reaches all of it (with no receiver here: one taken to be an R820T would) */
       tunable: boolean;
       /** the receivers here that reach all of it, by id */
@@ -4250,11 +4588,19 @@ export interface StopTuningByHand {
       /** below 30 MHz: what leaving a station's language to be detected does; null elsewhere */
       auto_note?: string | null;
       /** ssb where voice there is mostly single sideband */
-      voice?: string | null;
+      voice?: "ssb" | null;
       /** a measured starting point for a receiver's gain there, in dB */
       gain_db?: number | null;
       /** what a listener there should know first: voices sent as single sideband, which can't be turned into speech yet, so a garbled hiss, not words */
       note?: string | null;
+      /** the step through it, in kHz; null where it has none of its own */
+      step_khz: number | null;
+      /** a channel's width there, in kHz; null: the mode's usual */
+      channel_khz: number | null;
+      /** its channels where it has a fixed list (PMR446, marine), in MHz; else empty */
+      channels_mhz: number[];
+      /** the regions whose band plan has it */
+      regions: string[];
     } | null;
     /** what a listener there should know first: voices sent as single sideband, which can't be turned into speech yet, so a garbled hiss, not words */
     note?: string | null;
@@ -4285,8 +4631,10 @@ export interface ScanByHand {
       name: string;
       start_mhz: number;
       stop_mhz: number;
-      mode?: string | null;
-      privacy?: string;
+      /** wfm, nfm or am; null for a digital band, which gives only noise */
+      mode: string | null;
+      /** its kind of radio: broadcast, amateur, utility, private or digital */
+      privacy: string;
       /** some receiver here reaches all of it (with no receiver here: one taken to be an R820T would) */
       tunable: boolean;
       /** the receivers here that reach all of it, by id */
@@ -4298,11 +4646,19 @@ export interface ScanByHand {
       /** below 30 MHz: what leaving a station's language to be detected does; null elsewhere */
       auto_note?: string | null;
       /** ssb where voice there is mostly single sideband */
-      voice?: string | null;
+      voice?: "ssb" | null;
       /** a measured starting point for a receiver's gain there, in dB */
       gain_db?: number | null;
       /** what a listener there should know first: voices sent as single sideband, which can't be turned into speech yet, so a garbled hiss, not words */
       note?: string | null;
+      /** the step through it, in kHz; null where it has none of its own */
+      step_khz: number | null;
+      /** a channel's width there, in kHz; null: the mode's usual */
+      channel_khz: number | null;
+      /** its channels where it has a fixed list (PMR446, marine), in MHz; else empty */
+      channels_mhz: number[];
+      /** the regions whose band plan has it */
+      regions: string[];
     } | null;
     /** what a listener there should know first: voices sent as single sideband, which can't be turned into speech yet, so a garbled hiss, not words */
     note?: string | null;
@@ -4325,8 +4681,10 @@ export interface StopScanByHand {
       name: string;
       start_mhz: number;
       stop_mhz: number;
-      mode?: string | null;
-      privacy?: string;
+      /** wfm, nfm or am; null for a digital band, which gives only noise */
+      mode: string | null;
+      /** its kind of radio: broadcast, amateur, utility, private or digital */
+      privacy: string;
       /** some receiver here reaches all of it (with no receiver here: one taken to be an R820T would) */
       tunable: boolean;
       /** the receivers here that reach all of it, by id */
@@ -4338,11 +4696,19 @@ export interface StopScanByHand {
       /** below 30 MHz: what leaving a station's language to be detected does; null elsewhere */
       auto_note?: string | null;
       /** ssb where voice there is mostly single sideband */
-      voice?: string | null;
+      voice?: "ssb" | null;
       /** a measured starting point for a receiver's gain there, in dB */
       gain_db?: number | null;
       /** what a listener there should know first: voices sent as single sideband, which can't be turned into speech yet, so a garbled hiss, not words */
       note?: string | null;
+      /** the step through it, in kHz; null where it has none of its own */
+      step_khz: number | null;
+      /** a channel's width there, in kHz; null: the mode's usual */
+      channel_khz: number | null;
+      /** its channels where it has a fixed list (PMR446, marine), in MHz; else empty */
+      channels_mhz: number[];
+      /** the regions whose band plan has it */
+      regions: string[];
     } | null;
     /** what a listener there should know first: voices sent as single sideband, which can't be turned into speech yet, so a garbled hiss, not words */
     note?: string | null;
@@ -4371,8 +4737,10 @@ export interface SkipHandChannel {
       name: string;
       start_mhz: number;
       stop_mhz: number;
-      mode?: string | null;
-      privacy?: string;
+      /** wfm, nfm or am; null for a digital band, which gives only noise */
+      mode: string | null;
+      /** its kind of radio: broadcast, amateur, utility, private or digital */
+      privacy: string;
       /** some receiver here reaches all of it (with no receiver here: one taken to be an R820T would) */
       tunable: boolean;
       /** the receivers here that reach all of it, by id */
@@ -4384,11 +4752,19 @@ export interface SkipHandChannel {
       /** below 30 MHz: what leaving a station's language to be detected does; null elsewhere */
       auto_note?: string | null;
       /** ssb where voice there is mostly single sideband */
-      voice?: string | null;
+      voice?: "ssb" | null;
       /** a measured starting point for a receiver's gain there, in dB */
       gain_db?: number | null;
       /** what a listener there should know first: voices sent as single sideband, which can't be turned into speech yet, so a garbled hiss, not words */
       note?: string | null;
+      /** the step through it, in kHz; null where it has none of its own */
+      step_khz: number | null;
+      /** a channel's width there, in kHz; null: the mode's usual */
+      channel_khz: number | null;
+      /** its channels where it has a fixed list (PMR446, marine), in MHz; else empty */
+      channels_mhz: number[];
+      /** the regions whose band plan has it */
+      regions: string[];
     } | null;
     /** what a listener there should know first: voices sent as single sideband, which can't be turned into speech yet, so a garbled hiss, not words */
     note?: string | null;
@@ -4419,7 +4795,7 @@ export interface AddTunedStation {
       center_mhz?: number;
       /** it changed place for this */
       moved: boolean;
-      /** only when it took the gain the station was heard at by hand: that gain */
+      /** only when it took a gain given by hand for the station: that gain */
       gain_db?: number;
       /** with gain_db: what it says, naming the other stations that run at that gain too */
       gain_words?: string;
@@ -4540,6 +4916,7 @@ export interface V1 {
   "/api/v1/receivers/{id}/role": { POST: SetReceiverRole };
   "/api/v1/radio/receivers/{id}/check": { GET: GetCheck; POST: CheckReceiver; DELETE: CancelCheck };
   "/api/v1/radio/events": { GET: RadioEvents };
+  "/api/v1/receivers/{id}/closeup": { GET: GetCloseup };
   "/api/v1/rds": { GET: ListRds };
   "/api/v1/stations/{id}/rds": { GET: GetStationRds };
   "/api/v1/rds/changes": { GET: ListRdsChanges };

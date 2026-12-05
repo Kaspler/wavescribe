@@ -21,7 +21,7 @@ import {
   markLook,
   markRank,
   marksFrom,
-  marksPath,
+  marksQuery,
   markMode,
   markWord,
   NEW_HOLD_S,
@@ -170,8 +170,8 @@ test("a server without the marks endpoint (404) has no marks: nothing is drawn, 
   assert.equal(NO_MARKS.available, false);
   const asked = [];
   const v = await fetchMarks(
-    async (path) => {
-      asked.push(path);
+    async (query) => {
+      asked.push(query);
       return { status: 404, body: { error: "no such endpoint" } };
     },
     24,
@@ -179,7 +179,7 @@ test("a server without the marks endpoint (404) has no marks: nothing is drawn, 
   );
   assert.equal(v.available, false);
   assert.deepEqual(v.marks, []);
-  assert.deepEqual(asked, ["/radio/marks?lo=24&hi=1766"]);
+  assert.deepEqual(asked, [{ lo: 24, hi: 1766 }]);
 });
 
 test("any other refusal is an error the poll keeps asking through, in the server's words", async () => {
@@ -194,9 +194,9 @@ test("any other refusal is an error the poll keeps asking through, in the server
 });
 
 test("the marks are asked for over what the dial shows, to the kHz, for one receiver if wanted", () => {
-  assert.equal(marksPath(24, 1766), "/radio/marks?lo=24&hi=1766");
-  assert.equal(marksPath(87.50049, 108), "/radio/marks?lo=87.5&hi=108");
-  assert.equal(marksPath(24, 1766, "b"), "/radio/marks?lo=24&hi=1766&receiver=b");
+  assert.deepEqual(marksQuery(24, 1766), { lo: 24, hi: 1766 });
+  assert.deepEqual(marksQuery(87.50049, 108), { lo: 87.5, hi: 108 });
+  assert.deepEqual(marksQuery(24, 1766, "b"), { lo: 24, hi: 1766, receiver: "b" });
 });
 
 test("the same answer again is kept as it was, so nothing draws again", () => {

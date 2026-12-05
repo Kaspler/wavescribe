@@ -103,11 +103,11 @@ def test_no_translator_is_offered_until_a_language_is_chosen_to_translate_into(
         assert download_gb(r) == 0.01
         # A station only listened to needs no model at all.
         listened = {"name": "Uno", **STREAM, "transcribe": False}
-        assert r.call("POST", "/api/manage/stations", listened)[0] == 200
+        assert r.call("POST", "/api/v1/stations", listened)[0] == 200
         assert offered(r) == ({}, optional, "writer-x")
         # Written down in its own words (it names none, and the home has none): its speech
         # model, and still no translator.
-        r.call("POST", "/api/manage/stations", {"name": "Dos", **STREAM})
+        r.call("POST", "/api/v1/stations", {"name": "Dos", **STREAM})
         assert offered(r) == ({"es-ES": ["speech-x"]}, optional, "writer-x")
         assert download_gb(r) == 2.35
         r.call("POST", "/api/v1/home-language", {"translate_to": []})  # None
@@ -115,14 +115,14 @@ def test_no_translator_is_offered_until_a_language_is_chosen_to_translate_into(
         assert download_gb(r) == 2.35
 
         # A station that translates needs the translator, whatever the home says.
-        r.call("POST", "/api/manage/stations", {"name": "Tres", **STREAM, "translate_to": ["de"]})
+        r.call("POST", "/api/v1/stations", {"name": "Tres", **STREAM, "translate_to": ["de"]})
         wanted = {"es-ES": ["speech-x"], "translation": ["writer-x", "words-x"]}
         assert offered(r) == (wanted, {}, "writer-x")
         assert download_gb(r) == 7.89
         assert r.call("DELETE", "/api/v1/stations/tres")[0] == 200
         assert offered(r) == ({"es-ES": ["speech-x"]}, optional, "writer-x")
         # Translated, into its own language only: nothing to translate.
-        r.call("POST", "/api/manage/stations", {"name": "Cuatro", **STREAM, "translate_to": ["es"]})
+        r.call("POST", "/api/v1/stations", {"name": "Cuatro", **STREAM, "translate_to": ["es"]})
         assert offered(r)[0] == {"es-ES": ["speech-x"]}
 
         # The home's languages: Dos follows them, and summaries are written in them.
@@ -209,7 +209,7 @@ def test_a_station_that_translates_starts_without_a_translator_and_says_it_waits
     file = {"station": [{"id": "uno", "name": "Uno", **STREAM, "translate_to": ["it"]}]}
     r = Running(make_app(tmp_path, stations=file, models=models("vad-x", "speech-x")))
     try:
-        [uno] = r.call("GET", "/api/manage/stations")[1]["stations"]
+        [uno] = r.call("GET", "/api/v1/stations")[1]["stations"]
         assert uno["translate_to_missing"] == ["it"]
         assert uno["reason"].startswith("Not translated into Italian until a translation model")
         assert offered(r)[0] == {"es-ES": ["speech-x"], "translation": ["writer-x", "words-x"]}
@@ -289,7 +289,7 @@ def test_a_station_whose_language_is_detected_is_offered_a_whisper_that_tells_la
     r = Running(make_app(tmp_path, stations={}, models=detecting_models))
     try:
         auto = {"name": "Uno", **STREAM, "language": "auto", "languages": ["es", "pt"]}
-        assert r.call("POST", "/api/manage/stations", auto)[0] == 200
+        assert r.call("POST", "/api/v1/stations", auto)[0] == 200
         view = r.call("GET", "/api/v1/models")[1]
         tells = {e["id"]: e["tells_languages"] for e in view["models"] if e["capability"] == "asr"}
         # Not downloaded: the Whisper that knows several languages will; the others won't.
@@ -315,7 +315,7 @@ def test_a_kept_station_whose_language_is_detected_writes_once_its_whisper_has_d
     r = Running(make_app(tmp_path, stations={}, models=detecting_models))
     try:
         auto = {"name": "Uno", **STREAM, "language": "auto", "languages": ["es", "pt"]}
-        assert r.call("POST", "/api/manage/stations", auto)[0] == 200
+        assert r.call("POST", "/api/v1/stations", auto)[0] == 200
         app = r.app
         assert "uno" not in app.plan.asr
         assert "tells languages apart" in app.listen_only["uno"]

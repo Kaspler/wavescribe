@@ -8,6 +8,8 @@
 // when a listen starts on another receiver; Keep it here makes it a move of its own.
 // Every name the server gives this, in one place, so that a name changed there is one edit here.
 
+import { v1 } from "../lib/http";
+
 /** The server's names: the fields a hear asks with, the codes it refuses with, its view's field,
  * the keep call and the setting. */
 export const LOAN = {
@@ -26,18 +28,12 @@ export const LOAN = {
   noLoan: "no_loan",
   /** The ear's view: the receiver lent, where it was, what waits for it. */
   view: "loan",
-  /** The person keeps the lent receiver where it is (POST): {ear, moved, stopped, words}. */
-  keepPath: "/ear/keep",
-  /** The remembered answer: "ask" each time, or "always" take it without asking; read (GET) and
-   * set (POST) as {take}. */
+  /** The remembered answer: "ask" each time, or "always" take it without asking (GET and POST
+   * /api/v1/radio/ear/take, as {take}). */
   setting: "radio.ear.take",
-  settingPath: "/ear/take",
   /** A move that is a look: lent for as long as you look there (POST /receivers/<id>/move). */
   look: "look",
 } as const;
-
-/** A receiver's own loan (DELETE sends it back), and keeping it where it is (POST …/keep). */
-export const rxLoanPath = (id: string) => `/receivers/${encodeURIComponent(id)}/loan`;
 
 /** A receiver's loan as the radio view gives it (receivers[].loan): what for, where it goes back
  * to, where it is now, and the names of what waits for it meanwhile. */
@@ -110,15 +106,13 @@ export function rxLoanOf(x: unknown): RxLoan | null {
 
 /** A look's receiver, sent back where it was (`back`) or kept where it is now: what keeping it
  * changed, in the server's words ("" for none, and on sending it back). */
-export async function endLook(call: Post, id: string, back: boolean): Promise<string> {
-  const o = obj(
-    await call(
-      back ? "DELETE" : "POST",
-      back ? rxLoanPath(id) : `${rxLoanPath(id)}/keep`,
-      back ? undefined : {},
-    ),
-  );
-  return back ? "" : (str(o?.words) ?? "");
+export async function endLook(id: string, back: boolean, send: Send = v1): Promise<string> {
+  const params = { id };
+  if (back) {
+    await send("DELETE", "/api/v1/receivers/{id}/loan", { params });
+    return "";
+  }
+  return str(obj(await send("POST", "/api/v1/receivers/{id}/loan/keep", { params }))?.words) ?? "";
 }
 
 /** A move's own fields for a look: always a look, taken although it stops something only when
@@ -164,22 +158,23 @@ export function heldOf(
   return rx ? { receiver: rx, holder: str(data.holder) } : null;
 }
 
-type Post = (m: "GET" | "POST" | "DELETE", path: string, body?: unknown) => Promise<unknown>;
+/** How the loan's requests go: /api/v1 (lib/http v1), or a stand-in in tests. */
+export type Send = typeof v1;
 
 /** The remembered answer; "ask" where the server says nothing else (an older one never borrows a
  * receiver, so it asks nothing either). */
 export const takeChoiceOf = (answer: unknown): TakeChoice =>
   obj(answer)?.take === "always" ? "always" : "ask";
-export const readTake = (call: Post) =>
-  call("GET", LOAN.settingPath).then(takeChoiceOf, () => "ask" as TakeChoice);
+export const readTake = (send: Send = v1) =>
+  send("GET", "/api/v1/radio/ear/take").then(takeChoiceOf, (): TakeChoice => "ask");
 
 /** Remembers the answer (Don't ask again, or Settings). */
-export const rememberTake = (call: Post, take: TakeChoice) =>
-  call("POST", LOAN.settingPath, { take });
+export const rememberTake = (take: TakeChoice, send: Send = v1) =>
+  send("POST", "/api/v1/radio/ear/take", { body: { take } });
 
 /** Keeps the lent receiver where it is: a move of its own; the server's words say what waits now. */
-export async function keepHere(call: Post): Promise<{ words: string; stopped: string[] }> {
-  const o = obj(await call("POST", LOAN.keepPath, {}));
+export async function keepHere(send: Send = v1): Promise<{ words: string; stopped: string[] }> {
+  const o = obj(await send("POST", "/api/v1/radio/ear/keep"));
   return { words: str(o?.words) ?? "", stopped: names(o?.stopped) };
 }
 

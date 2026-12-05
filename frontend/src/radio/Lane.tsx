@@ -20,9 +20,12 @@ import {
   paintRing,
   parseColour,
   RING_CHUNK,
+  type Row,
   rowFromSweep,
   traceOf,
 } from "./waterfall";
+import type { LaneClose } from "./closeup";
+import { FineLayer } from "./Fine";
 import { fmtRange, hearsNothingSentence, type Job, rxName } from "./words";
 import { Icon } from "../components/Icon";
 import { Lamp } from "../components/ui";
@@ -99,6 +102,9 @@ export interface LaneProps {
   onRemove?: () => void;
   /** Set aside for another program: Use it again (absent while that is under way). */
   onUseAgain?: () => void;
+  /** A close-up open on it (closeup.ts): `span` is the part it shows, its fine rows drawn over
+   * the coarse picture, its level drawn from the newest. */
+  close?: LaneClose | null;
 }
 
 const dpr = () => Math.min(2, window.devicePixelRatio || 1);
@@ -112,6 +118,61 @@ const RESIZE_REST_MS = 200;
 const TICK_MS = 500;
 /** How old the newest line may be and still be drawn as the level now, in seconds. */
 const LEVEL_S = 3;
+
+/** The level now on canvas `c`, `H` px tall: the newest line `last` where it lies in the lane
+ * (showing `span`), while it is recent (LEVEL_S). */
+function drawTrace(
+  c: HTMLCanvasElement,
+  last: Row | null,
+  { h: H, span }: { h: number; span: Span },
+) {
+  const s = dpr(),
+    W = c.clientWidth;
+  if (c.width !== Math.round(W * s) || c.height !== Math.round(H * s)) {
+    c.width = Math.round(W * s);
+    c.height = Math.round(H * s);
+  }
+  const g = c.getContext("2d");
+  if (!g) return;
+  g.setTransform(s, 0, 0, s, 0, 0);
+  g.clearRect(0, 0, W, H);
+  if (!last || Math.max(clock.now(), last.t) - last.t > LEVEL_S) return;
+  const [lo, hi] = span,
+    xs = traceOf(last, lo, hi, Math.round(H), W - 4);
+  g.beginPath();
+  g.moveTo(0, 0);
+  xs.forEach((x, y) => g.lineTo(x ?? 0, y));
+  g.lineTo(0, H);
+  g.closePath();
+  const ink = getComputedStyle(c).getPropertyValue("--band-ink").trim() || "#ebe8e1";
+  g.fillStyle = ink;
+  g.globalAlpha = 0.1;
+  g.fill();
+  g.globalAlpha = 0.85;
+  g.strokeStyle = ink;
+  g.lineWidth = 1;
+  g.stroke();
+  g.globalAlpha = 1;
+}
+
+/** What a screen reader hears of a lane after its name: set aside, not plugged in, the stretch a
+ * look sweeps (`sw`, listening `at` a part of it), else what it shows and does. */
+function laneWords(l: {
+  aside: unknown;
+  gone: boolean;
+  sw: LaneSweep | null;
+  at: Span | null;
+  span: Span;
+  words: string;
+  viewing: unknown;
+}): string {
+  if (l.aside) return "set aside, Wavescribe isn't using it";
+  if (l.gone) return "not plugged in";
+  if (l.sw)
+    return `${sweepWords(l.sw, fmtRange)}${l.at ? `, listening at ${fmtRange(l.at[0], l.at[1])} MHz` : ""}, for the look around`;
+  const { span, words, viewing } = l;
+  return `${fmtRange(span[0], span[1])} MHz, ${words}${viewing ? ", what it shows isn't kept" : ""}`;
+}
 
 export function Lane(p: LaneProps) {
   const wf = useRef<HTMLCanvasElement>(null);
@@ -204,39 +265,10 @@ export function Lane(p: LaneProps) {
     hs.prune(now);
     drawPlan(g, r.ring, blitPlan(hs.rows, timeMap(w), now, span, hd, s), r.hd);
   };
-  // the level now: the newest line, where it lies in the lane, while it is recent
-  const trace = () => {
-    const c = lv.current,
-      last = hist.current.latest;
-    if (!c) return;
-    const s = dpr(),
-      W = c.clientWidth,
-      H = geo.current.h;
-    if (c.width !== Math.round(W * s) || c.height !== Math.round(H * s)) {
-      c.width = Math.round(W * s);
-      c.height = Math.round(H * s);
-    }
-    const g = c.getContext("2d")!;
-    g.setTransform(s, 0, 0, s, 0, 0);
-    g.clearRect(0, 0, W, H);
-    if (!last || Math.max(clock.now(), last.t) - last.t > LEVEL_S) return;
-    const [lo, hi] = geo.current.span,
-      xs = traceOf(last, lo, hi, Math.round(H), W - 4);
-    g.beginPath();
-    g.moveTo(0, 0);
-    xs.forEach((x, y) => g.lineTo(x ?? 0, y));
-    g.lineTo(0, H);
-    g.closePath();
-    const ink = getComputedStyle(c).getPropertyValue("--band-ink").trim() || "#ebe8e1";
-    g.fillStyle = ink;
-    g.globalAlpha = 0.1;
-    g.fill();
-    g.globalAlpha = 0.85;
-    g.strokeStyle = ink;
-    g.lineWidth = 1;
-    g.stroke();
-    g.globalAlpha = 1;
-  };
+  // the level now: the newest line (a close-up's own, while one is open), while it is recent
+  const fineLast = useRef<Row | null>(null);
+  const trace = () =>
+    lv.current && drawTrace(lv.current, fineLast.current ?? hist.current.latest, geo.current);
 
   // Rows arrive while the lane is on screen, a few at a time, each kept in the receiver's history
   // and painted into the ring; what was kept before shows at once. While the receiver is in
@@ -420,7 +452,7 @@ export function Lane(p: LaneProps) {
     if (moved) p.onPan?.(0, true);
   };
 
-  const ticks = laneTicks(lo, hi, p.h);
+  const ticks = p.close?.ticksIn(p.h, p.ear?.mhz ?? null) ?? laneTicks(lo, hi, p.h);
   // names in the order given (what matters most first), none crowding one already placed, and
   // none up beside the caption: under its line where over it would reach there
   // swept by a look: its finds there in place of the names (New first), of every kind
@@ -504,12 +536,9 @@ export function Lane(p: LaneProps) {
           }
         });
     }
-    return {
-      n,
-      mhz: n ? n.mhz : laneMhz(y, lo, hi, p.h),
-      y: n ? laneY(n.mhz, lo, hi, p.h) : y,
-      x: e.clientX - r.left,
-    };
+    const free = laneMhz(y, lo, hi, p.h),
+      at = n ? n.mhz : (p.close?.snap(free) ?? free); // a close-up snaps to the step
+    return { n, mhz: at, y: n || p.close ? laneY(at, lo, hi, p.h) : y, x: e.clientX - r.left };
   }
   const hover = (e: React.PointerEvent) => {
     if (drag.current) return;
@@ -519,19 +548,11 @@ export function Lane(p: LaneProps) {
   return (
     <div
       ref={host}
-      className={`rd-lane${p.phase !== "still" ? " moving" : ""}${p.job.movable ? "" : " fixed"}${t ? " in-trouble" : ""}${aside ? " in-trouble is-aside" : ""}${gone ? " gone" : ""}${sw && !t ? " sweeping" : ""}`}
+      className={`rd-lane${p.phase !== "still" ? " moving" : ""}${p.job.movable ? "" : " fixed"}${t ? " in-trouble" : ""}${aside ? " in-trouble is-aside" : ""}${gone ? " gone" : ""}${sw && !t ? " sweeping" : ""}${p.close ? " closeup" : ""}`}
       style={{ "--c": p.colour, top: p.top, height: p.h, width: p.w } as React.CSSProperties}
       role="group"
       onContextMenu={menuAt}
-      aria-label={
-        aside
-          ? `Receiver ${rxName(p.id)}'s lane: set aside, Wavescribe isn't using it`
-          : gone
-            ? `Receiver ${rxName(p.id)}'s lane: not plugged in`
-            : sw && !t
-              ? `Receiver ${rxName(p.id)}'s lane: ${sweepWords(sw, fmtRange)}${nm && nameAt ? `, listening at ${fmtRange(nameAt[0], nameAt[1])} MHz` : ""}, for the look around`
-              : `Receiver ${rxName(p.id)}'s lane: ${fmtRange(lo, hi)} MHz, ${p.job.words}${viewing ? ", what it shows isn't kept" : ""}`
-      }
+      aria-label={`Receiver ${rxName(p.id)}'s lane: ${laneWords({ aside, gone, sw: t ? null : sw, at: nm ? nameAt : null, span: [lo, hi], words: p.job.words, viewing })}`}
     >
       <div
         className="rd-wf"
@@ -545,6 +566,17 @@ export function Lane(p: LaneProps) {
         onPointerLeave={() => pointer(null)}
       >
         <canvas ref={wf} aria-hidden="true" />
+        {p.close && (
+          <FineLayer
+            close={p.close}
+            w={wfW}
+            h={p.h}
+            onRow={(r) => {
+              fineLast.current = r;
+              trace();
+            }}
+          />
+        )}
         <div className="rd-desat" aria-hidden="true" />
         {nm && !t && (
           <span className="rd-naming" aria-hidden="true" style={{ top: nm.top, height: nm.h }} />
@@ -582,7 +614,7 @@ export function Lane(p: LaneProps) {
         onPointerLeave={() => pointer(null)}
       >
         {ticks.map((t) => (
-          <span key={t.label} style={{ top: t.y }}>
+          <span key={t.mhz} className={t.on ? "on" : undefined} style={{ top: t.y }}>
             <i />
             {t.label}
           </span>

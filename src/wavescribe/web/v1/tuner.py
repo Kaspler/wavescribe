@@ -147,20 +147,12 @@ def _receiver(call: Call) -> str:
     return admin.known_receiver(call.app, call.path["id"])
 
 
-def _opens() -> None:
-    """Opening a receiver waits for the terms of use, as on the page."""
-    from wavescribe.web import api
-
-    api._opens_a_receiver()
-
-
 @route(
     "GET",
     "/radio/hand",
     name="list_hand_tuned",
     scope="control",
     tag="radio",
-    covers=(),
     summary="Each receiver as the hand tuner has it",
     response=obj(["receivers"], receivers=arr(HAND)),
     example={"receivers": [HAND_EXAMPLE]},
@@ -181,7 +173,6 @@ def _all(call: Call) -> Any:
     name="get_hand_tuned",
     scope="control",
     tag="radio",
-    covers=(),
     summary="How a receiver tuned by hand stands, with its spectrum; asking keeps it tuned",
     params=(
         Param("lo", n(), "the spectrum from this frequency, in MHz"),
@@ -207,10 +198,10 @@ def _get(call: Call) -> Any:
 @route(
     "POST",
     "/radio/hand/{id}",
+    gate="receiver",
     name="tune_by_hand",
     scope="control",
     tag="radio",
-    covers=(),
     summary="Tune a receiver to a frequency by hand; a frequency outside what it hears now "
     "moves it, stopping its stations",
     body=TUNE,
@@ -222,7 +213,6 @@ def _tune(call: Call) -> Any:
     """Nothing tuned by hand is written down or kept. Digital radio asks nothing: it is never
     decoded, and an analogue mode makes only noise of it. A frequency of a kind of radio this
     token isn't given is refused (``not_given``); nothing is tuned."""
-    _opens()  # the terms first, whatever is asked, as on the page
     rid = _receiver(call)
     given.channel_aimed(_classes(call), call.body or {}, call.app.radio.region()[0])
     return _hand_open(
@@ -236,7 +226,6 @@ def _tune(call: Call) -> Any:
     name="stop_tuning_by_hand",
     scope="control",
     tag="radio",
-    covers=("DELETE /live/{id}",),
     summary="Let a receiver tuned by hand go: what it stopped starts again",
     response=HAND,
     example={"id": "a", "open": False},
@@ -251,10 +240,10 @@ def _close(call: Call) -> Any:
 @route(
     "POST",
     "/radio/hand/{id}/scan",
+    gate="receiver",
     name="scan_by_hand",
     scope="control",
     tag="radio",
-    covers=(),
     summary="Scan channels in what a receiver tuned by hand hears, stopping where someone talks",
     max_body=SCAN_BODY,
     body=SCAN,
@@ -267,7 +256,6 @@ def _scan(call: Call) -> Any:
     counts them); one on the receiver's own spurs starts skipped. A list holding a channel of a
     kind of radio this token isn't given is refused (``not_given``, naming the kind); nothing
     starts."""
-    _opens()  # the terms first, whatever is asked, as on the page
     rid = _receiver(call)
     _channels_aimed(call, call.body or {})
     live = call.app.live
@@ -280,7 +268,6 @@ def _scan(call: Call) -> Any:
     name="stop_scan_by_hand",
     scope="control",
     tag="radio",
-    covers=(),
     summary="End the scan; the receiver stays on the channel it is on",
     response=HAND,
     example=HAND_EXAMPLE,
@@ -297,7 +284,6 @@ def _scan_stop(call: Call) -> Any:
     name="skip_hand_channel",
     scope="control",
     tag="radio",
-    covers=(),
     summary="Skip, or stop skipping, a channel of the scan by hand",
     body=obj(["mhz"], mhz=MHZ, on=b("true (the default) to skip it")),
     response=HAND,
@@ -315,6 +301,7 @@ def _lockout(call: Call) -> Any:
 @route(
     "POST",
     "/radio/hand/{id}/station",
+    gate="station",
     name="add_tuned_station",
     scope="control",
     tag="radio",

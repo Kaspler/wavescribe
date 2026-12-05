@@ -407,5 +407,6 @@ outputs and tokens, with a token whose scope you choose ([API.md](API.md)).
 
 These tools are experimental: their names, arguments and results can change from one version
 to the next. They, the feed ([FEED.md](FEED.md)) and the commands' `--json` output are what
-other programs can use, with the API ([API.md](API.md)). The routes behind the page's controls
-(`/api/manage/…`) have no reference: they change with the page.
+other programs can use, with the API ([API.md](API.md)). The page's own few addresses beside
+the API ([API.md](API.md#what-the-page-uses-that-isnt-the-api)) have no reference: they change
+with the page.

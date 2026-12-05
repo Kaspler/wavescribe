@@ -1,0 +1,62 @@
+# Every act that starts something new on the radio, by the state of the terms of use
+# (tests/setup/test_terms_acts.py; rewritten only as tests/support/matrix.py says): `terms`
+# where it waits for them, `goes` where it is answered anything else. Accepted, the gate lets
+# every act through and its other refusals still apply; changed since the version accepted, or
+# never accepted, none starts until they are.
+start a station          accepted goes
+make a station           accepted goes
+scan                     accepted goes
+look around              accepted goes
+check a place again      accepted goes
+check a receiver         accepted goes
+move a receiver          accepted goes
+undo a move              accepted goes
+retune a receiver        accepted goes
+change a receiver's gain accepted goes
+keep a receiver's loan   accepted goes
+keep the ear's loan      accepted goes
+follow a plan            accepted goes
+watch a spectrum         accepted goes
+tune by hand             accepted goes
+add from the hand tuner  accepted goes
+scan by hand             accepted goes
+hear it                  accepted goes
+scan with hear it        accepted goes
+start a station          changed  terms
+make a station           changed  terms
+scan                     changed  terms
+look around              changed  terms
+check a place again      changed  terms
+check a receiver         changed  terms
+move a receiver          changed  terms
+undo a move              changed  terms
+retune a receiver        changed  terms
+change a receiver's gain changed  goes
+keep a receiver's loan   changed  terms
+keep the ear's loan      changed  terms
+follow a plan            changed  terms
+watch a spectrum         changed  terms
+tune by hand             changed  terms
+add from the hand tuner  changed  terms
+scan by hand             changed  terms
+hear it                  changed  terms
+scan with hear it        changed  terms
+start a station          never    terms
+make a station           never    terms
+scan                     never    terms
+look around              never    terms
+check a place again      never    terms
+check a receiver         never    terms
+move a receiver          never    terms
+undo a move              never    terms
+retune a receiver        never    terms
+change a receiver's gain never    goes
+keep a receiver's loan   never    terms
+keep the ear's loan      never    terms
+follow a plan            never    terms
+watch a spectrum         never    terms
+tune by hand             never    terms
+add from the hand tuner  never    terms
+scan by hand             never    terms
+hear it                  never    terms
+scan with hear it        never    terms

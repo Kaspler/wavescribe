@@ -85,7 +85,7 @@ def node(tmp_path: Path):
 def test_a_model_a_running_station_uses_is_refused_and_named(node: Running, tmp_path: Path):
     models = tmp_path / "node" / "models"
     # Rádio B plays, listened to only: it uses no model.
-    assert node.call("POST", "/api/manage/stations/b/start", {"listen_only": True})[0] == 200
+    assert node.call("POST", "/api/v1/stations/b/start", {"listen_only": True})[0] == 200
     wait_for(lambda: "b" in node.app.running())
 
     status, view = node.call("GET", "/api/v1/models/speech/remove")
@@ -119,7 +119,7 @@ def test_a_model_a_running_station_uses_is_refused_and_named(node: Running, tmp_
 
 
 def test_once_its_station_stops_a_model_goes_and_nothing_plans_to_use_it(node: Running):
-    assert node.call("POST", "/api/manage/stations/a/stop")[0] == 200
+    assert node.call("POST", "/api/v1/stations/a/stop")[0] == 200
     wait_for(lambda: "a" not in node.app.running())
     assert node.call("POST", "/api/v1/models/speech-2/remove")[0] == 200
     status, done = node.call("POST", "/api/v1/models/speech/remove")
@@ -127,7 +127,7 @@ def test_once_its_station_stops_a_model_goes_and_nothing_plans_to_use_it(node: R
 
     app = node.app
     assert app.plan.asr == {}
-    stations = {s["id"]: s for s in node.call("GET", "/api/manage/stations")[1]["stations"]}
+    stations = {s["id"]: s for s in node.call("GET", "/api/v1/stations")[1]["stations"]}
     assert stations["a"]["listen_only"]
     assert "until its speech model is downloaded" in stations["a"]["reason"]
     models = {m["id"]: m for m in node.call("GET", "/api/v1/models")[1]["models"]}

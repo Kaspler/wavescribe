@@ -424,12 +424,12 @@ export function laneTicks(
   lo: number,
   hi: number,
   h: number,
-): { mhz: number; y: number; label: string }[] {
+): { mhz: number; y: number; label: string | null; on?: boolean }[] {
   const span = hi - lo;
   if (!(span > 0) || !(h > 0)) return [];
   const step = STEPS.find((s) => span / s <= h / 34) ?? STEPS[STEPS.length - 1];
   const dec = step >= 1 ? (Number.isInteger(step) ? 0 : 1) : step >= 0.1 ? 1 : step >= 0.01 ? 2 : 3;
-  const out: { mhz: number; y: number; label: string }[] = [];
+  const out: { mhz: number; y: number; label: string | null }[] = [];
   for (let n = Math.ceil(lo / step - 1e-9); n * step <= hi + 1e-9; n++) {
     const mhz = +(n * step).toFixed(6),
       y = laneY(mhz, lo, hi, h);

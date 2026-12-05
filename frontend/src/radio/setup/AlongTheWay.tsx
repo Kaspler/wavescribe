@@ -1,7 +1,7 @@
 // Along the way: the small firsts Wavescribe noted by itself, at home in Earlier (they were under My setup):
 // what happened along the way, beside what was said. Its words are the server's.
 import { useEffect, useState } from "react";
-import { get } from "../../lib/http";
+import { v1 } from "../../lib/http";
 import { day, isoTime } from "../../lib/time";
 import { type Achievement, achievementsFrom } from "./achievements";
 import "./achievements.css";
@@ -14,7 +14,7 @@ export function Achievements() {
   const [list, setList] = useState<Achievement[] | null>(null);
   useEffect(() => {
     let live = true;
-    get("/radio/achievements").then(
+    v1("GET", "/api/v1/radio/achievements").then(
       (a) => {
         if (live) setList(achievementsFrom(a));
       },

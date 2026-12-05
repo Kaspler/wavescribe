@@ -5,12 +5,30 @@
 // the same here. Also what the form's Save sends, which refuses 0 as the server does. Pure, so
 // the node tests read it directly.
 
+import { num, obj } from "./guards";
+
 export interface Retention {
   recording: boolean;
   audio_days: number | "never" | null;
   audio_max_gb?: number | null;
   text_days: number | "keep" | null;
   audio_off?: string | null;
+}
+
+/** `store.retention` as GET /api/v1/health says it, read; null where it says none (a run with
+ * no store) or can't be read. */
+export function retentionOf(health: unknown): Retention | null {
+  const r = obj(obj(obj(health)?.store)?.retention);
+  if (typeof r?.recording !== "boolean") return null;
+  const audio = r.audio_days,
+    text = r.text_days;
+  return {
+    recording: r.recording,
+    audio_days: audio === "never" ? audio : num(audio),
+    audio_max_gb: num(r.audio_max_gb),
+    text_days: text === "keep" ? text : num(text),
+    audio_off: typeof r.audio_off === "string" ? r.audio_off : null,
+  };
 }
 
 type Days =

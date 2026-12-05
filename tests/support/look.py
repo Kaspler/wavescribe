@@ -16,7 +16,7 @@ from tests.support.app import Running, make_app
 from tests.support.wait import wait_for
 from wavescribe.radio import service
 
-LOOK = "/api/manage/radio/look"
+LOOK = "/api/v1/radio/look"
 FAKE = Path(__file__).parents[1] / "fake_rtl_power.py"
 
 

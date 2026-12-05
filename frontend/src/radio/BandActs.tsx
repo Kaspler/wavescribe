@@ -9,7 +9,7 @@ import { useMemo, useState } from "react";
 import { ActButton, Button, Lamp, NeedLine, type Told, useTold } from "../components/ui";
 import { S } from "../lib/live";
 import { useTopics } from "../lib/store";
-import { del, post } from "../lib/http";
+import { v1 } from "../lib/http";
 import { refreshPage } from "../manage/api";
 import { type Band, bandLabel, bandName } from "../manage/bands";
 import { useWatchesHere, WatchBand } from "./WatchPanel";
@@ -431,7 +431,7 @@ function WatchIt(p: BandActsProps & Tick & { rx: RadioReceiver }) {
             icon="stop"
             data-act="unwatch"
             run={async () => {
-              await post(`/stations/${encodeURIComponent(watched.id)}/stop`);
+              await v1("POST", "/api/v1/stations/{id}/stop", { params: { id: watched.id } });
               await done();
               focus("rd-watch-open");
             }}
@@ -461,7 +461,7 @@ function WatchIt(p: BandActsProps & Tick & { rx: RadioReceiver }) {
           device={rx.id}
           holders={rx.stations.filter((s) => s.running).map((s) => s.name)}
           byHand={rx.busy_code === "live"}
-          letGo={(id) => del(`/live/${encodeURIComponent(id)}`)}
+          letGo={(id) => v1("DELETE", "/api/v1/radio/hand/{id}", { params: { id } })}
           liveClosed={() => {}}
           free={others.find((r) => p.jobs[r.id]?.free)?.id ?? null}
           others={others.map((r) => r.id)}

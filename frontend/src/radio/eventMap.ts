@@ -2,7 +2,7 @@
 // per band where something did, each at its band's height on the scale, time running to "now" at
 // the scale: a dot for each catch Caught lists (radio written down), a diamond for each alert from
 // a kept station (whose home is Alerts). Dots of one kind that would sit on each other merge into
-// one with their count. Where the server keeps what happened (GET /api/manage/radio/events), the
+// one with their count. Where the server keeps what happened (GET /api/v1/radio/events), the
 // rest comes from there too: something said where its words aren't kept (a grey dot: when, not
 // what), a signal seen, a kept station writing (a bar over its hours), a receiver overloaded, and
 // the receivers' own troubles (on their side, not as a band's). Plain functions, tested without a
@@ -45,7 +45,7 @@ export interface RxSpan {
   end: number;
 }
 
-/** One event as GET /api/manage/radio/events gives it. */
+/** One event as GET /api/v1/radio/events gives it. */
 export interface SrvEvent {
   kind: string;
   t_start: number;
@@ -59,13 +59,13 @@ export interface SrvEvent {
   receiver?: string | null;
   listen_only?: boolean;
   shape?: string | null;
-  clipped?: boolean;
+  clipped?: number | null;
   voice?: boolean | null;
   severity?: string;
   lo_hz?: number;
   hi_hz?: number;
 }
-/** GET /api/manage/radio/events: what happened by band over a range. */
+/** GET /api/v1/radio/events: what happened by band over a range. */
 export interface EventsAnswer {
   since: number;
   until: number;

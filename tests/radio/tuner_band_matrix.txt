@@ -1,0 +1,1739 @@
+# Every tuner by every band of every region, at the band's middle, as a receiver at 30 dB
+# has it: tuner, region, frequency, band, reached, gain, mode, and what a scan finds there
+# (tests/radio/test_tuner_band_matrix.py; rewritten only as tests/support/matrix.py says).
+R820T     cept    97.7500 MHz fm             reached     30 dB   wfm  none
+R820T     cept     1.0710 MHz mw             not reached -       am   -
+R820T     cept     2.3975 MHz sw-120m        not reached -       am   -
+R820T     cept     3.3000 MHz sw-90m         not reached -       am   -
+R820T     cept     3.9750 MHz sw-75m         not reached -       am   -
+R820T     cept     4.9050 MHz sw-60m         not reached -       am   -
+R820T     cept     6.0500 MHz sw-49m         not reached -       am   -
+R820T     cept     7.3250 MHz sw-41m         not reached -       am   -
+R820T     cept     9.6500 MHz sw-31m         not reached -       am   -
+R820T     cept    11.8500 MHz sw-25m         not reached -       am   -
+R820T     cept    13.7200 MHz sw-22m         not reached -       am   -
+R820T     cept    15.4500 MHz sw-19m         not reached -       am   -
+R820T     cept    17.6900 MHz sw-16m         not reached -       am   -
+R820T     cept    18.9600 MHz sw-15m         not reached -       am   -
+R820T     cept    21.6500 MHz sw-13m         not reached -       am   -
+R820T     cept    25.8850 MHz sw-11m         reached     30 dB   am   find
+R820T     cept     1.9050 MHz 160m           not reached -       am   -
+R820T     cept     3.6500 MHz 80m            not reached -       am   -
+R820T     cept     5.3590 MHz 60m            not reached -       am   -
+R820T     cept     7.1000 MHz 40m            not reached -       am   -
+R820T     cept    10.1250 MHz 30m            not reached -       am   -
+R820T     cept    14.1750 MHz 20m            not reached -       am   -
+R820T     cept    18.1180 MHz 17m            not reached -       am   -
+R820T     cept    21.2250 MHz 15m            not reached -       am   -
+R820T     cept    24.9400 MHz 12m            reached     30 dB   am   find
+R820T     cept    28.7500 MHz 10m            reached     30 dB   am   find
+R820T     cept     2.9375 MHz air-hf-3       not reached -       am   -
+R820T     cept     3.4500 MHz air-hf-3-4     not reached -       am   -
+R820T     cept     4.6750 MHz air-hf-4       not reached -       am   -
+R820T     cept     5.5650 MHz air-hf-5       not reached -       am   -
+R820T     cept     6.6050 MHz air-hf-6       not reached -       am   -
+R820T     cept     8.8900 MHz air-hf-8       not reached -       am   -
+R820T     cept    10.0525 MHz air-hf-10      not reached -       am   -
+R820T     cept    11.3375 MHz air-hf-11      not reached -       am   -
+R820T     cept    13.3100 MHz air-hf-13      not reached -       am   -
+R820T     cept    17.9350 MHz air-hf-18      not reached -       am   -
+R820T     cept    21.9620 MHz air-hf-22      not reached -       am   -
+R820T     cept     4.2505 MHz marine-hf-4    not reached -       am   -
+R820T     cept     6.3625 MHz marine-hf-6    not reached -       am   -
+R820T     cept     8.5050 MHz marine-hf-8    not reached -       am   -
+R820T     cept    12.7150 MHz marine-hf-12   not reached -       am   -
+R820T     cept    16.8850 MHz marine-hf-16   not reached -       am   -
+R820T     cept    22.4275 MHz marine-hf-22   not reached -       am   -
+R820T     cept   127.5000 MHz airband        reached     30 dB   am   find
+R820T     cept   159.0125 MHz land-mobile-vhf reached     30 dB   nfm  find
+R820T     cept   159.0250 MHz land-mobile-vhf reached     30 dB   nfm  find
+R820T     cept   145.0000 MHz 2m             reached     30 dB   nfm  find
+R820T     cept   435.0000 MHz 70cm           reached     30 dB   nfm  find
+R820T     cept   446.1000 MHz pmr446         reached     30 dB   nfm  find
+R820T     cept   433.9200 MHz srd433         reached     30 dB   nfm  find
+R820T     cept    27.1850 MHz cb             reached     30 dB   nfm  find
+R820T     cept   207.0000 MHz dab            reached     30 dB   nfm  find
+R820T     cept   390.0000 MHz digital-emergency reached     30 dB   nfm  find
+R820T     cept   582.0000 MHz dvbt           reached     30 dB   nfm  find
+R820T     cept   827.0000 MHz cellular       reached     30 dB   nfm  find
+R820T     cept  1090.0000 MHz adsb           reached     30 dB   nfm  find
+R820T     cept  1584.5000 MHz gnss           reached     30 dB   nfm  find
+R820T     1       97.7500 MHz fm             reached     30 dB   wfm  none
+R820T     1        1.0710 MHz mw             not reached -       am   -
+R820T     1        2.3975 MHz sw-120m        not reached -       am   -
+R820T     1        3.3000 MHz sw-90m         not reached -       am   -
+R820T     1        3.9750 MHz sw-75m         not reached -       am   -
+R820T     1        4.9050 MHz sw-60m         not reached -       am   -
+R820T     1        6.0500 MHz sw-49m         not reached -       am   -
+R820T     1        7.3250 MHz sw-41m         not reached -       am   -
+R820T     1        9.6500 MHz sw-31m         not reached -       am   -
+R820T     1       11.8500 MHz sw-25m         not reached -       am   -
+R820T     1       13.7200 MHz sw-22m         not reached -       am   -
+R820T     1       15.4500 MHz sw-19m         not reached -       am   -
+R820T     1       17.6900 MHz sw-16m         not reached -       am   -
+R820T     1       18.9600 MHz sw-15m         not reached -       am   -
+R820T     1       21.6500 MHz sw-13m         not reached -       am   -
+R820T     1       25.8850 MHz sw-11m         reached     30 dB   am   find
+R820T     1        1.9050 MHz 160m           not reached -       am   -
+R820T     1        3.6500 MHz 80m            not reached -       am   -
+R820T     1        5.3590 MHz 60m            not reached -       am   -
+R820T     1        7.1000 MHz 40m            not reached -       am   -
+R820T     1       10.1250 MHz 30m            not reached -       am   -
+R820T     1       14.1750 MHz 20m            not reached -       am   -
+R820T     1       18.1180 MHz 17m            not reached -       am   -
+R820T     1       21.2250 MHz 15m            not reached -       am   -
+R820T     1       24.9400 MHz 12m            reached     30 dB   am   find
+R820T     1       28.7500 MHz 10m            reached     30 dB   am   find
+R820T     1        2.9375 MHz air-hf-3       not reached -       am   -
+R820T     1        3.4500 MHz air-hf-3-4     not reached -       am   -
+R820T     1        4.6750 MHz air-hf-4       not reached -       am   -
+R820T     1        5.5650 MHz air-hf-5       not reached -       am   -
+R820T     1        6.6050 MHz air-hf-6       not reached -       am   -
+R820T     1        8.8900 MHz air-hf-8       not reached -       am   -
+R820T     1       10.0525 MHz air-hf-10      not reached -       am   -
+R820T     1       11.3375 MHz air-hf-11      not reached -       am   -
+R820T     1       13.3100 MHz air-hf-13      not reached -       am   -
+R820T     1       17.9350 MHz air-hf-18      not reached -       am   -
+R820T     1       21.9620 MHz air-hf-22      not reached -       am   -
+R820T     1        4.2505 MHz marine-hf-4    not reached -       am   -
+R820T     1        6.3625 MHz marine-hf-6    not reached -       am   -
+R820T     1        8.5050 MHz marine-hf-8    not reached -       am   -
+R820T     1       12.7150 MHz marine-hf-12   not reached -       am   -
+R820T     1       16.8850 MHz marine-hf-16   not reached -       am   -
+R820T     1       22.4275 MHz marine-hf-22   not reached -       am   -
+R820T     1      127.5000 MHz airband        reached     30 dB   am   find
+R820T     1      159.0125 MHz land-mobile-vhf reached     30 dB   nfm  find
+R820T     1      159.0250 MHz land-mobile-vhf reached     30 dB   nfm  find
+R820T     1      145.0000 MHz 2m             reached     30 dB   nfm  find
+R820T     1      435.0000 MHz 70cm           reached     30 dB   nfm  find
+R820T     1      433.9200 MHz srd433         reached     30 dB   nfm  find
+R820T     1       27.1850 MHz cb             reached     30 dB   am   find
+R820T     1      207.0000 MHz dab            reached     30 dB   nfm  find
+R820T     1      582.0000 MHz dvbt           reached     30 dB   nfm  find
+R820T     1      827.0000 MHz cellular       reached     30 dB   nfm  find
+R820T     1     1090.0000 MHz adsb           reached     30 dB   nfm  find
+R820T     1     1584.5000 MHz gnss           reached     30 dB   nfm  find
+R820T     2       98.0000 MHz fm-americas    reached     30 dB   wfm  none
+R820T     2        1.1150 MHz mw-americas    not reached -       am   -
+R820T     2        2.3975 MHz sw-120m        not reached -       am   -
+R820T     2        3.3000 MHz sw-90m         not reached -       am   -
+R820T     2        4.9050 MHz sw-60m         not reached -       am   -
+R820T     2        6.0500 MHz sw-49m         not reached -       am   -
+R820T     2        7.3500 MHz sw-41m-americas not reached -       am   -
+R820T     2        9.6500 MHz sw-31m         not reached -       am   -
+R820T     2       11.8500 MHz sw-25m         not reached -       am   -
+R820T     2       13.7200 MHz sw-22m         not reached -       am   -
+R820T     2       15.4500 MHz sw-19m         not reached -       am   -
+R820T     2       17.6900 MHz sw-16m         not reached -       am   -
+R820T     2       18.9600 MHz sw-15m         not reached -       am   -
+R820T     2       21.6500 MHz sw-13m         not reached -       am   -
+R820T     2       25.8850 MHz sw-11m         reached     30 dB   am   find
+R820T     2        1.9000 MHz 160m-wide      not reached -       am   -
+R820T     2        3.7500 MHz 80m-americas   not reached -       am   -
+R820T     2        5.3590 MHz 60m            not reached -       am   -
+R820T     2        7.1500 MHz 40m-americas   not reached -       am   -
+R820T     2       10.1250 MHz 30m            not reached -       am   -
+R820T     2       14.1750 MHz 20m            not reached -       am   -
+R820T     2       18.1180 MHz 17m            not reached -       am   -
+R820T     2       21.2250 MHz 15m            not reached -       am   -
+R820T     2       24.9400 MHz 12m            reached     30 dB   am   find
+R820T     2       28.7500 MHz 10m            reached     30 dB   am   find
+R820T     2        2.9375 MHz air-hf-3       not reached -       am   -
+R820T     2        3.4500 MHz air-hf-3-4     not reached -       am   -
+R820T     2        4.6750 MHz air-hf-4       not reached -       am   -
+R820T     2        5.5650 MHz air-hf-5       not reached -       am   -
+R820T     2        6.6050 MHz air-hf-6       not reached -       am   -
+R820T     2        8.8900 MHz air-hf-8       not reached -       am   -
+R820T     2       10.0525 MHz air-hf-10      not reached -       am   -
+R820T     2       11.3375 MHz air-hf-11      not reached -       am   -
+R820T     2       13.3100 MHz air-hf-13      not reached -       am   -
+R820T     2       17.9350 MHz air-hf-18      not reached -       am   -
+R820T     2       21.9620 MHz air-hf-22      not reached -       am   -
+R820T     2        4.2505 MHz marine-hf-4    not reached -       am   -
+R820T     2        6.3625 MHz marine-hf-6    not reached -       am   -
+R820T     2        8.5050 MHz marine-hf-8    not reached -       am   -
+R820T     2       12.7150 MHz marine-hf-12   not reached -       am   -
+R820T     2       16.8850 MHz marine-hf-16   not reached -       am   -
+R820T     2       22.4275 MHz marine-hf-22   not reached -       am   -
+R820T     2      127.5000 MHz airband-25     reached     30 dB   am   find
+R820T     2      159.0125 MHz land-mobile-vhf reached     30 dB   nfm  find
+R820T     2      159.0250 MHz land-mobile-vhf reached     30 dB   nfm  find
+R820T     2      162.4750 MHz weather-us     reached     30 dB   nfm  find
+R820T     2      146.0000 MHz 2m-wide        reached     30 dB   nfm  find
+R820T     2      435.0000 MHz 70cm-wide      reached     30 dB   nfm  find
+R820T     2      465.1375 MHz frs            reached     30 dB   nfm  find
+R820T     2       27.1850 MHz cb             reached     30 dB   am   find
+R820T     2      827.0000 MHz cellular       reached     30 dB   nfm  find
+R820T     2     1090.0000 MHz adsb           reached     30 dB   nfm  find
+R820T     2     1584.5000 MHz gnss           reached     30 dB   nfm  find
+R820T     3       97.7500 MHz fm             reached     30 dB   wfm  none
+R820T     3        1.0710 MHz mw             not reached -       am   -
+R820T     3        2.3975 MHz sw-120m        not reached -       am   -
+R820T     3        3.3000 MHz sw-90m         not reached -       am   -
+R820T     3        3.9500 MHz sw-75m-asia    not reached -       am   -
+R820T     3        4.9050 MHz sw-60m         not reached -       am   -
+R820T     3        6.0500 MHz sw-49m         not reached -       am   -
+R820T     3        7.3250 MHz sw-41m         not reached -       am   -
+R820T     3        9.6500 MHz sw-31m         not reached -       am   -
+R820T     3       11.8500 MHz sw-25m         not reached -       am   -
+R820T     3       13.7200 MHz sw-22m         not reached -       am   -
+R820T     3       15.4500 MHz sw-19m         not reached -       am   -
+R820T     3       17.6900 MHz sw-16m         not reached -       am   -
+R820T     3       18.9600 MHz sw-15m         not reached -       am   -
+R820T     3       21.6500 MHz sw-13m         not reached -       am   -
+R820T     3       25.8850 MHz sw-11m         reached     30 dB   am   find
+R820T     3        1.9000 MHz 160m-wide      not reached -       am   -
+R820T     3        3.7000 MHz 80m-asia       not reached -       am   -
+R820T     3        5.3590 MHz 60m            not reached -       am   -
+R820T     3        7.1000 MHz 40m            not reached -       am   -
+R820T     3       10.1250 MHz 30m            not reached -       am   -
+R820T     3       14.1750 MHz 20m            not reached -       am   -
+R820T     3       18.1180 MHz 17m            not reached -       am   -
+R820T     3       21.2250 MHz 15m            not reached -       am   -
+R820T     3       24.9400 MHz 12m            reached     30 dB   am   find
+R820T     3       28.7500 MHz 10m            reached     30 dB   am   find
+R820T     3        2.9375 MHz air-hf-3       not reached -       am   -
+R820T     3        3.4500 MHz air-hf-3-4     not reached -       am   -
+R820T     3        4.6750 MHz air-hf-4       not reached -       am   -
+R820T     3        5.5650 MHz air-hf-5       not reached -       am   -
+R820T     3        6.6050 MHz air-hf-6       not reached -       am   -
+R820T     3        8.8900 MHz air-hf-8       not reached -       am   -
+R820T     3       10.0525 MHz air-hf-10      not reached -       am   -
+R820T     3       11.3375 MHz air-hf-11      not reached -       am   -
+R820T     3       13.3100 MHz air-hf-13      not reached -       am   -
+R820T     3       17.9350 MHz air-hf-18      not reached -       am   -
+R820T     3       21.9620 MHz air-hf-22      not reached -       am   -
+R820T     3        4.2505 MHz marine-hf-4    not reached -       am   -
+R820T     3        6.3625 MHz marine-hf-6    not reached -       am   -
+R820T     3        8.5050 MHz marine-hf-8    not reached -       am   -
+R820T     3       12.7150 MHz marine-hf-12   not reached -       am   -
+R820T     3       16.8850 MHz marine-hf-16   not reached -       am   -
+R820T     3       22.4275 MHz marine-hf-22   not reached -       am   -
+R820T     3      127.5000 MHz airband-25     reached     30 dB   am   find
+R820T     3      159.0125 MHz land-mobile-vhf reached     30 dB   nfm  find
+R820T     3      159.0250 MHz land-mobile-vhf reached     30 dB   nfm  find
+R820T     3      146.0000 MHz 2m-wide        reached     30 dB   nfm  find
+R820T     3      435.0000 MHz 70cm-wide      reached     30 dB   nfm  find
+R820T     3       27.1850 MHz cb             reached     30 dB   am   find
+R820T     3      827.0000 MHz cellular       reached     30 dB   nfm  find
+R820T     3     1090.0000 MHz adsb           reached     30 dB   nfm  find
+R820T     3     1584.5000 MHz gnss           reached     30 dB   nfm  find
+R828D     cept    97.7500 MHz fm             reached     30 dB   wfm  none
+R828D     cept     1.0710 MHz mw             not reached -       am   -
+R828D     cept     2.3975 MHz sw-120m        not reached -       am   -
+R828D     cept     3.3000 MHz sw-90m         not reached -       am   -
+R828D     cept     3.9750 MHz sw-75m         not reached -       am   -
+R828D     cept     4.9050 MHz sw-60m         not reached -       am   -
+R828D     cept     6.0500 MHz sw-49m         not reached -       am   -
+R828D     cept     7.3250 MHz sw-41m         not reached -       am   -
+R828D     cept     9.6500 MHz sw-31m         not reached -       am   -
+R828D     cept    11.8500 MHz sw-25m         not reached -       am   -
+R828D     cept    13.7200 MHz sw-22m         not reached -       am   -
+R828D     cept    15.4500 MHz sw-19m         not reached -       am   -
+R828D     cept    17.6900 MHz sw-16m         not reached -       am   -
+R828D     cept    18.9600 MHz sw-15m         not reached -       am   -
+R828D     cept    21.6500 MHz sw-13m         not reached -       am   -
+R828D     cept    25.8850 MHz sw-11m         reached     30 dB   am   find
+R828D     cept     1.9050 MHz 160m           not reached -       am   -
+R828D     cept     3.6500 MHz 80m            not reached -       am   -
+R828D     cept     5.3590 MHz 60m            not reached -       am   -
+R828D     cept     7.1000 MHz 40m            not reached -       am   -
+R828D     cept    10.1250 MHz 30m            not reached -       am   -
+R828D     cept    14.1750 MHz 20m            not reached -       am   -
+R828D     cept    18.1180 MHz 17m            not reached -       am   -
+R828D     cept    21.2250 MHz 15m            not reached -       am   -
+R828D     cept    24.9400 MHz 12m            reached     30 dB   am   find
+R828D     cept    28.7500 MHz 10m            reached     30 dB   am   find
+R828D     cept     2.9375 MHz air-hf-3       not reached -       am   -
+R828D     cept     3.4500 MHz air-hf-3-4     not reached -       am   -
+R828D     cept     4.6750 MHz air-hf-4       not reached -       am   -
+R828D     cept     5.5650 MHz air-hf-5       not reached -       am   -
+R828D     cept     6.6050 MHz air-hf-6       not reached -       am   -
+R828D     cept     8.8900 MHz air-hf-8       not reached -       am   -
+R828D     cept    10.0525 MHz air-hf-10      not reached -       am   -
+R828D     cept    11.3375 MHz air-hf-11      not reached -       am   -
+R828D     cept    13.3100 MHz air-hf-13      not reached -       am   -
+R828D     cept    17.9350 MHz air-hf-18      not reached -       am   -
+R828D     cept    21.9620 MHz air-hf-22      not reached -       am   -
+R828D     cept     4.2505 MHz marine-hf-4    not reached -       am   -
+R828D     cept     6.3625 MHz marine-hf-6    not reached -       am   -
+R828D     cept     8.5050 MHz marine-hf-8    not reached -       am   -
+R828D     cept    12.7150 MHz marine-hf-12   not reached -       am   -
+R828D     cept    16.8850 MHz marine-hf-16   not reached -       am   -
+R828D     cept    22.4275 MHz marine-hf-22   not reached -       am   -
+R828D     cept   127.5000 MHz airband        reached     30 dB   am   find
+R828D     cept   159.0125 MHz land-mobile-vhf reached     30 dB   nfm  find
+R828D     cept   159.0250 MHz land-mobile-vhf reached     30 dB   nfm  find
+R828D     cept   145.0000 MHz 2m             reached     30 dB   nfm  find
+R828D     cept   435.0000 MHz 70cm           reached     30 dB   nfm  find
+R828D     cept   446.1000 MHz pmr446         reached     30 dB   nfm  find
+R828D     cept   433.9200 MHz srd433         reached     30 dB   nfm  find
+R828D     cept    27.1850 MHz cb             reached     30 dB   nfm  find
+R828D     cept   207.0000 MHz dab            reached     30 dB   nfm  find
+R828D     cept   390.0000 MHz digital-emergency reached     30 dB   nfm  find
+R828D     cept   582.0000 MHz dvbt           reached     30 dB   nfm  find
+R828D     cept   827.0000 MHz cellular       reached     30 dB   nfm  find
+R828D     cept  1090.0000 MHz adsb           reached     30 dB   nfm  find
+R828D     cept  1584.5000 MHz gnss           reached     30 dB   nfm  find
+R828D     1       97.7500 MHz fm             reached     30 dB   wfm  none
+R828D     1        1.0710 MHz mw             not reached -       am   -
+R828D     1        2.3975 MHz sw-120m        not reached -       am   -
+R828D     1        3.3000 MHz sw-90m         not reached -       am   -
+R828D     1        3.9750 MHz sw-75m         not reached -       am   -
+R828D     1        4.9050 MHz sw-60m         not reached -       am   -
+R828D     1        6.0500 MHz sw-49m         not reached -       am   -
+R828D     1        7.3250 MHz sw-41m         not reached -       am   -
+R828D     1        9.6500 MHz sw-31m         not reached -       am   -
+R828D     1       11.8500 MHz sw-25m         not reached -       am   -
+R828D     1       13.7200 MHz sw-22m         not reached -       am   -
+R828D     1       15.4500 MHz sw-19m         not reached -       am   -
+R828D     1       17.6900 MHz sw-16m         not reached -       am   -
+R828D     1       18.9600 MHz sw-15m         not reached -       am   -
+R828D     1       21.6500 MHz sw-13m         not reached -       am   -
+R828D     1       25.8850 MHz sw-11m         reached     30 dB   am   find
+R828D     1        1.9050 MHz 160m           not reached -       am   -
+R828D     1        3.6500 MHz 80m            not reached -       am   -
+R828D     1        5.3590 MHz 60m            not reached -       am   -
+R828D     1        7.1000 MHz 40m            not reached -       am   -
+R828D     1       10.1250 MHz 30m            not reached -       am   -
+R828D     1       14.1750 MHz 20m            not reached -       am   -
+R828D     1       18.1180 MHz 17m            not reached -       am   -
+R828D     1       21.2250 MHz 15m            not reached -       am   -
+R828D     1       24.9400 MHz 12m            reached     30 dB   am   find
+R828D     1       28.7500 MHz 10m            reached     30 dB   am   find
+R828D     1        2.9375 MHz air-hf-3       not reached -       am   -
+R828D     1        3.4500 MHz air-hf-3-4     not reached -       am   -
+R828D     1        4.6750 MHz air-hf-4       not reached -       am   -
+R828D     1        5.5650 MHz air-hf-5       not reached -       am   -
+R828D     1        6.6050 MHz air-hf-6       not reached -       am   -
+R828D     1        8.8900 MHz air-hf-8       not reached -       am   -
+R828D     1       10.0525 MHz air-hf-10      not reached -       am   -
+R828D     1       11.3375 MHz air-hf-11      not reached -       am   -
+R828D     1       13.3100 MHz air-hf-13      not reached -       am   -
+R828D     1       17.9350 MHz air-hf-18      not reached -       am   -
+R828D     1       21.9620 MHz air-hf-22      not reached -       am   -
+R828D     1        4.2505 MHz marine-hf-4    not reached -       am   -
+R828D     1        6.3625 MHz marine-hf-6    not reached -       am   -
+R828D     1        8.5050 MHz marine-hf-8    not reached -       am   -
+R828D     1       12.7150 MHz marine-hf-12   not reached -       am   -
+R828D     1       16.8850 MHz marine-hf-16   not reached -       am   -
+R828D     1       22.4275 MHz marine-hf-22   not reached -       am   -
+R828D     1      127.5000 MHz airband        reached     30 dB   am   find
+R828D     1      159.0125 MHz land-mobile-vhf reached     30 dB   nfm  find
+R828D     1      159.0250 MHz land-mobile-vhf reached     30 dB   nfm  find
+R828D     1      145.0000 MHz 2m             reached     30 dB   nfm  find
+R828D     1      435.0000 MHz 70cm           reached     30 dB   nfm  find
+R828D     1      433.9200 MHz srd433         reached     30 dB   nfm  find
+R828D     1       27.1850 MHz cb             reached     30 dB   am   find
+R828D     1      207.0000 MHz dab            reached     30 dB   nfm  find
+R828D     1      582.0000 MHz dvbt           reached     30 dB   nfm  find
+R828D     1      827.0000 MHz cellular       reached     30 dB   nfm  find
+R828D     1     1090.0000 MHz adsb           reached     30 dB   nfm  find
+R828D     1     1584.5000 MHz gnss           reached     30 dB   nfm  find
+R828D     2       98.0000 MHz fm-americas    reached     30 dB   wfm  none
+R828D     2        1.1150 MHz mw-americas    not reached -       am   -
+R828D     2        2.3975 MHz sw-120m        not reached -       am   -
+R828D     2        3.3000 MHz sw-90m         not reached -       am   -
+R828D     2        4.9050 MHz sw-60m         not reached -       am   -
+R828D     2        6.0500 MHz sw-49m         not reached -       am   -
+R828D     2        7.3500 MHz sw-41m-americas not reached -       am   -
+R828D     2        9.6500 MHz sw-31m         not reached -       am   -
+R828D     2       11.8500 MHz sw-25m         not reached -       am   -
+R828D     2       13.7200 MHz sw-22m         not reached -       am   -
+R828D     2       15.4500 MHz sw-19m         not reached -       am   -
+R828D     2       17.6900 MHz sw-16m         not reached -       am   -
+R828D     2       18.9600 MHz sw-15m         not reached -       am   -
+R828D     2       21.6500 MHz sw-13m         not reached -       am   -
+R828D     2       25.8850 MHz sw-11m         reached     30 dB   am   find
+R828D     2        1.9000 MHz 160m-wide      not reached -       am   -
+R828D     2        3.7500 MHz 80m-americas   not reached -       am   -
+R828D     2        5.3590 MHz 60m            not reached -       am   -
+R828D     2        7.1500 MHz 40m-americas   not reached -       am   -
+R828D     2       10.1250 MHz 30m            not reached -       am   -
+R828D     2       14.1750 MHz 20m            not reached -       am   -
+R828D     2       18.1180 MHz 17m            not reached -       am   -
+R828D     2       21.2250 MHz 15m            not reached -       am   -
+R828D     2       24.9400 MHz 12m            reached     30 dB   am   find
+R828D     2       28.7500 MHz 10m            reached     30 dB   am   find
+R828D     2        2.9375 MHz air-hf-3       not reached -       am   -
+R828D     2        3.4500 MHz air-hf-3-4     not reached -       am   -
+R828D     2        4.6750 MHz air-hf-4       not reached -       am   -
+R828D     2        5.5650 MHz air-hf-5       not reached -       am   -
+R828D     2        6.6050 MHz air-hf-6       not reached -       am   -
+R828D     2        8.8900 MHz air-hf-8       not reached -       am   -
+R828D     2       10.0525 MHz air-hf-10      not reached -       am   -
+R828D     2       11.3375 MHz air-hf-11      not reached -       am   -
+R828D     2       13.3100 MHz air-hf-13      not reached -       am   -
+R828D     2       17.9350 MHz air-hf-18      not reached -       am   -
+R828D     2       21.9620 MHz air-hf-22      not reached -       am   -
+R828D     2        4.2505 MHz marine-hf-4    not reached -       am   -
+R828D     2        6.3625 MHz marine-hf-6    not reached -       am   -
+R828D     2        8.5050 MHz marine-hf-8    not reached -       am   -
+R828D     2       12.7150 MHz marine-hf-12   not reached -       am   -
+R828D     2       16.8850 MHz marine-hf-16   not reached -       am   -
+R828D     2       22.4275 MHz marine-hf-22   not reached -       am   -
+R828D     2      127.5000 MHz airband-25     reached     30 dB   am   find
+R828D     2      159.0125 MHz land-mobile-vhf reached     30 dB   nfm  find
+R828D     2      159.0250 MHz land-mobile-vhf reached     30 dB   nfm  find
+R828D     2      162.4750 MHz weather-us     reached     30 dB   nfm  find
+R828D     2      146.0000 MHz 2m-wide        reached     30 dB   nfm  find
+R828D     2      435.0000 MHz 70cm-wide      reached     30 dB   nfm  find
+R828D     2      465.1375 MHz frs            reached     30 dB   nfm  find
+R828D     2       27.1850 MHz cb             reached     30 dB   am   find
+R828D     2      827.0000 MHz cellular       reached     30 dB   nfm  find
+R828D     2     1090.0000 MHz adsb           reached     30 dB   nfm  find
+R828D     2     1584.5000 MHz gnss           reached     30 dB   nfm  find
+R828D     3       97.7500 MHz fm             reached     30 dB   wfm  none
+R828D     3        1.0710 MHz mw             not reached -       am   -
+R828D     3        2.3975 MHz sw-120m        not reached -       am   -
+R828D     3        3.3000 MHz sw-90m         not reached -       am   -
+R828D     3        3.9500 MHz sw-75m-asia    not reached -       am   -
+R828D     3        4.9050 MHz sw-60m         not reached -       am   -
+R828D     3        6.0500 MHz sw-49m         not reached -       am   -
+R828D     3        7.3250 MHz sw-41m         not reached -       am   -
+R828D     3        9.6500 MHz sw-31m         not reached -       am   -
+R828D     3       11.8500 MHz sw-25m         not reached -       am   -
+R828D     3       13.7200 MHz sw-22m         not reached -       am   -
+R828D     3       15.4500 MHz sw-19m         not reached -       am   -
+R828D     3       17.6900 MHz sw-16m         not reached -       am   -
+R828D     3       18.9600 MHz sw-15m         not reached -       am   -
+R828D     3       21.6500 MHz sw-13m         not reached -       am   -
+R828D     3       25.8850 MHz sw-11m         reached     30 dB   am   find
+R828D     3        1.9000 MHz 160m-wide      not reached -       am   -
+R828D     3        3.7000 MHz 80m-asia       not reached -       am   -
+R828D     3        5.3590 MHz 60m            not reached -       am   -
+R828D     3        7.1000 MHz 40m            not reached -       am   -
+R828D     3       10.1250 MHz 30m            not reached -       am   -
+R828D     3       14.1750 MHz 20m            not reached -       am   -
+R828D     3       18.1180 MHz 17m            not reached -       am   -
+R828D     3       21.2250 MHz 15m            not reached -       am   -
+R828D     3       24.9400 MHz 12m            reached     30 dB   am   find
+R828D     3       28.7500 MHz 10m            reached     30 dB   am   find
+R828D     3        2.9375 MHz air-hf-3       not reached -       am   -
+R828D     3        3.4500 MHz air-hf-3-4     not reached -       am   -
+R828D     3        4.6750 MHz air-hf-4       not reached -       am   -
+R828D     3        5.5650 MHz air-hf-5       not reached -       am   -
+R828D     3        6.6050 MHz air-hf-6       not reached -       am   -
+R828D     3        8.8900 MHz air-hf-8       not reached -       am   -
+R828D     3       10.0525 MHz air-hf-10      not reached -       am   -
+R828D     3       11.3375 MHz air-hf-11      not reached -       am   -
+R828D     3       13.3100 MHz air-hf-13      not reached -       am   -
+R828D     3       17.9350 MHz air-hf-18      not reached -       am   -
+R828D     3       21.9620 MHz air-hf-22      not reached -       am   -
+R828D     3        4.2505 MHz marine-hf-4    not reached -       am   -
+R828D     3        6.3625 MHz marine-hf-6    not reached -       am   -
+R828D     3        8.5050 MHz marine-hf-8    not reached -       am   -
+R828D     3       12.7150 MHz marine-hf-12   not reached -       am   -
+R828D     3       16.8850 MHz marine-hf-16   not reached -       am   -
+R828D     3       22.4275 MHz marine-hf-22   not reached -       am   -
+R828D     3      127.5000 MHz airband-25     reached     30 dB   am   find
+R828D     3      159.0125 MHz land-mobile-vhf reached     30 dB   nfm  find
+R828D     3      159.0250 MHz land-mobile-vhf reached     30 dB   nfm  find
+R828D     3      146.0000 MHz 2m-wide        reached     30 dB   nfm  find
+R828D     3      435.0000 MHz 70cm-wide      reached     30 dB   nfm  find
+R828D     3       27.1850 MHz cb             reached     30 dB   am   find
+R828D     3      827.0000 MHz cellular       reached     30 dB   nfm  find
+R828D     3     1090.0000 MHz adsb           reached     30 dB   nfm  find
+R828D     3     1584.5000 MHz gnss           reached     30 dB   nfm  find
+E4000     cept    97.7500 MHz fm             reached     30 dB   wfm  none
+E4000     cept     1.0710 MHz mw             not reached -       am   -
+E4000     cept     2.3975 MHz sw-120m        not reached -       am   -
+E4000     cept     3.3000 MHz sw-90m         not reached -       am   -
+E4000     cept     3.9750 MHz sw-75m         not reached -       am   -
+E4000     cept     4.9050 MHz sw-60m         not reached -       am   -
+E4000     cept     6.0500 MHz sw-49m         not reached -       am   -
+E4000     cept     7.3250 MHz sw-41m         not reached -       am   -
+E4000     cept     9.6500 MHz sw-31m         not reached -       am   -
+E4000     cept    11.8500 MHz sw-25m         not reached -       am   -
+E4000     cept    13.7200 MHz sw-22m         not reached -       am   -
+E4000     cept    15.4500 MHz sw-19m         not reached -       am   -
+E4000     cept    17.6900 MHz sw-16m         not reached -       am   -
+E4000     cept    18.9600 MHz sw-15m         not reached -       am   -
+E4000     cept    21.6500 MHz sw-13m         not reached -       am   -
+E4000     cept    25.8850 MHz sw-11m         not reached -       am   -
+E4000     cept     1.9050 MHz 160m           not reached -       am   -
+E4000     cept     3.6500 MHz 80m            not reached -       am   -
+E4000     cept     5.3590 MHz 60m            not reached -       am   -
+E4000     cept     7.1000 MHz 40m            not reached -       am   -
+E4000     cept    10.1250 MHz 30m            not reached -       am   -
+E4000     cept    14.1750 MHz 20m            not reached -       am   -
+E4000     cept    18.1180 MHz 17m            not reached -       am   -
+E4000     cept    21.2250 MHz 15m            not reached -       am   -
+E4000     cept    24.9400 MHz 12m            not reached -       am   -
+E4000     cept    28.7500 MHz 10m            not reached -       am   -
+E4000     cept     2.9375 MHz air-hf-3       not reached -       am   -
+E4000     cept     3.4500 MHz air-hf-3-4     not reached -       am   -
+E4000     cept     4.6750 MHz air-hf-4       not reached -       am   -
+E4000     cept     5.5650 MHz air-hf-5       not reached -       am   -
+E4000     cept     6.6050 MHz air-hf-6       not reached -       am   -
+E4000     cept     8.8900 MHz air-hf-8       not reached -       am   -
+E4000     cept    10.0525 MHz air-hf-10      not reached -       am   -
+E4000     cept    11.3375 MHz air-hf-11      not reached -       am   -
+E4000     cept    13.3100 MHz air-hf-13      not reached -       am   -
+E4000     cept    17.9350 MHz air-hf-18      not reached -       am   -
+E4000     cept    21.9620 MHz air-hf-22      not reached -       am   -
+E4000     cept     4.2505 MHz marine-hf-4    not reached -       am   -
+E4000     cept     6.3625 MHz marine-hf-6    not reached -       am   -
+E4000     cept     8.5050 MHz marine-hf-8    not reached -       am   -
+E4000     cept    12.7150 MHz marine-hf-12   not reached -       am   -
+E4000     cept    16.8850 MHz marine-hf-16   not reached -       am   -
+E4000     cept    22.4275 MHz marine-hf-22   not reached -       am   -
+E4000     cept   127.5000 MHz airband        reached     30 dB   am   find
+E4000     cept   159.0125 MHz land-mobile-vhf reached     30 dB   nfm  find
+E4000     cept   159.0250 MHz land-mobile-vhf reached     30 dB   nfm  find
+E4000     cept   145.0000 MHz 2m             reached     30 dB   nfm  find
+E4000     cept   435.0000 MHz 70cm           reached     30 dB   nfm  find
+E4000     cept   446.1000 MHz pmr446         reached     30 dB   nfm  find
+E4000     cept   433.9200 MHz srd433         reached     30 dB   nfm  find
+E4000     cept    27.1850 MHz cb             not reached -       nfm  -
+E4000     cept   207.0000 MHz dab            reached     30 dB   nfm  find
+E4000     cept   390.0000 MHz digital-emergency reached     30 dB   nfm  find
+E4000     cept   582.0000 MHz dvbt           reached     30 dB   nfm  find
+E4000     cept   827.0000 MHz cellular       reached     30 dB   nfm  find
+E4000     cept  1090.0000 MHz adsb           reached     30 dB   nfm  find
+E4000     cept  1584.5000 MHz gnss           reached     30 dB   nfm  find
+E4000     1       97.7500 MHz fm             reached     30 dB   wfm  none
+E4000     1        1.0710 MHz mw             not reached -       am   -
+E4000     1        2.3975 MHz sw-120m        not reached -       am   -
+E4000     1        3.3000 MHz sw-90m         not reached -       am   -
+E4000     1        3.9750 MHz sw-75m         not reached -       am   -
+E4000     1        4.9050 MHz sw-60m         not reached -       am   -
+E4000     1        6.0500 MHz sw-49m         not reached -       am   -
+E4000     1        7.3250 MHz sw-41m         not reached -       am   -
+E4000     1        9.6500 MHz sw-31m         not reached -       am   -
+E4000     1       11.8500 MHz sw-25m         not reached -       am   -
+E4000     1       13.7200 MHz sw-22m         not reached -       am   -
+E4000     1       15.4500 MHz sw-19m         not reached -       am   -
+E4000     1       17.6900 MHz sw-16m         not reached -       am   -
+E4000     1       18.9600 MHz sw-15m         not reached -       am   -
+E4000     1       21.6500 MHz sw-13m         not reached -       am   -
+E4000     1       25.8850 MHz sw-11m         not reached -       am   -
+E4000     1        1.9050 MHz 160m           not reached -       am   -
+E4000     1        3.6500 MHz 80m            not reached -       am   -
+E4000     1        5.3590 MHz 60m            not reached -       am   -
+E4000     1        7.1000 MHz 40m            not reached -       am   -
+E4000     1       10.1250 MHz 30m            not reached -       am   -
+E4000     1       14.1750 MHz 20m            not reached -       am   -
+E4000     1       18.1180 MHz 17m            not reached -       am   -
+E4000     1       21.2250 MHz 15m            not reached -       am   -
+E4000     1       24.9400 MHz 12m            not reached -       am   -
+E4000     1       28.7500 MHz 10m            not reached -       am   -
+E4000     1        2.9375 MHz air-hf-3       not reached -       am   -
+E4000     1        3.4500 MHz air-hf-3-4     not reached -       am   -
+E4000     1        4.6750 MHz air-hf-4       not reached -       am   -
+E4000     1        5.5650 MHz air-hf-5       not reached -       am   -
+E4000     1        6.6050 MHz air-hf-6       not reached -       am   -
+E4000     1        8.8900 MHz air-hf-8       not reached -       am   -
+E4000     1       10.0525 MHz air-hf-10      not reached -       am   -
+E4000     1       11.3375 MHz air-hf-11      not reached -       am   -
+E4000     1       13.3100 MHz air-hf-13      not reached -       am   -
+E4000     1       17.9350 MHz air-hf-18      not reached -       am   -
+E4000     1       21.9620 MHz air-hf-22      not reached -       am   -
+E4000     1        4.2505 MHz marine-hf-4    not reached -       am   -
+E4000     1        6.3625 MHz marine-hf-6    not reached -       am   -
+E4000     1        8.5050 MHz marine-hf-8    not reached -       am   -
+E4000     1       12.7150 MHz marine-hf-12   not reached -       am   -
+E4000     1       16.8850 MHz marine-hf-16   not reached -       am   -
+E4000     1       22.4275 MHz marine-hf-22   not reached -       am   -
+E4000     1      127.5000 MHz airband        reached     30 dB   am   find
+E4000     1      159.0125 MHz land-mobile-vhf reached     30 dB   nfm  find
+E4000     1      159.0250 MHz land-mobile-vhf reached     30 dB   nfm  find
+E4000     1      145.0000 MHz 2m             reached     30 dB   nfm  find
+E4000     1      435.0000 MHz 70cm           reached     30 dB   nfm  find
+E4000     1      433.9200 MHz srd433         reached     30 dB   nfm  find
+E4000     1       27.1850 MHz cb             not reached -       am   -
+E4000     1      207.0000 MHz dab            reached     30 dB   nfm  find
+E4000     1      582.0000 MHz dvbt           reached     30 dB   nfm  find
+E4000     1      827.0000 MHz cellular       reached     30 dB   nfm  find
+E4000     1     1090.0000 MHz adsb           reached     30 dB   nfm  find
+E4000     1     1584.5000 MHz gnss           reached     30 dB   nfm  find
+E4000     2       98.0000 MHz fm-americas    reached     30 dB   wfm  none
+E4000     2        1.1150 MHz mw-americas    not reached -       am   -
+E4000     2        2.3975 MHz sw-120m        not reached -       am   -
+E4000     2        3.3000 MHz sw-90m         not reached -       am   -
+E4000     2        4.9050 MHz sw-60m         not reached -       am   -
+E4000     2        6.0500 MHz sw-49m         not reached -       am   -
+E4000     2        7.3500 MHz sw-41m-americas not reached -       am   -
+E4000     2        9.6500 MHz sw-31m         not reached -       am   -
+E4000     2       11.8500 MHz sw-25m         not reached -       am   -
+E4000     2       13.7200 MHz sw-22m         not reached -       am   -
+E4000     2       15.4500 MHz sw-19m         not reached -       am   -
+E4000     2       17.6900 MHz sw-16m         not reached -       am   -
+E4000     2       18.9600 MHz sw-15m         not reached -       am   -
+E4000     2       21.6500 MHz sw-13m         not reached -       am   -
+E4000     2       25.8850 MHz sw-11m         not reached -       am   -
+E4000     2        1.9000 MHz 160m-wide      not reached -       am   -
+E4000     2        3.7500 MHz 80m-americas   not reached -       am   -
+E4000     2        5.3590 MHz 60m            not reached -       am   -
+E4000     2        7.1500 MHz 40m-americas   not reached -       am   -
+E4000     2       10.1250 MHz 30m            not reached -       am   -
+E4000     2       14.1750 MHz 20m            not reached -       am   -
+E4000     2       18.1180 MHz 17m            not reached -       am   -
+E4000     2       21.2250 MHz 15m            not reached -       am   -
+E4000     2       24.9400 MHz 12m            not reached -       am   -
+E4000     2       28.7500 MHz 10m            not reached -       am   -
+E4000     2        2.9375 MHz air-hf-3       not reached -       am   -
+E4000     2        3.4500 MHz air-hf-3-4     not reached -       am   -
+E4000     2        4.6750 MHz air-hf-4       not reached -       am   -
+E4000     2        5.5650 MHz air-hf-5       not reached -       am   -
+E4000     2        6.6050 MHz air-hf-6       not reached -       am   -
+E4000     2        8.8900 MHz air-hf-8       not reached -       am   -
+E4000     2       10.0525 MHz air-hf-10      not reached -       am   -
+E4000     2       11.3375 MHz air-hf-11      not reached -       am   -
+E4000     2       13.3100 MHz air-hf-13      not reached -       am   -
+E4000     2       17.9350 MHz air-hf-18      not reached -       am   -
+E4000     2       21.9620 MHz air-hf-22      not reached -       am   -
+E4000     2        4.2505 MHz marine-hf-4    not reached -       am   -
+E4000     2        6.3625 MHz marine-hf-6    not reached -       am   -
+E4000     2        8.5050 MHz marine-hf-8    not reached -       am   -
+E4000     2       12.7150 MHz marine-hf-12   not reached -       am   -
+E4000     2       16.8850 MHz marine-hf-16   not reached -       am   -
+E4000     2       22.4275 MHz marine-hf-22   not reached -       am   -
+E4000     2      127.5000 MHz airband-25     reached     30 dB   am   find
+E4000     2      159.0125 MHz land-mobile-vhf reached     30 dB   nfm  find
+E4000     2      159.0250 MHz land-mobile-vhf reached     30 dB   nfm  find
+E4000     2      162.4750 MHz weather-us     reached     30 dB   nfm  find
+E4000     2      146.0000 MHz 2m-wide        reached     30 dB   nfm  find
+E4000     2      435.0000 MHz 70cm-wide      reached     30 dB   nfm  find
+E4000     2      465.1375 MHz frs            reached     30 dB   nfm  find
+E4000     2       27.1850 MHz cb             not reached -       am   -
+E4000     2      827.0000 MHz cellular       reached     30 dB   nfm  find
+E4000     2     1090.0000 MHz adsb           reached     30 dB   nfm  find
+E4000     2     1584.5000 MHz gnss           reached     30 dB   nfm  find
+E4000     3       97.7500 MHz fm             reached     30 dB   wfm  none
+E4000     3        1.0710 MHz mw             not reached -       am   -
+E4000     3        2.3975 MHz sw-120m        not reached -       am   -
+E4000     3        3.3000 MHz sw-90m         not reached -       am   -
+E4000     3        3.9500 MHz sw-75m-asia    not reached -       am   -
+E4000     3        4.9050 MHz sw-60m         not reached -       am   -
+E4000     3        6.0500 MHz sw-49m         not reached -       am   -
+E4000     3        7.3250 MHz sw-41m         not reached -       am   -
+E4000     3        9.6500 MHz sw-31m         not reached -       am   -
+E4000     3       11.8500 MHz sw-25m         not reached -       am   -
+E4000     3       13.7200 MHz sw-22m         not reached -       am   -
+E4000     3       15.4500 MHz sw-19m         not reached -       am   -
+E4000     3       17.6900 MHz sw-16m         not reached -       am   -
+E4000     3       18.9600 MHz sw-15m         not reached -       am   -
+E4000     3       21.6500 MHz sw-13m         not reached -       am   -
+E4000     3       25.8850 MHz sw-11m         not reached -       am   -
+E4000     3        1.9000 MHz 160m-wide      not reached -       am   -
+E4000     3        3.7000 MHz 80m-asia       not reached -       am   -
+E4000     3        5.3590 MHz 60m            not reached -       am   -
+E4000     3        7.1000 MHz 40m            not reached -       am   -
+E4000     3       10.1250 MHz 30m            not reached -       am   -
+E4000     3       14.1750 MHz 20m            not reached -       am   -
+E4000     3       18.1180 MHz 17m            not reached -       am   -
+E4000     3       21.2250 MHz 15m            not reached -       am   -
+E4000     3       24.9400 MHz 12m            not reached -       am   -
+E4000     3       28.7500 MHz 10m            not reached -       am   -
+E4000     3        2.9375 MHz air-hf-3       not reached -       am   -
+E4000     3        3.4500 MHz air-hf-3-4     not reached -       am   -
+E4000     3        4.6750 MHz air-hf-4       not reached -       am   -
+E4000     3        5.5650 MHz air-hf-5       not reached -       am   -
+E4000     3        6.6050 MHz air-hf-6       not reached -       am   -
+E4000     3        8.8900 MHz air-hf-8       not reached -       am   -
+E4000     3       10.0525 MHz air-hf-10      not reached -       am   -
+E4000     3       11.3375 MHz air-hf-11      not reached -       am   -
+E4000     3       13.3100 MHz air-hf-13      not reached -       am   -
+E4000     3       17.9350 MHz air-hf-18      not reached -       am   -
+E4000     3       21.9620 MHz air-hf-22      not reached -       am   -
+E4000     3        4.2505 MHz marine-hf-4    not reached -       am   -
+E4000     3        6.3625 MHz marine-hf-6    not reached -       am   -
+E4000     3        8.5050 MHz marine-hf-8    not reached -       am   -
+E4000     3       12.7150 MHz marine-hf-12   not reached -       am   -
+E4000     3       16.8850 MHz marine-hf-16   not reached -       am   -
+E4000     3       22.4275 MHz marine-hf-22   not reached -       am   -
+E4000     3      127.5000 MHz airband-25     reached     30 dB   am   find
+E4000     3      159.0125 MHz land-mobile-vhf reached     30 dB   nfm  find
+E4000     3      159.0250 MHz land-mobile-vhf reached     30 dB   nfm  find
+E4000     3      146.0000 MHz 2m-wide        reached     30 dB   nfm  find
+E4000     3      435.0000 MHz 70cm-wide      reached     30 dB   nfm  find
+E4000     3       27.1850 MHz cb             not reached -       am   -
+E4000     3      827.0000 MHz cellular       reached     30 dB   nfm  find
+E4000     3     1090.0000 MHz adsb           reached     30 dB   nfm  find
+E4000     3     1584.5000 MHz gnss           reached     30 dB   nfm  find
+FC0012    cept    97.7500 MHz fm             reached     30 dB   wfm  none
+FC0012    cept     1.0710 MHz mw             not reached -       am   -
+FC0012    cept     2.3975 MHz sw-120m        not reached -       am   -
+FC0012    cept     3.3000 MHz sw-90m         not reached -       am   -
+FC0012    cept     3.9750 MHz sw-75m         not reached -       am   -
+FC0012    cept     4.9050 MHz sw-60m         not reached -       am   -
+FC0012    cept     6.0500 MHz sw-49m         not reached -       am   -
+FC0012    cept     7.3250 MHz sw-41m         not reached -       am   -
+FC0012    cept     9.6500 MHz sw-31m         not reached -       am   -
+FC0012    cept    11.8500 MHz sw-25m         not reached -       am   -
+FC0012    cept    13.7200 MHz sw-22m         not reached -       am   -
+FC0012    cept    15.4500 MHz sw-19m         not reached -       am   -
+FC0012    cept    17.6900 MHz sw-16m         not reached -       am   -
+FC0012    cept    18.9600 MHz sw-15m         not reached -       am   -
+FC0012    cept    21.6500 MHz sw-13m         not reached -       am   -
+FC0012    cept    25.8850 MHz sw-11m         reached     30 dB   am   find
+FC0012    cept     1.9050 MHz 160m           not reached -       am   -
+FC0012    cept     3.6500 MHz 80m            not reached -       am   -
+FC0012    cept     5.3590 MHz 60m            not reached -       am   -
+FC0012    cept     7.1000 MHz 40m            not reached -       am   -
+FC0012    cept    10.1250 MHz 30m            not reached -       am   -
+FC0012    cept    14.1750 MHz 20m            not reached -       am   -
+FC0012    cept    18.1180 MHz 17m            not reached -       am   -
+FC0012    cept    21.2250 MHz 15m            not reached -       am   -
+FC0012    cept    24.9400 MHz 12m            reached     30 dB   am   find
+FC0012    cept    28.7500 MHz 10m            reached     30 dB   am   find
+FC0012    cept     2.9375 MHz air-hf-3       not reached -       am   -
+FC0012    cept     3.4500 MHz air-hf-3-4     not reached -       am   -
+FC0012    cept     4.6750 MHz air-hf-4       not reached -       am   -
+FC0012    cept     5.5650 MHz air-hf-5       not reached -       am   -
+FC0012    cept     6.6050 MHz air-hf-6       not reached -       am   -
+FC0012    cept     8.8900 MHz air-hf-8       not reached -       am   -
+FC0012    cept    10.0525 MHz air-hf-10      not reached -       am   -
+FC0012    cept    11.3375 MHz air-hf-11      not reached -       am   -
+FC0012    cept    13.3100 MHz air-hf-13      not reached -       am   -
+FC0012    cept    17.9350 MHz air-hf-18      not reached -       am   -
+FC0012    cept    21.9620 MHz air-hf-22      not reached -       am   -
+FC0012    cept     4.2505 MHz marine-hf-4    not reached -       am   -
+FC0012    cept     6.3625 MHz marine-hf-6    not reached -       am   -
+FC0012    cept     8.5050 MHz marine-hf-8    not reached -       am   -
+FC0012    cept    12.7150 MHz marine-hf-12   not reached -       am   -
+FC0012    cept    16.8850 MHz marine-hf-16   not reached -       am   -
+FC0012    cept    22.4275 MHz marine-hf-22   reached     30 dB   am   find
+FC0012    cept   127.5000 MHz airband        reached     30 dB   am   find
+FC0012    cept   159.0125 MHz land-mobile-vhf reached     30 dB   nfm  find
+FC0012    cept   159.0250 MHz land-mobile-vhf reached     30 dB   nfm  find
+FC0012    cept   145.0000 MHz 2m             reached     30 dB   nfm  find
+FC0012    cept   435.0000 MHz 70cm           reached     30 dB   nfm  find
+FC0012    cept   446.1000 MHz pmr446         reached     30 dB   nfm  find
+FC0012    cept   433.9200 MHz srd433         reached     30 dB   nfm  find
+FC0012    cept    27.1850 MHz cb             reached     30 dB   nfm  find
+FC0012    cept   207.0000 MHz dab            reached     30 dB   nfm  find
+FC0012    cept   390.0000 MHz digital-emergency reached     30 dB   nfm  find
+FC0012    cept   582.0000 MHz dvbt           reached     30 dB   nfm  find
+FC0012    cept   827.0000 MHz cellular       reached     30 dB   nfm  find
+FC0012    cept  1090.0000 MHz adsb           not reached -       nfm  -
+FC0012    cept  1584.5000 MHz gnss           not reached -       nfm  -
+FC0012    1       97.7500 MHz fm             reached     30 dB   wfm  none
+FC0012    1        1.0710 MHz mw             not reached -       am   -
+FC0012    1        2.3975 MHz sw-120m        not reached -       am   -
+FC0012    1        3.3000 MHz sw-90m         not reached -       am   -
+FC0012    1        3.9750 MHz sw-75m         not reached -       am   -
+FC0012    1        4.9050 MHz sw-60m         not reached -       am   -
+FC0012    1        6.0500 MHz sw-49m         not reached -       am   -
+FC0012    1        7.3250 MHz sw-41m         not reached -       am   -
+FC0012    1        9.6500 MHz sw-31m         not reached -       am   -
+FC0012    1       11.8500 MHz sw-25m         not reached -       am   -
+FC0012    1       13.7200 MHz sw-22m         not reached -       am   -
+FC0012    1       15.4500 MHz sw-19m         not reached -       am   -
+FC0012    1       17.6900 MHz sw-16m         not reached -       am   -
+FC0012    1       18.9600 MHz sw-15m         not reached -       am   -
+FC0012    1       21.6500 MHz sw-13m         not reached -       am   -
+FC0012    1       25.8850 MHz sw-11m         reached     30 dB   am   find
+FC0012    1        1.9050 MHz 160m           not reached -       am   -
+FC0012    1        3.6500 MHz 80m            not reached -       am   -
+FC0012    1        5.3590 MHz 60m            not reached -       am   -
+FC0012    1        7.1000 MHz 40m            not reached -       am   -
+FC0012    1       10.1250 MHz 30m            not reached -       am   -
+FC0012    1       14.1750 MHz 20m            not reached -       am   -
+FC0012    1       18.1180 MHz 17m            not reached -       am   -
+FC0012    1       21.2250 MHz 15m            not reached -       am   -
+FC0012    1       24.9400 MHz 12m            reached     30 dB   am   find
+FC0012    1       28.7500 MHz 10m            reached     30 dB   am   find
+FC0012    1        2.9375 MHz air-hf-3       not reached -       am   -
+FC0012    1        3.4500 MHz air-hf-3-4     not reached -       am   -
+FC0012    1        4.6750 MHz air-hf-4       not reached -       am   -
+FC0012    1        5.5650 MHz air-hf-5       not reached -       am   -
+FC0012    1        6.6050 MHz air-hf-6       not reached -       am   -
+FC0012    1        8.8900 MHz air-hf-8       not reached -       am   -
+FC0012    1       10.0525 MHz air-hf-10      not reached -       am   -
+FC0012    1       11.3375 MHz air-hf-11      not reached -       am   -
+FC0012    1       13.3100 MHz air-hf-13      not reached -       am   -
+FC0012    1       17.9350 MHz air-hf-18      not reached -       am   -
+FC0012    1       21.9620 MHz air-hf-22      not reached -       am   -
+FC0012    1        4.2505 MHz marine-hf-4    not reached -       am   -
+FC0012    1        6.3625 MHz marine-hf-6    not reached -       am   -
+FC0012    1        8.5050 MHz marine-hf-8    not reached -       am   -
+FC0012    1       12.7150 MHz marine-hf-12   not reached -       am   -
+FC0012    1       16.8850 MHz marine-hf-16   not reached -       am   -
+FC0012    1       22.4275 MHz marine-hf-22   reached     30 dB   am   find
+FC0012    1      127.5000 MHz airband        reached     30 dB   am   find
+FC0012    1      159.0125 MHz land-mobile-vhf reached     30 dB   nfm  find
+FC0012    1      159.0250 MHz land-mobile-vhf reached     30 dB   nfm  find
+FC0012    1      145.0000 MHz 2m             reached     30 dB   nfm  find
+FC0012    1      435.0000 MHz 70cm           reached     30 dB   nfm  find
+FC0012    1      433.9200 MHz srd433         reached     30 dB   nfm  find
+FC0012    1       27.1850 MHz cb             reached     30 dB   am   find
+FC0012    1      207.0000 MHz dab            reached     30 dB   nfm  find
+FC0012    1      582.0000 MHz dvbt           reached     30 dB   nfm  find
+FC0012    1      827.0000 MHz cellular       reached     30 dB   nfm  find
+FC0012    1     1090.0000 MHz adsb           not reached -       nfm  -
+FC0012    1     1584.5000 MHz gnss           not reached -       nfm  -
+FC0012    2       98.0000 MHz fm-americas    reached     30 dB   wfm  none
+FC0012    2        1.1150 MHz mw-americas    not reached -       am   -
+FC0012    2        2.3975 MHz sw-120m        not reached -       am   -
+FC0012    2        3.3000 MHz sw-90m         not reached -       am   -
+FC0012    2        4.9050 MHz sw-60m         not reached -       am   -
+FC0012    2        6.0500 MHz sw-49m         not reached -       am   -
+FC0012    2        7.3500 MHz sw-41m-americas not reached -       am   -
+FC0012    2        9.6500 MHz sw-31m         not reached -       am   -
+FC0012    2       11.8500 MHz sw-25m         not reached -       am   -
+FC0012    2       13.7200 MHz sw-22m         not reached -       am   -
+FC0012    2       15.4500 MHz sw-19m         not reached -       am   -
+FC0012    2       17.6900 MHz sw-16m         not reached -       am   -
+FC0012    2       18.9600 MHz sw-15m         not reached -       am   -
+FC0012    2       21.6500 MHz sw-13m         not reached -       am   -
+FC0012    2       25.8850 MHz sw-11m         reached     30 dB   am   find
+FC0012    2        1.9000 MHz 160m-wide      not reached -       am   -
+FC0012    2        3.7500 MHz 80m-americas   not reached -       am   -
+FC0012    2        5.3590 MHz 60m            not reached -       am   -
+FC0012    2        7.1500 MHz 40m-americas   not reached -       am   -
+FC0012    2       10.1250 MHz 30m            not reached -       am   -
+FC0012    2       14.1750 MHz 20m            not reached -       am   -
+FC0012    2       18.1180 MHz 17m            not reached -       am   -
+FC0012    2       21.2250 MHz 15m            not reached -       am   -
+FC0012    2       24.9400 MHz 12m            reached     30 dB   am   find
+FC0012    2       28.7500 MHz 10m            reached     30 dB   am   find
+FC0012    2        2.9375 MHz air-hf-3       not reached -       am   -
+FC0012    2        3.4500 MHz air-hf-3-4     not reached -       am   -
+FC0012    2        4.6750 MHz air-hf-4       not reached -       am   -
+FC0012    2        5.5650 MHz air-hf-5       not reached -       am   -
+FC0012    2        6.6050 MHz air-hf-6       not reached -       am   -
+FC0012    2        8.8900 MHz air-hf-8       not reached -       am   -
+FC0012    2       10.0525 MHz air-hf-10      not reached -       am   -
+FC0012    2       11.3375 MHz air-hf-11      not reached -       am   -
+FC0012    2       13.3100 MHz air-hf-13      not reached -       am   -
+FC0012    2       17.9350 MHz air-hf-18      not reached -       am   -
+FC0012    2       21.9620 MHz air-hf-22      not reached -       am   -
+FC0012    2        4.2505 MHz marine-hf-4    not reached -       am   -
+FC0012    2        6.3625 MHz marine-hf-6    not reached -       am   -
+FC0012    2        8.5050 MHz marine-hf-8    not reached -       am   -
+FC0012    2       12.7150 MHz marine-hf-12   not reached -       am   -
+FC0012    2       16.8850 MHz marine-hf-16   not reached -       am   -
+FC0012    2       22.4275 MHz marine-hf-22   reached     30 dB   am   find
+FC0012    2      127.5000 MHz airband-25     reached     30 dB   am   find
+FC0012    2      159.0125 MHz land-mobile-vhf reached     30 dB   nfm  find
+FC0012    2      159.0250 MHz land-mobile-vhf reached     30 dB   nfm  find
+FC0012    2      162.4750 MHz weather-us     reached     30 dB   nfm  find
+FC0012    2      146.0000 MHz 2m-wide        reached     30 dB   nfm  find
+FC0012    2      435.0000 MHz 70cm-wide      reached     30 dB   nfm  find
+FC0012    2      465.1375 MHz frs            reached     30 dB   nfm  find
+FC0012    2       27.1850 MHz cb             reached     30 dB   am   find
+FC0012    2      827.0000 MHz cellular       reached     30 dB   nfm  find
+FC0012    2     1090.0000 MHz adsb           not reached -       nfm  -
+FC0012    2     1584.5000 MHz gnss           not reached -       nfm  -
+FC0012    3       97.7500 MHz fm             reached     30 dB   wfm  none
+FC0012    3        1.0710 MHz mw             not reached -       am   -
+FC0012    3        2.3975 MHz sw-120m        not reached -       am   -
+FC0012    3        3.3000 MHz sw-90m         not reached -       am   -
+FC0012    3        3.9500 MHz sw-75m-asia    not reached -       am   -
+FC0012    3        4.9050 MHz sw-60m         not reached -       am   -
+FC0012    3        6.0500 MHz sw-49m         not reached -       am   -
+FC0012    3        7.3250 MHz sw-41m         not reached -       am   -
+FC0012    3        9.6500 MHz sw-31m         not reached -       am   -
+FC0012    3       11.8500 MHz sw-25m         not reached -       am   -
+FC0012    3       13.7200 MHz sw-22m         not reached -       am   -
+FC0012    3       15.4500 MHz sw-19m         not reached -       am   -
+FC0012    3       17.6900 MHz sw-16m         not reached -       am   -
+FC0012    3       18.9600 MHz sw-15m         not reached -       am   -
+FC0012    3       21.6500 MHz sw-13m         not reached -       am   -
+FC0012    3       25.8850 MHz sw-11m         reached     30 dB   am   find
+FC0012    3        1.9000 MHz 160m-wide      not reached -       am   -
+FC0012    3        3.7000 MHz 80m-asia       not reached -       am   -
+FC0012    3        5.3590 MHz 60m            not reached -       am   -
+FC0012    3        7.1000 MHz 40m            not reached -       am   -
+FC0012    3       10.1250 MHz 30m            not reached -       am   -
+FC0012    3       14.1750 MHz 20m            not reached -       am   -
+FC0012    3       18.1180 MHz 17m            not reached -       am   -
+FC0012    3       21.2250 MHz 15m            not reached -       am   -
+FC0012    3       24.9400 MHz 12m            reached     30 dB   am   find
+FC0012    3       28.7500 MHz 10m            reached     30 dB   am   find
+FC0012    3        2.9375 MHz air-hf-3       not reached -       am   -
+FC0012    3        3.4500 MHz air-hf-3-4     not reached -       am   -
+FC0012    3        4.6750 MHz air-hf-4       not reached -       am   -
+FC0012    3        5.5650 MHz air-hf-5       not reached -       am   -
+FC0012    3        6.6050 MHz air-hf-6       not reached -       am   -
+FC0012    3        8.8900 MHz air-hf-8       not reached -       am   -
+FC0012    3       10.0525 MHz air-hf-10      not reached -       am   -
+FC0012    3       11.3375 MHz air-hf-11      not reached -       am   -
+FC0012    3       13.3100 MHz air-hf-13      not reached -       am   -
+FC0012    3       17.9350 MHz air-hf-18      not reached -       am   -
+FC0012    3       21.9620 MHz air-hf-22      not reached -       am   -
+FC0012    3        4.2505 MHz marine-hf-4    not reached -       am   -
+FC0012    3        6.3625 MHz marine-hf-6    not reached -       am   -
+FC0012    3        8.5050 MHz marine-hf-8    not reached -       am   -
+FC0012    3       12.7150 MHz marine-hf-12   not reached -       am   -
+FC0012    3       16.8850 MHz marine-hf-16   not reached -       am   -
+FC0012    3       22.4275 MHz marine-hf-22   reached     30 dB   am   find
+FC0012    3      127.5000 MHz airband-25     reached     30 dB   am   find
+FC0012    3      159.0125 MHz land-mobile-vhf reached     30 dB   nfm  find
+FC0012    3      159.0250 MHz land-mobile-vhf reached     30 dB   nfm  find
+FC0012    3      146.0000 MHz 2m-wide        reached     30 dB   nfm  find
+FC0012    3      435.0000 MHz 70cm-wide      reached     30 dB   nfm  find
+FC0012    3       27.1850 MHz cb             reached     30 dB   am   find
+FC0012    3      827.0000 MHz cellular       reached     30 dB   nfm  find
+FC0012    3     1090.0000 MHz adsb           not reached -       nfm  -
+FC0012    3     1584.5000 MHz gnss           not reached -       nfm  -
+FC0013    cept    97.7500 MHz fm             reached     30 dB   wfm  none
+FC0013    cept     1.0710 MHz mw             not reached -       am   -
+FC0013    cept     2.3975 MHz sw-120m        not reached -       am   -
+FC0013    cept     3.3000 MHz sw-90m         not reached -       am   -
+FC0013    cept     3.9750 MHz sw-75m         not reached -       am   -
+FC0013    cept     4.9050 MHz sw-60m         not reached -       am   -
+FC0013    cept     6.0500 MHz sw-49m         not reached -       am   -
+FC0013    cept     7.3250 MHz sw-41m         not reached -       am   -
+FC0013    cept     9.6500 MHz sw-31m         not reached -       am   -
+FC0013    cept    11.8500 MHz sw-25m         not reached -       am   -
+FC0013    cept    13.7200 MHz sw-22m         not reached -       am   -
+FC0013    cept    15.4500 MHz sw-19m         not reached -       am   -
+FC0013    cept    17.6900 MHz sw-16m         not reached -       am   -
+FC0013    cept    18.9600 MHz sw-15m         not reached -       am   -
+FC0013    cept    21.6500 MHz sw-13m         not reached -       am   -
+FC0013    cept    25.8850 MHz sw-11m         reached     30 dB   am   find
+FC0013    cept     1.9050 MHz 160m           not reached -       am   -
+FC0013    cept     3.6500 MHz 80m            not reached -       am   -
+FC0013    cept     5.3590 MHz 60m            not reached -       am   -
+FC0013    cept     7.1000 MHz 40m            not reached -       am   -
+FC0013    cept    10.1250 MHz 30m            not reached -       am   -
+FC0013    cept    14.1750 MHz 20m            not reached -       am   -
+FC0013    cept    18.1180 MHz 17m            not reached -       am   -
+FC0013    cept    21.2250 MHz 15m            not reached -       am   -
+FC0013    cept    24.9400 MHz 12m            reached     30 dB   am   find
+FC0013    cept    28.7500 MHz 10m            reached     30 dB   am   find
+FC0013    cept     2.9375 MHz air-hf-3       not reached -       am   -
+FC0013    cept     3.4500 MHz air-hf-3-4     not reached -       am   -
+FC0013    cept     4.6750 MHz air-hf-4       not reached -       am   -
+FC0013    cept     5.5650 MHz air-hf-5       not reached -       am   -
+FC0013    cept     6.6050 MHz air-hf-6       not reached -       am   -
+FC0013    cept     8.8900 MHz air-hf-8       not reached -       am   -
+FC0013    cept    10.0525 MHz air-hf-10      not reached -       am   -
+FC0013    cept    11.3375 MHz air-hf-11      not reached -       am   -
+FC0013    cept    13.3100 MHz air-hf-13      not reached -       am   -
+FC0013    cept    17.9350 MHz air-hf-18      not reached -       am   -
+FC0013    cept    21.9620 MHz air-hf-22      not reached -       am   -
+FC0013    cept     4.2505 MHz marine-hf-4    not reached -       am   -
+FC0013    cept     6.3625 MHz marine-hf-6    not reached -       am   -
+FC0013    cept     8.5050 MHz marine-hf-8    not reached -       am   -
+FC0013    cept    12.7150 MHz marine-hf-12   not reached -       am   -
+FC0013    cept    16.8850 MHz marine-hf-16   not reached -       am   -
+FC0013    cept    22.4275 MHz marine-hf-22   reached     30 dB   am   find
+FC0013    cept   127.5000 MHz airband        reached     30 dB   am   find
+FC0013    cept   159.0125 MHz land-mobile-vhf reached     30 dB   nfm  find
+FC0013    cept   159.0250 MHz land-mobile-vhf reached     30 dB   nfm  find
+FC0013    cept   145.0000 MHz 2m             reached     30 dB   nfm  find
+FC0013    cept   435.0000 MHz 70cm           reached     30 dB   nfm  find
+FC0013    cept   446.1000 MHz pmr446         reached     30 dB   nfm  find
+FC0013    cept   433.9200 MHz srd433         reached     30 dB   nfm  find
+FC0013    cept    27.1850 MHz cb             reached     30 dB   nfm  find
+FC0013    cept   207.0000 MHz dab            reached     30 dB   nfm  find
+FC0013    cept   390.0000 MHz digital-emergency reached     30 dB   nfm  find
+FC0013    cept   582.0000 MHz dvbt           reached     30 dB   nfm  find
+FC0013    cept   827.0000 MHz cellular       reached     30 dB   nfm  find
+FC0013    cept  1090.0000 MHz adsb           reached     30 dB   nfm  find
+FC0013    cept  1584.5000 MHz gnss           not reached -       nfm  -
+FC0013    1       97.7500 MHz fm             reached     30 dB   wfm  none
+FC0013    1        1.0710 MHz mw             not reached -       am   -
+FC0013    1        2.3975 MHz sw-120m        not reached -       am   -
+FC0013    1        3.3000 MHz sw-90m         not reached -       am   -
+FC0013    1        3.9750 MHz sw-75m         not reached -       am   -
+FC0013    1        4.9050 MHz sw-60m         not reached -       am   -
+FC0013    1        6.0500 MHz sw-49m         not reached -       am   -
+FC0013    1        7.3250 MHz sw-41m         not reached -       am   -
+FC0013    1        9.6500 MHz sw-31m         not reached -       am   -
+FC0013    1       11.8500 MHz sw-25m         not reached -       am   -
+FC0013    1       13.7200 MHz sw-22m         not reached -       am   -
+FC0013    1       15.4500 MHz sw-19m         not reached -       am   -
+FC0013    1       17.6900 MHz sw-16m         not reached -       am   -
+FC0013    1       18.9600 MHz sw-15m         not reached -       am   -
+FC0013    1       21.6500 MHz sw-13m         not reached -       am   -
+FC0013    1       25.8850 MHz sw-11m         reached     30 dB   am   find
+FC0013    1        1.9050 MHz 160m           not reached -       am   -
+FC0013    1        3.6500 MHz 80m            not reached -       am   -
+FC0013    1        5.3590 MHz 60m            not reached -       am   -
+FC0013    1        7.1000 MHz 40m            not reached -       am   -
+FC0013    1       10.1250 MHz 30m            not reached -       am   -
+FC0013    1       14.1750 MHz 20m            not reached -       am   -
+FC0013    1       18.1180 MHz 17m            not reached -       am   -
+FC0013    1       21.2250 MHz 15m            not reached -       am   -
+FC0013    1       24.9400 MHz 12m            reached     30 dB   am   find
+FC0013    1       28.7500 MHz 10m            reached     30 dB   am   find
+FC0013    1        2.9375 MHz air-hf-3       not reached -       am   -
+FC0013    1        3.4500 MHz air-hf-3-4     not reached -       am   -
+FC0013    1        4.6750 MHz air-hf-4       not reached -       am   -
+FC0013    1        5.5650 MHz air-hf-5       not reached -       am   -
+FC0013    1        6.6050 MHz air-hf-6       not reached -       am   -
+FC0013    1        8.8900 MHz air-hf-8       not reached -       am   -
+FC0013    1       10.0525 MHz air-hf-10      not reached -       am   -
+FC0013    1       11.3375 MHz air-hf-11      not reached -       am   -
+FC0013    1       13.3100 MHz air-hf-13      not reached -       am   -
+FC0013    1       17.9350 MHz air-hf-18      not reached -       am   -
+FC0013    1       21.9620 MHz air-hf-22      not reached -       am   -
+FC0013    1        4.2505 MHz marine-hf-4    not reached -       am   -
+FC0013    1        6.3625 MHz marine-hf-6    not reached -       am   -
+FC0013    1        8.5050 MHz marine-hf-8    not reached -       am   -
+FC0013    1       12.7150 MHz marine-hf-12   not reached -       am   -
+FC0013    1       16.8850 MHz marine-hf-16   not reached -       am   -
+FC0013    1       22.4275 MHz marine-hf-22   reached     30 dB   am   find
+FC0013    1      127.5000 MHz airband        reached     30 dB   am   find
+FC0013    1      159.0125 MHz land-mobile-vhf reached     30 dB   nfm  find
+FC0013    1      159.0250 MHz land-mobile-vhf reached     30 dB   nfm  find
+FC0013    1      145.0000 MHz 2m             reached     30 dB   nfm  find
+FC0013    1      435.0000 MHz 70cm           reached     30 dB   nfm  find
+FC0013    1      433.9200 MHz srd433         reached     30 dB   nfm  find
+FC0013    1       27.1850 MHz cb             reached     30 dB   am   find
+FC0013    1      207.0000 MHz dab            reached     30 dB   nfm  find
+FC0013    1      582.0000 MHz dvbt           reached     30 dB   nfm  find
+FC0013    1      827.0000 MHz cellular       reached     30 dB   nfm  find
+FC0013    1     1090.0000 MHz adsb           reached     30 dB   nfm  find
+FC0013    1     1584.5000 MHz gnss           not reached -       nfm  -
+FC0013    2       98.0000 MHz fm-americas    reached     30 dB   wfm  none
+FC0013    2        1.1150 MHz mw-americas    not reached -       am   -
+FC0013    2        2.3975 MHz sw-120m        not reached -       am   -
+FC0013    2        3.3000 MHz sw-90m         not reached -       am   -
+FC0013    2        4.9050 MHz sw-60m         not reached -       am   -
+FC0013    2        6.0500 MHz sw-49m         not reached -       am   -
+FC0013    2        7.3500 MHz sw-41m-americas not reached -       am   -
+FC0013    2        9.6500 MHz sw-31m         not reached -       am   -
+FC0013    2       11.8500 MHz sw-25m         not reached -       am   -
+FC0013    2       13.7200 MHz sw-22m         not reached -       am   -
+FC0013    2       15.4500 MHz sw-19m         not reached -       am   -
+FC0013    2       17.6900 MHz sw-16m         not reached -       am   -
+FC0013    2       18.9600 MHz sw-15m         not reached -       am   -
+FC0013    2       21.6500 MHz sw-13m         not reached -       am   -
+FC0013    2       25.8850 MHz sw-11m         reached     30 dB   am   find
+FC0013    2        1.9000 MHz 160m-wide      not reached -       am   -
+FC0013    2        3.7500 MHz 80m-americas   not reached -       am   -
+FC0013    2        5.3590 MHz 60m            not reached -       am   -
+FC0013    2        7.1500 MHz 40m-americas   not reached -       am   -
+FC0013    2       10.1250 MHz 30m            not reached -       am   -
+FC0013    2       14.1750 MHz 20m            not reached -       am   -
+FC0013    2       18.1180 MHz 17m            not reached -       am   -
+FC0013    2       21.2250 MHz 15m            not reached -       am   -
+FC0013    2       24.9400 MHz 12m            reached     30 dB   am   find
+FC0013    2       28.7500 MHz 10m            reached     30 dB   am   find
+FC0013    2        2.9375 MHz air-hf-3       not reached -       am   -
+FC0013    2        3.4500 MHz air-hf-3-4     not reached -       am   -
+FC0013    2        4.6750 MHz air-hf-4       not reached -       am   -
+FC0013    2        5.5650 MHz air-hf-5       not reached -       am   -
+FC0013    2        6.6050 MHz air-hf-6       not reached -       am   -
+FC0013    2        8.8900 MHz air-hf-8       not reached -       am   -
+FC0013    2       10.0525 MHz air-hf-10      not reached -       am   -
+FC0013    2       11.3375 MHz air-hf-11      not reached -       am   -
+FC0013    2       13.3100 MHz air-hf-13      not reached -       am   -
+FC0013    2       17.9350 MHz air-hf-18      not reached -       am   -
+FC0013    2       21.9620 MHz air-hf-22      not reached -       am   -
+FC0013    2        4.2505 MHz marine-hf-4    not reached -       am   -
+FC0013    2        6.3625 MHz marine-hf-6    not reached -       am   -
+FC0013    2        8.5050 MHz marine-hf-8    not reached -       am   -
+FC0013    2       12.7150 MHz marine-hf-12   not reached -       am   -
+FC0013    2       16.8850 MHz marine-hf-16   not reached -       am   -
+FC0013    2       22.4275 MHz marine-hf-22   reached     30 dB   am   find
+FC0013    2      127.5000 MHz airband-25     reached     30 dB   am   find
+FC0013    2      159.0125 MHz land-mobile-vhf reached     30 dB   nfm  find
+FC0013    2      159.0250 MHz land-mobile-vhf reached     30 dB   nfm  find
+FC0013    2      162.4750 MHz weather-us     reached     30 dB   nfm  find
+FC0013    2      146.0000 MHz 2m-wide        reached     30 dB   nfm  find
+FC0013    2      435.0000 MHz 70cm-wide      reached     30 dB   nfm  find
+FC0013    2      465.1375 MHz frs            reached     30 dB   nfm  find
+FC0013    2       27.1850 MHz cb             reached     30 dB   am   find
+FC0013    2      827.0000 MHz cellular       reached     30 dB   nfm  find
+FC0013    2     1090.0000 MHz adsb           reached     30 dB   nfm  find
+FC0013    2     1584.5000 MHz gnss           not reached -       nfm  -
+FC0013    3       97.7500 MHz fm             reached     30 dB   wfm  none
+FC0013    3        1.0710 MHz mw             not reached -       am   -
+FC0013    3        2.3975 MHz sw-120m        not reached -       am   -
+FC0013    3        3.3000 MHz sw-90m         not reached -       am   -
+FC0013    3        3.9500 MHz sw-75m-asia    not reached -       am   -
+FC0013    3        4.9050 MHz sw-60m         not reached -       am   -
+FC0013    3        6.0500 MHz sw-49m         not reached -       am   -
+FC0013    3        7.3250 MHz sw-41m         not reached -       am   -
+FC0013    3        9.6500 MHz sw-31m         not reached -       am   -
+FC0013    3       11.8500 MHz sw-25m         not reached -       am   -
+FC0013    3       13.7200 MHz sw-22m         not reached -       am   -
+FC0013    3       15.4500 MHz sw-19m         not reached -       am   -
+FC0013    3       17.6900 MHz sw-16m         not reached -       am   -
+FC0013    3       18.9600 MHz sw-15m         not reached -       am   -
+FC0013    3       21.6500 MHz sw-13m         not reached -       am   -
+FC0013    3       25.8850 MHz sw-11m         reached     30 dB   am   find
+FC0013    3        1.9000 MHz 160m-wide      not reached -       am   -
+FC0013    3        3.7000 MHz 80m-asia       not reached -       am   -
+FC0013    3        5.3590 MHz 60m            not reached -       am   -
+FC0013    3        7.1000 MHz 40m            not reached -       am   -
+FC0013    3       10.1250 MHz 30m            not reached -       am   -
+FC0013    3       14.1750 MHz 20m            not reached -       am   -
+FC0013    3       18.1180 MHz 17m            not reached -       am   -
+FC0013    3       21.2250 MHz 15m            not reached -       am   -
+FC0013    3       24.9400 MHz 12m            reached     30 dB   am   find
+FC0013    3       28.7500 MHz 10m            reached     30 dB   am   find
+FC0013    3        2.9375 MHz air-hf-3       not reached -       am   -
+FC0013    3        3.4500 MHz air-hf-3-4     not reached -       am   -
+FC0013    3        4.6750 MHz air-hf-4       not reached -       am   -
+FC0013    3        5.5650 MHz air-hf-5       not reached -       am   -
+FC0013    3        6.6050 MHz air-hf-6       not reached -       am   -
+FC0013    3        8.8900 MHz air-hf-8       not reached -       am   -
+FC0013    3       10.0525 MHz air-hf-10      not reached -       am   -
+FC0013    3       11.3375 MHz air-hf-11      not reached -       am   -
+FC0013    3       13.3100 MHz air-hf-13      not reached -       am   -
+FC0013    3       17.9350 MHz air-hf-18      not reached -       am   -
+FC0013    3       21.9620 MHz air-hf-22      not reached -       am   -
+FC0013    3        4.2505 MHz marine-hf-4    not reached -       am   -
+FC0013    3        6.3625 MHz marine-hf-6    not reached -       am   -
+FC0013    3        8.5050 MHz marine-hf-8    not reached -       am   -
+FC0013    3       12.7150 MHz marine-hf-12   not reached -       am   -
+FC0013    3       16.8850 MHz marine-hf-16   not reached -       am   -
+FC0013    3       22.4275 MHz marine-hf-22   reached     30 dB   am   find
+FC0013    3      127.5000 MHz airband-25     reached     30 dB   am   find
+FC0013    3      159.0125 MHz land-mobile-vhf reached     30 dB   nfm  find
+FC0013    3      159.0250 MHz land-mobile-vhf reached     30 dB   nfm  find
+FC0013    3      146.0000 MHz 2m-wide        reached     30 dB   nfm  find
+FC0013    3      435.0000 MHz 70cm-wide      reached     30 dB   nfm  find
+FC0013    3       27.1850 MHz cb             reached     30 dB   am   find
+FC0013    3      827.0000 MHz cellular       reached     30 dB   nfm  find
+FC0013    3     1090.0000 MHz adsb           reached     30 dB   nfm  find
+FC0013    3     1584.5000 MHz gnss           not reached -       nfm  -
+not known cept    97.7500 MHz fm             reached     30 dB   wfm  none
+not known cept     1.0710 MHz mw             not reached -       am   -
+not known cept     2.3975 MHz sw-120m        not reached -       am   -
+not known cept     3.3000 MHz sw-90m         not reached -       am   -
+not known cept     3.9750 MHz sw-75m         not reached -       am   -
+not known cept     4.9050 MHz sw-60m         not reached -       am   -
+not known cept     6.0500 MHz sw-49m         not reached -       am   -
+not known cept     7.3250 MHz sw-41m         not reached -       am   -
+not known cept     9.6500 MHz sw-31m         not reached -       am   -
+not known cept    11.8500 MHz sw-25m         not reached -       am   -
+not known cept    13.7200 MHz sw-22m         not reached -       am   -
+not known cept    15.4500 MHz sw-19m         not reached -       am   -
+not known cept    17.6900 MHz sw-16m         not reached -       am   -
+not known cept    18.9600 MHz sw-15m         not reached -       am   -
+not known cept    21.6500 MHz sw-13m         not reached -       am   -
+not known cept    25.8850 MHz sw-11m         reached     30 dB   am   find
+not known cept     1.9050 MHz 160m           not reached -       am   -
+not known cept     3.6500 MHz 80m            not reached -       am   -
+not known cept     5.3590 MHz 60m            not reached -       am   -
+not known cept     7.1000 MHz 40m            not reached -       am   -
+not known cept    10.1250 MHz 30m            not reached -       am   -
+not known cept    14.1750 MHz 20m            not reached -       am   -
+not known cept    18.1180 MHz 17m            not reached -       am   -
+not known cept    21.2250 MHz 15m            not reached -       am   -
+not known cept    24.9400 MHz 12m            reached     30 dB   am   find
+not known cept    28.7500 MHz 10m            reached     30 dB   am   find
+not known cept     2.9375 MHz air-hf-3       not reached -       am   -
+not known cept     3.4500 MHz air-hf-3-4     not reached -       am   -
+not known cept     4.6750 MHz air-hf-4       not reached -       am   -
+not known cept     5.5650 MHz air-hf-5       not reached -       am   -
+not known cept     6.6050 MHz air-hf-6       not reached -       am   -
+not known cept     8.8900 MHz air-hf-8       not reached -       am   -
+not known cept    10.0525 MHz air-hf-10      not reached -       am   -
+not known cept    11.3375 MHz air-hf-11      not reached -       am   -
+not known cept    13.3100 MHz air-hf-13      not reached -       am   -
+not known cept    17.9350 MHz air-hf-18      not reached -       am   -
+not known cept    21.9620 MHz air-hf-22      not reached -       am   -
+not known cept     4.2505 MHz marine-hf-4    not reached -       am   -
+not known cept     6.3625 MHz marine-hf-6    not reached -       am   -
+not known cept     8.5050 MHz marine-hf-8    not reached -       am   -
+not known cept    12.7150 MHz marine-hf-12   not reached -       am   -
+not known cept    16.8850 MHz marine-hf-16   not reached -       am   -
+not known cept    22.4275 MHz marine-hf-22   not reached -       am   -
+not known cept   127.5000 MHz airband        reached     30 dB   am   find
+not known cept   159.0125 MHz land-mobile-vhf reached     30 dB   nfm  find
+not known cept   159.0250 MHz land-mobile-vhf reached     30 dB   nfm  find
+not known cept   145.0000 MHz 2m             reached     30 dB   nfm  find
+not known cept   435.0000 MHz 70cm           reached     30 dB   nfm  find
+not known cept   446.1000 MHz pmr446         reached     30 dB   nfm  find
+not known cept   433.9200 MHz srd433         reached     30 dB   nfm  find
+not known cept    27.1850 MHz cb             reached     30 dB   nfm  find
+not known cept   207.0000 MHz dab            reached     30 dB   nfm  find
+not known cept   390.0000 MHz digital-emergency reached     30 dB   nfm  find
+not known cept   582.0000 MHz dvbt           reached     30 dB   nfm  find
+not known cept   827.0000 MHz cellular       reached     30 dB   nfm  find
+not known cept  1090.0000 MHz adsb           reached     30 dB   nfm  find
+not known cept  1584.5000 MHz gnss           reached     30 dB   nfm  find
+not known 1       97.7500 MHz fm             reached     30 dB   wfm  none
+not known 1        1.0710 MHz mw             not reached -       am   -
+not known 1        2.3975 MHz sw-120m        not reached -       am   -
+not known 1        3.3000 MHz sw-90m         not reached -       am   -
+not known 1        3.9750 MHz sw-75m         not reached -       am   -
+not known 1        4.9050 MHz sw-60m         not reached -       am   -
+not known 1        6.0500 MHz sw-49m         not reached -       am   -
+not known 1        7.3250 MHz sw-41m         not reached -       am   -
+not known 1        9.6500 MHz sw-31m         not reached -       am   -
+not known 1       11.8500 MHz sw-25m         not reached -       am   -
+not known 1       13.7200 MHz sw-22m         not reached -       am   -
+not known 1       15.4500 MHz sw-19m         not reached -       am   -
+not known 1       17.6900 MHz sw-16m         not reached -       am   -
+not known 1       18.9600 MHz sw-15m         not reached -       am   -
+not known 1       21.6500 MHz sw-13m         not reached -       am   -
+not known 1       25.8850 MHz sw-11m         reached     30 dB   am   find
+not known 1        1.9050 MHz 160m           not reached -       am   -
+not known 1        3.6500 MHz 80m            not reached -       am   -
+not known 1        5.3590 MHz 60m            not reached -       am   -
+not known 1        7.1000 MHz 40m            not reached -       am   -
+not known 1       10.1250 MHz 30m            not reached -       am   -
+not known 1       14.1750 MHz 20m            not reached -       am   -
+not known 1       18.1180 MHz 17m            not reached -       am   -
+not known 1       21.2250 MHz 15m            not reached -       am   -
+not known 1       24.9400 MHz 12m            reached     30 dB   am   find
+not known 1       28.7500 MHz 10m            reached     30 dB   am   find
+not known 1        2.9375 MHz air-hf-3       not reached -       am   -
+not known 1        3.4500 MHz air-hf-3-4     not reached -       am   -
+not known 1        4.6750 MHz air-hf-4       not reached -       am   -
+not known 1        5.5650 MHz air-hf-5       not reached -       am   -
+not known 1        6.6050 MHz air-hf-6       not reached -       am   -
+not known 1        8.8900 MHz air-hf-8       not reached -       am   -
+not known 1       10.0525 MHz air-hf-10      not reached -       am   -
+not known 1       11.3375 MHz air-hf-11      not reached -       am   -
+not known 1       13.3100 MHz air-hf-13      not reached -       am   -
+not known 1       17.9350 MHz air-hf-18      not reached -       am   -
+not known 1       21.9620 MHz air-hf-22      not reached -       am   -
+not known 1        4.2505 MHz marine-hf-4    not reached -       am   -
+not known 1        6.3625 MHz marine-hf-6    not reached -       am   -
+not known 1        8.5050 MHz marine-hf-8    not reached -       am   -
+not known 1       12.7150 MHz marine-hf-12   not reached -       am   -
+not known 1       16.8850 MHz marine-hf-16   not reached -       am   -
+not known 1       22.4275 MHz marine-hf-22   not reached -       am   -
+not known 1      127.5000 MHz airband        reached     30 dB   am   find
+not known 1      159.0125 MHz land-mobile-vhf reached     30 dB   nfm  find
+not known 1      159.0250 MHz land-mobile-vhf reached     30 dB   nfm  find
+not known 1      145.0000 MHz 2m             reached     30 dB   nfm  find
+not known 1      435.0000 MHz 70cm           reached     30 dB   nfm  find
+not known 1      433.9200 MHz srd433         reached     30 dB   nfm  find
+not known 1       27.1850 MHz cb             reached     30 dB   am   find
+not known 1      207.0000 MHz dab            reached     30 dB   nfm  find
+not known 1      582.0000 MHz dvbt           reached     30 dB   nfm  find
+not known 1      827.0000 MHz cellular       reached     30 dB   nfm  find
+not known 1     1090.0000 MHz adsb           reached     30 dB   nfm  find
+not known 1     1584.5000 MHz gnss           reached     30 dB   nfm  find
+not known 2       98.0000 MHz fm-americas    reached     30 dB   wfm  none
+not known 2        1.1150 MHz mw-americas    not reached -       am   -
+not known 2        2.3975 MHz sw-120m        not reached -       am   -
+not known 2        3.3000 MHz sw-90m         not reached -       am   -
+not known 2        4.9050 MHz sw-60m         not reached -       am   -
+not known 2        6.0500 MHz sw-49m         not reached -       am   -
+not known 2        7.3500 MHz sw-41m-americas not reached -       am   -
+not known 2        9.6500 MHz sw-31m         not reached -       am   -
+not known 2       11.8500 MHz sw-25m         not reached -       am   -
+not known 2       13.7200 MHz sw-22m         not reached -       am   -
+not known 2       15.4500 MHz sw-19m         not reached -       am   -
+not known 2       17.6900 MHz sw-16m         not reached -       am   -
+not known 2       18.9600 MHz sw-15m         not reached -       am   -
+not known 2       21.6500 MHz sw-13m         not reached -       am   -
+not known 2       25.8850 MHz sw-11m         reached     30 dB   am   find
+not known 2        1.9000 MHz 160m-wide      not reached -       am   -
+not known 2        3.7500 MHz 80m-americas   not reached -       am   -
+not known 2        5.3590 MHz 60m            not reached -       am   -
+not known 2        7.1500 MHz 40m-americas   not reached -       am   -
+not known 2       10.1250 MHz 30m            not reached -       am   -
+not known 2       14.1750 MHz 20m            not reached -       am   -
+not known 2       18.1180 MHz 17m            not reached -       am   -
+not known 2       21.2250 MHz 15m            not reached -       am   -
+not known 2       24.9400 MHz 12m            reached     30 dB   am   find
+not known 2       28.7500 MHz 10m            reached     30 dB   am   find
+not known 2        2.9375 MHz air-hf-3       not reached -       am   -
+not known 2        3.4500 MHz air-hf-3-4     not reached -       am   -
+not known 2        4.6750 MHz air-hf-4       not reached -       am   -
+not known 2        5.5650 MHz air-hf-5       not reached -       am   -
+not known 2        6.6050 MHz air-hf-6       not reached -       am   -
+not known 2        8.8900 MHz air-hf-8       not reached -       am   -
+not known 2       10.0525 MHz air-hf-10      not reached -       am   -
+not known 2       11.3375 MHz air-hf-11      not reached -       am   -
+not known 2       13.3100 MHz air-hf-13      not reached -       am   -
+not known 2       17.9350 MHz air-hf-18      not reached -       am   -
+not known 2       21.9620 MHz air-hf-22      not reached -       am   -
+not known 2        4.2505 MHz marine-hf-4    not reached -       am   -
+not known 2        6.3625 MHz marine-hf-6    not reached -       am   -
+not known 2        8.5050 MHz marine-hf-8    not reached -       am   -
+not known 2       12.7150 MHz marine-hf-12   not reached -       am   -
+not known 2       16.8850 MHz marine-hf-16   not reached -       am   -
+not known 2       22.4275 MHz marine-hf-22   not reached -       am   -
+not known 2      127.5000 MHz airband-25     reached     30 dB   am   find
+not known 2      159.0125 MHz land-mobile-vhf reached     30 dB   nfm  find
+not known 2      159.0250 MHz land-mobile-vhf reached     30 dB   nfm  find
+not known 2      162.4750 MHz weather-us     reached     30 dB   nfm  find
+not known 2      146.0000 MHz 2m-wide        reached     30 dB   nfm  find
+not known 2      435.0000 MHz 70cm-wide      reached     30 dB   nfm  find
+not known 2      465.1375 MHz frs            reached     30 dB   nfm  find
+not known 2       27.1850 MHz cb             reached     30 dB   am   find
+not known 2      827.0000 MHz cellular       reached     30 dB   nfm  find
+not known 2     1090.0000 MHz adsb           reached     30 dB   nfm  find
+not known 2     1584.5000 MHz gnss           reached     30 dB   nfm  find
+not known 3       97.7500 MHz fm             reached     30 dB   wfm  none
+not known 3        1.0710 MHz mw             not reached -       am   -
+not known 3        2.3975 MHz sw-120m        not reached -       am   -
+not known 3        3.3000 MHz sw-90m         not reached -       am   -
+not known 3        3.9500 MHz sw-75m-asia    not reached -       am   -
+not known 3        4.9050 MHz sw-60m         not reached -       am   -
+not known 3        6.0500 MHz sw-49m         not reached -       am   -
+not known 3        7.3250 MHz sw-41m         not reached -       am   -
+not known 3        9.6500 MHz sw-31m         not reached -       am   -
+not known 3       11.8500 MHz sw-25m         not reached -       am   -
+not known 3       13.7200 MHz sw-22m         not reached -       am   -
+not known 3       15.4500 MHz sw-19m         not reached -       am   -
+not known 3       17.6900 MHz sw-16m         not reached -       am   -
+not known 3       18.9600 MHz sw-15m         not reached -       am   -
+not known 3       21.6500 MHz sw-13m         not reached -       am   -
+not known 3       25.8850 MHz sw-11m         reached     30 dB   am   find
+not known 3        1.9000 MHz 160m-wide      not reached -       am   -
+not known 3        3.7000 MHz 80m-asia       not reached -       am   -
+not known 3        5.3590 MHz 60m            not reached -       am   -
+not known 3        7.1000 MHz 40m            not reached -       am   -
+not known 3       10.1250 MHz 30m            not reached -       am   -
+not known 3       14.1750 MHz 20m            not reached -       am   -
+not known 3       18.1180 MHz 17m            not reached -       am   -
+not known 3       21.2250 MHz 15m            not reached -       am   -
+not known 3       24.9400 MHz 12m            reached     30 dB   am   find
+not known 3       28.7500 MHz 10m            reached     30 dB   am   find
+not known 3        2.9375 MHz air-hf-3       not reached -       am   -
+not known 3        3.4500 MHz air-hf-3-4     not reached -       am   -
+not known 3        4.6750 MHz air-hf-4       not reached -       am   -
+not known 3        5.5650 MHz air-hf-5       not reached -       am   -
+not known 3        6.6050 MHz air-hf-6       not reached -       am   -
+not known 3        8.8900 MHz air-hf-8       not reached -       am   -
+not known 3       10.0525 MHz air-hf-10      not reached -       am   -
+not known 3       11.3375 MHz air-hf-11      not reached -       am   -
+not known 3       13.3100 MHz air-hf-13      not reached -       am   -
+not known 3       17.9350 MHz air-hf-18      not reached -       am   -
+not known 3       21.9620 MHz air-hf-22      not reached -       am   -
+not known 3        4.2505 MHz marine-hf-4    not reached -       am   -
+not known 3        6.3625 MHz marine-hf-6    not reached -       am   -
+not known 3        8.5050 MHz marine-hf-8    not reached -       am   -
+not known 3       12.7150 MHz marine-hf-12   not reached -       am   -
+not known 3       16.8850 MHz marine-hf-16   not reached -       am   -
+not known 3       22.4275 MHz marine-hf-22   not reached -       am   -
+not known 3      127.5000 MHz airband-25     reached     30 dB   am   find
+not known 3      159.0125 MHz land-mobile-vhf reached     30 dB   nfm  find
+not known 3      159.0250 MHz land-mobile-vhf reached     30 dB   nfm  find
+not known 3      146.0000 MHz 2m-wide        reached     30 dB   nfm  find
+not known 3      435.0000 MHz 70cm-wide      reached     30 dB   nfm  find
+not known 3       27.1850 MHz cb             reached     30 dB   am   find
+not known 3      827.0000 MHz cellular       reached     30 dB   nfm  find
+not known 3     1090.0000 MHz adsb           reached     30 dB   nfm  find
+not known 3     1584.5000 MHz gnss           reached     30 dB   nfm  find
+V4        cept    97.7500 MHz fm             reached     30 dB   wfm  none
+V4        cept     1.0710 MHz mw             reached     8.7 dB  am   not offered
+V4        cept     2.3975 MHz sw-120m        reached     8.7 dB  am   signal
+V4        cept     3.3000 MHz sw-90m         reached     8.7 dB  am   signal
+V4        cept     3.9750 MHz sw-75m         reached     8.7 dB  am   signal
+V4        cept     4.9050 MHz sw-60m         reached     8.7 dB  am   signal
+V4        cept     6.0500 MHz sw-49m         reached     8.7 dB  am   signal
+V4        cept     7.3250 MHz sw-41m         reached     8.7 dB  am   signal
+V4        cept     9.6500 MHz sw-31m         reached     8.7 dB  am   signal
+V4        cept    11.8500 MHz sw-25m         reached     8.7 dB  am   signal
+V4        cept    13.7200 MHz sw-22m         reached     8.7 dB  am   signal
+V4        cept    15.4500 MHz sw-19m         reached     8.7 dB  am   signal
+V4        cept    17.6900 MHz sw-16m         reached     8.7 dB  am   signal
+V4        cept    18.9600 MHz sw-15m         reached     8.7 dB  am   signal
+V4        cept    21.6500 MHz sw-13m         reached     8.7 dB  am   signal
+V4        cept    25.8850 MHz sw-11m         reached     8.7 dB  am   signal
+V4        cept     1.9050 MHz 160m           reached     8.7 dB  am   find
+V4        cept     3.6500 MHz 80m            reached     8.7 dB  am   find
+V4        cept     5.3590 MHz 60m            reached     8.7 dB  am   find
+V4        cept     7.1000 MHz 40m            reached     8.7 dB  am   find
+V4        cept    10.1250 MHz 30m            reached     8.7 dB  am   find
+V4        cept    14.1750 MHz 20m            reached     8.7 dB  am   find
+V4        cept    18.1180 MHz 17m            reached     8.7 dB  am   find
+V4        cept    21.2250 MHz 15m            reached     8.7 dB  am   find
+V4        cept    24.9400 MHz 12m            reached     8.7 dB  am   find
+V4        cept    28.7500 MHz 10m            reached     8.7 dB  am   find
+V4        cept     2.9375 MHz air-hf-3       reached     8.7 dB  am   find
+V4        cept     3.4500 MHz air-hf-3-4     reached     8.7 dB  am   find
+V4        cept     4.6750 MHz air-hf-4       reached     8.7 dB  am   find
+V4        cept     5.5650 MHz air-hf-5       reached     8.7 dB  am   find
+V4        cept     6.6050 MHz air-hf-6       reached     8.7 dB  am   find
+V4        cept     8.8900 MHz air-hf-8       reached     8.7 dB  am   find
+V4        cept    10.0525 MHz air-hf-10      reached     8.7 dB  am   find
+V4        cept    11.3375 MHz air-hf-11      reached     8.7 dB  am   find
+V4        cept    13.3100 MHz air-hf-13      reached     8.7 dB  am   find
+V4        cept    17.9350 MHz air-hf-18      reached     8.7 dB  am   find
+V4        cept    21.9620 MHz air-hf-22      reached     8.7 dB  am   find
+V4        cept     4.2505 MHz marine-hf-4    reached     8.7 dB  am   find
+V4        cept     6.3625 MHz marine-hf-6    reached     8.7 dB  am   find
+V4        cept     8.5050 MHz marine-hf-8    reached     8.7 dB  am   find
+V4        cept    12.7150 MHz marine-hf-12   reached     8.7 dB  am   find
+V4        cept    16.8850 MHz marine-hf-16   reached     8.7 dB  am   find
+V4        cept    22.4275 MHz marine-hf-22   reached     8.7 dB  am   find
+V4        cept   127.5000 MHz airband        reached     30 dB   am   find
+V4        cept   159.0125 MHz land-mobile-vhf reached     30 dB   nfm  find
+V4        cept   159.0250 MHz land-mobile-vhf reached     30 dB   nfm  find
+V4        cept   145.0000 MHz 2m             reached     30 dB   nfm  find
+V4        cept   435.0000 MHz 70cm           reached     30 dB   nfm  find
+V4        cept   446.1000 MHz pmr446         reached     30 dB   nfm  find
+V4        cept   433.9200 MHz srd433         reached     30 dB   nfm  find
+V4        cept    27.1850 MHz cb             reached     8.7 dB  nfm  find
+V4        cept   207.0000 MHz dab            reached     30 dB   nfm  find
+V4        cept   390.0000 MHz digital-emergency reached     30 dB   nfm  find
+V4        cept   582.0000 MHz dvbt           reached     30 dB   nfm  find
+V4        cept   827.0000 MHz cellular       reached     30 dB   nfm  find
+V4        cept  1090.0000 MHz adsb           reached     30 dB   nfm  find
+V4        cept  1584.5000 MHz gnss           reached     30 dB   nfm  find
+V4        1       97.7500 MHz fm             reached     30 dB   wfm  none
+V4        1        1.0710 MHz mw             reached     8.7 dB  am   not offered
+V4        1        2.3975 MHz sw-120m        reached     8.7 dB  am   signal
+V4        1        3.3000 MHz sw-90m         reached     8.7 dB  am   signal
+V4        1        3.9750 MHz sw-75m         reached     8.7 dB  am   signal
+V4        1        4.9050 MHz sw-60m         reached     8.7 dB  am   signal
+V4        1        6.0500 MHz sw-49m         reached     8.7 dB  am   signal
+V4        1        7.3250 MHz sw-41m         reached     8.7 dB  am   signal
+V4        1        9.6500 MHz sw-31m         reached     8.7 dB  am   signal
+V4        1       11.8500 MHz sw-25m         reached     8.7 dB  am   signal
+V4        1       13.7200 MHz sw-22m         reached     8.7 dB  am   signal
+V4        1       15.4500 MHz sw-19m         reached     8.7 dB  am   signal
+V4        1       17.6900 MHz sw-16m         reached     8.7 dB  am   signal
+V4        1       18.9600 MHz sw-15m         reached     8.7 dB  am   signal
+V4        1       21.6500 MHz sw-13m         reached     8.7 dB  am   signal
+V4        1       25.8850 MHz sw-11m         reached     8.7 dB  am   signal
+V4        1        1.9050 MHz 160m           reached     8.7 dB  am   find
+V4        1        3.6500 MHz 80m            reached     8.7 dB  am   find
+V4        1        5.3590 MHz 60m            reached     8.7 dB  am   find
+V4        1        7.1000 MHz 40m            reached     8.7 dB  am   find
+V4        1       10.1250 MHz 30m            reached     8.7 dB  am   find
+V4        1       14.1750 MHz 20m            reached     8.7 dB  am   find
+V4        1       18.1180 MHz 17m            reached     8.7 dB  am   find
+V4        1       21.2250 MHz 15m            reached     8.7 dB  am   find
+V4        1       24.9400 MHz 12m            reached     8.7 dB  am   find
+V4        1       28.7500 MHz 10m            reached     8.7 dB  am   find
+V4        1        2.9375 MHz air-hf-3       reached     8.7 dB  am   find
+V4        1        3.4500 MHz air-hf-3-4     reached     8.7 dB  am   find
+V4        1        4.6750 MHz air-hf-4       reached     8.7 dB  am   find
+V4        1        5.5650 MHz air-hf-5       reached     8.7 dB  am   find
+V4        1        6.6050 MHz air-hf-6       reached     8.7 dB  am   find
+V4        1        8.8900 MHz air-hf-8       reached     8.7 dB  am   find
+V4        1       10.0525 MHz air-hf-10      reached     8.7 dB  am   find
+V4        1       11.3375 MHz air-hf-11      reached     8.7 dB  am   find
+V4        1       13.3100 MHz air-hf-13      reached     8.7 dB  am   find
+V4        1       17.9350 MHz air-hf-18      reached     8.7 dB  am   find
+V4        1       21.9620 MHz air-hf-22      reached     8.7 dB  am   find
+V4        1        4.2505 MHz marine-hf-4    reached     8.7 dB  am   find
+V4        1        6.3625 MHz marine-hf-6    reached     8.7 dB  am   find
+V4        1        8.5050 MHz marine-hf-8    reached     8.7 dB  am   find
+V4        1       12.7150 MHz marine-hf-12   reached     8.7 dB  am   find
+V4        1       16.8850 MHz marine-hf-16   reached     8.7 dB  am   find
+V4        1       22.4275 MHz marine-hf-22   reached     8.7 dB  am   find
+V4        1      127.5000 MHz airband        reached     30 dB   am   find
+V4        1      159.0125 MHz land-mobile-vhf reached     30 dB   nfm  find
+V4        1      159.0250 MHz land-mobile-vhf reached     30 dB   nfm  find
+V4        1      145.0000 MHz 2m             reached     30 dB   nfm  find
+V4        1      435.0000 MHz 70cm           reached     30 dB   nfm  find
+V4        1      433.9200 MHz srd433         reached     30 dB   nfm  find
+V4        1       27.1850 MHz cb             reached     8.7 dB  am   find
+V4        1      207.0000 MHz dab            reached     30 dB   nfm  find
+V4        1      582.0000 MHz dvbt           reached     30 dB   nfm  find
+V4        1      827.0000 MHz cellular       reached     30 dB   nfm  find
+V4        1     1090.0000 MHz adsb           reached     30 dB   nfm  find
+V4        1     1584.5000 MHz gnss           reached     30 dB   nfm  find
+V4        2       98.0000 MHz fm-americas    reached     30 dB   wfm  none
+V4        2        1.1150 MHz mw-americas    reached     8.7 dB  am   not offered
+V4        2        2.3975 MHz sw-120m        reached     8.7 dB  am   signal
+V4        2        3.3000 MHz sw-90m         reached     8.7 dB  am   signal
+V4        2        4.9050 MHz sw-60m         reached     8.7 dB  am   signal
+V4        2        6.0500 MHz sw-49m         reached     8.7 dB  am   signal
+V4        2        7.3500 MHz sw-41m-americas reached     8.7 dB  am   signal
+V4        2        9.6500 MHz sw-31m         reached     8.7 dB  am   signal
+V4        2       11.8500 MHz sw-25m         reached     8.7 dB  am   signal
+V4        2       13.7200 MHz sw-22m         reached     8.7 dB  am   signal
+V4        2       15.4500 MHz sw-19m         reached     8.7 dB  am   signal
+V4        2       17.6900 MHz sw-16m         reached     8.7 dB  am   signal
+V4        2       18.9600 MHz sw-15m         reached     8.7 dB  am   signal
+V4        2       21.6500 MHz sw-13m         reached     8.7 dB  am   signal
+V4        2       25.8850 MHz sw-11m         reached     8.7 dB  am   signal
+V4        2        1.9000 MHz 160m-wide      reached     8.7 dB  am   find
+V4        2        3.7500 MHz 80m-americas   reached     8.7 dB  am   find
+V4        2        5.3590 MHz 60m            reached     8.7 dB  am   find
+V4        2        7.1500 MHz 40m-americas   reached     8.7 dB  am   find
+V4        2       10.1250 MHz 30m            reached     8.7 dB  am   find
+V4        2       14.1750 MHz 20m            reached     8.7 dB  am   find
+V4        2       18.1180 MHz 17m            reached     8.7 dB  am   find
+V4        2       21.2250 MHz 15m            reached     8.7 dB  am   find
+V4        2       24.9400 MHz 12m            reached     8.7 dB  am   find
+V4        2       28.7500 MHz 10m            reached     8.7 dB  am   find
+V4        2        2.9375 MHz air-hf-3       reached     8.7 dB  am   find
+V4        2        3.4500 MHz air-hf-3-4     reached     8.7 dB  am   find
+V4        2        4.6750 MHz air-hf-4       reached     8.7 dB  am   find
+V4        2        5.5650 MHz air-hf-5       reached     8.7 dB  am   find
+V4        2        6.6050 MHz air-hf-6       reached     8.7 dB  am   find
+V4        2        8.8900 MHz air-hf-8       reached     8.7 dB  am   find
+V4        2       10.0525 MHz air-hf-10      reached     8.7 dB  am   find
+V4        2       11.3375 MHz air-hf-11      reached     8.7 dB  am   find
+V4        2       13.3100 MHz air-hf-13      reached     8.7 dB  am   find
+V4        2       17.9350 MHz air-hf-18      reached     8.7 dB  am   find
+V4        2       21.9620 MHz air-hf-22      reached     8.7 dB  am   find
+V4        2        4.2505 MHz marine-hf-4    reached     8.7 dB  am   find
+V4        2        6.3625 MHz marine-hf-6    reached     8.7 dB  am   find
+V4        2        8.5050 MHz marine-hf-8    reached     8.7 dB  am   find
+V4        2       12.7150 MHz marine-hf-12   reached     8.7 dB  am   find
+V4        2       16.8850 MHz marine-hf-16   reached     8.7 dB  am   find
+V4        2       22.4275 MHz marine-hf-22   reached     8.7 dB  am   find
+V4        2      127.5000 MHz airband-25     reached     30 dB   am   find
+V4        2      159.0125 MHz land-mobile-vhf reached     30 dB   nfm  find
+V4        2      159.0250 MHz land-mobile-vhf reached     30 dB   nfm  find
+V4        2      162.4750 MHz weather-us     reached     30 dB   nfm  find
+V4        2      146.0000 MHz 2m-wide        reached     30 dB   nfm  find
+V4        2      435.0000 MHz 70cm-wide      reached     30 dB   nfm  find
+V4        2      465.1375 MHz frs            reached     30 dB   nfm  find
+V4        2       27.1850 MHz cb             reached     8.7 dB  am   find
+V4        2      827.0000 MHz cellular       reached     30 dB   nfm  find
+V4        2     1090.0000 MHz adsb           reached     30 dB   nfm  find
+V4        2     1584.5000 MHz gnss           reached     30 dB   nfm  find
+V4        3       97.7500 MHz fm             reached     30 dB   wfm  none
+V4        3        1.0710 MHz mw             reached     8.7 dB  am   not offered
+V4        3        2.3975 MHz sw-120m        reached     8.7 dB  am   signal
+V4        3        3.3000 MHz sw-90m         reached     8.7 dB  am   signal
+V4        3        3.9500 MHz sw-75m-asia    reached     8.7 dB  am   signal
+V4        3        4.9050 MHz sw-60m         reached     8.7 dB  am   signal
+V4        3        6.0500 MHz sw-49m         reached     8.7 dB  am   signal
+V4        3        7.3250 MHz sw-41m         reached     8.7 dB  am   signal
+V4        3        9.6500 MHz sw-31m         reached     8.7 dB  am   signal
+V4        3       11.8500 MHz sw-25m         reached     8.7 dB  am   signal
+V4        3       13.7200 MHz sw-22m         reached     8.7 dB  am   signal
+V4        3       15.4500 MHz sw-19m         reached     8.7 dB  am   signal
+V4        3       17.6900 MHz sw-16m         reached     8.7 dB  am   signal
+V4        3       18.9600 MHz sw-15m         reached     8.7 dB  am   signal
+V4        3       21.6500 MHz sw-13m         reached     8.7 dB  am   signal
+V4        3       25.8850 MHz sw-11m         reached     8.7 dB  am   signal
+V4        3        1.9000 MHz 160m-wide      reached     8.7 dB  am   find
+V4        3        3.7000 MHz 80m-asia       reached     8.7 dB  am   find
+V4        3        5.3590 MHz 60m            reached     8.7 dB  am   find
+V4        3        7.1000 MHz 40m            reached     8.7 dB  am   find
+V4        3       10.1250 MHz 30m            reached     8.7 dB  am   find
+V4        3       14.1750 MHz 20m            reached     8.7 dB  am   find
+V4        3       18.1180 MHz 17m            reached     8.7 dB  am   find
+V4        3       21.2250 MHz 15m            reached     8.7 dB  am   find
+V4        3       24.9400 MHz 12m            reached     8.7 dB  am   find
+V4        3       28.7500 MHz 10m            reached     8.7 dB  am   find
+V4        3        2.9375 MHz air-hf-3       reached     8.7 dB  am   find
+V4        3        3.4500 MHz air-hf-3-4     reached     8.7 dB  am   find
+V4        3        4.6750 MHz air-hf-4       reached     8.7 dB  am   find
+V4        3        5.5650 MHz air-hf-5       reached     8.7 dB  am   find
+V4        3        6.6050 MHz air-hf-6       reached     8.7 dB  am   find
+V4        3        8.8900 MHz air-hf-8       reached     8.7 dB  am   find
+V4        3       10.0525 MHz air-hf-10      reached     8.7 dB  am   find
+V4        3       11.3375 MHz air-hf-11      reached     8.7 dB  am   find
+V4        3       13.3100 MHz air-hf-13      reached     8.7 dB  am   find
+V4        3       17.9350 MHz air-hf-18      reached     8.7 dB  am   find
+V4        3       21.9620 MHz air-hf-22      reached     8.7 dB  am   find
+V4        3        4.2505 MHz marine-hf-4    reached     8.7 dB  am   find
+V4        3        6.3625 MHz marine-hf-6    reached     8.7 dB  am   find
+V4        3        8.5050 MHz marine-hf-8    reached     8.7 dB  am   find
+V4        3       12.7150 MHz marine-hf-12   reached     8.7 dB  am   find
+V4        3       16.8850 MHz marine-hf-16   reached     8.7 dB  am   find
+V4        3       22.4275 MHz marine-hf-22   reached     8.7 dB  am   find
+V4        3      127.5000 MHz airband-25     reached     30 dB   am   find
+V4        3      159.0125 MHz land-mobile-vhf reached     30 dB   nfm  find
+V4        3      159.0250 MHz land-mobile-vhf reached     30 dB   nfm  find
+V4        3      146.0000 MHz 2m-wide        reached     30 dB   nfm  find
+V4        3      435.0000 MHz 70cm-wide      reached     30 dB   nfm  find
+V4        3       27.1850 MHz cb             reached     8.7 dB  am   find
+V4        3      827.0000 MHz cellular       reached     30 dB   nfm  find
+V4        3     1090.0000 MHz adsb           reached     30 dB   nfm  find
+V4        3     1584.5000 MHz gnss           reached     30 dB   nfm  find
+V4L       cept    97.7500 MHz fm             reached     30 dB   wfm  none
+V4L       cept     1.0710 MHz mw             reached     8.7 dB  am   not offered
+V4L       cept     2.3975 MHz sw-120m        reached     8.7 dB  am   signal
+V4L       cept     3.3000 MHz sw-90m         reached     8.7 dB  am   signal
+V4L       cept     3.9750 MHz sw-75m         reached     8.7 dB  am   signal
+V4L       cept     4.9050 MHz sw-60m         reached     8.7 dB  am   signal
+V4L       cept     6.0500 MHz sw-49m         reached     8.7 dB  am   signal
+V4L       cept     7.3250 MHz sw-41m         reached     8.7 dB  am   signal
+V4L       cept     9.6500 MHz sw-31m         reached     8.7 dB  am   signal
+V4L       cept    11.8500 MHz sw-25m         reached     8.7 dB  am   signal
+V4L       cept    13.7200 MHz sw-22m         reached     8.7 dB  am   signal
+V4L       cept    15.4500 MHz sw-19m         reached     8.7 dB  am   signal
+V4L       cept    17.6900 MHz sw-16m         reached     8.7 dB  am   signal
+V4L       cept    18.9600 MHz sw-15m         reached     8.7 dB  am   signal
+V4L       cept    21.6500 MHz sw-13m         reached     8.7 dB  am   signal
+V4L       cept    25.8850 MHz sw-11m         reached     8.7 dB  am   signal
+V4L       cept     1.9050 MHz 160m           reached     8.7 dB  am   find
+V4L       cept     3.6500 MHz 80m            reached     8.7 dB  am   find
+V4L       cept     5.3590 MHz 60m            reached     8.7 dB  am   find
+V4L       cept     7.1000 MHz 40m            reached     8.7 dB  am   find
+V4L       cept    10.1250 MHz 30m            reached     8.7 dB  am   find
+V4L       cept    14.1750 MHz 20m            reached     8.7 dB  am   find
+V4L       cept    18.1180 MHz 17m            reached     8.7 dB  am   find
+V4L       cept    21.2250 MHz 15m            reached     8.7 dB  am   find
+V4L       cept    24.9400 MHz 12m            reached     8.7 dB  am   find
+V4L       cept    28.7500 MHz 10m            reached     8.7 dB  am   find
+V4L       cept     2.9375 MHz air-hf-3       reached     8.7 dB  am   find
+V4L       cept     3.4500 MHz air-hf-3-4     reached     8.7 dB  am   find
+V4L       cept     4.6750 MHz air-hf-4       reached     8.7 dB  am   find
+V4L       cept     5.5650 MHz air-hf-5       reached     8.7 dB  am   find
+V4L       cept     6.6050 MHz air-hf-6       reached     8.7 dB  am   find
+V4L       cept     8.8900 MHz air-hf-8       reached     8.7 dB  am   find
+V4L       cept    10.0525 MHz air-hf-10      reached     8.7 dB  am   find
+V4L       cept    11.3375 MHz air-hf-11      reached     8.7 dB  am   find
+V4L       cept    13.3100 MHz air-hf-13      reached     8.7 dB  am   find
+V4L       cept    17.9350 MHz air-hf-18      reached     8.7 dB  am   find
+V4L       cept    21.9620 MHz air-hf-22      reached     8.7 dB  am   find
+V4L       cept     4.2505 MHz marine-hf-4    reached     8.7 dB  am   find
+V4L       cept     6.3625 MHz marine-hf-6    reached     8.7 dB  am   find
+V4L       cept     8.5050 MHz marine-hf-8    reached     8.7 dB  am   find
+V4L       cept    12.7150 MHz marine-hf-12   reached     8.7 dB  am   find
+V4L       cept    16.8850 MHz marine-hf-16   reached     8.7 dB  am   find
+V4L       cept    22.4275 MHz marine-hf-22   reached     8.7 dB  am   find
+V4L       cept   127.5000 MHz airband        reached     30 dB   am   find
+V4L       cept   159.0125 MHz land-mobile-vhf reached     30 dB   nfm  find
+V4L       cept   159.0250 MHz land-mobile-vhf reached     30 dB   nfm  find
+V4L       cept   145.0000 MHz 2m             reached     30 dB   nfm  find
+V4L       cept   435.0000 MHz 70cm           reached     30 dB   nfm  find
+V4L       cept   446.1000 MHz pmr446         reached     30 dB   nfm  find
+V4L       cept   433.9200 MHz srd433         reached     30 dB   nfm  find
+V4L       cept    27.1850 MHz cb             reached     8.7 dB  nfm  find
+V4L       cept   207.0000 MHz dab            reached     30 dB   nfm  find
+V4L       cept   390.0000 MHz digital-emergency reached     30 dB   nfm  find
+V4L       cept   582.0000 MHz dvbt           reached     30 dB   nfm  find
+V4L       cept   827.0000 MHz cellular       reached     30 dB   nfm  find
+V4L       cept  1090.0000 MHz adsb           reached     30 dB   nfm  find
+V4L       cept  1584.5000 MHz gnss           reached     30 dB   nfm  find
+V4L       1       97.7500 MHz fm             reached     30 dB   wfm  none
+V4L       1        1.0710 MHz mw             reached     8.7 dB  am   not offered
+V4L       1        2.3975 MHz sw-120m        reached     8.7 dB  am   signal
+V4L       1        3.3000 MHz sw-90m         reached     8.7 dB  am   signal
+V4L       1        3.9750 MHz sw-75m         reached     8.7 dB  am   signal
+V4L       1        4.9050 MHz sw-60m         reached     8.7 dB  am   signal
+V4L       1        6.0500 MHz sw-49m         reached     8.7 dB  am   signal
+V4L       1        7.3250 MHz sw-41m         reached     8.7 dB  am   signal
+V4L       1        9.6500 MHz sw-31m         reached     8.7 dB  am   signal
+V4L       1       11.8500 MHz sw-25m         reached     8.7 dB  am   signal
+V4L       1       13.7200 MHz sw-22m         reached     8.7 dB  am   signal
+V4L       1       15.4500 MHz sw-19m         reached     8.7 dB  am   signal
+V4L       1       17.6900 MHz sw-16m         reached     8.7 dB  am   signal
+V4L       1       18.9600 MHz sw-15m         reached     8.7 dB  am   signal
+V4L       1       21.6500 MHz sw-13m         reached     8.7 dB  am   signal
+V4L       1       25.8850 MHz sw-11m         reached     8.7 dB  am   signal
+V4L       1        1.9050 MHz 160m           reached     8.7 dB  am   find
+V4L       1        3.6500 MHz 80m            reached     8.7 dB  am   find
+V4L       1        5.3590 MHz 60m            reached     8.7 dB  am   find
+V4L       1        7.1000 MHz 40m            reached     8.7 dB  am   find
+V4L       1       10.1250 MHz 30m            reached     8.7 dB  am   find
+V4L       1       14.1750 MHz 20m            reached     8.7 dB  am   find
+V4L       1       18.1180 MHz 17m            reached     8.7 dB  am   find
+V4L       1       21.2250 MHz 15m            reached     8.7 dB  am   find
+V4L       1       24.9400 MHz 12m            reached     8.7 dB  am   find
+V4L       1       28.7500 MHz 10m            reached     8.7 dB  am   find
+V4L       1        2.9375 MHz air-hf-3       reached     8.7 dB  am   find
+V4L       1        3.4500 MHz air-hf-3-4     reached     8.7 dB  am   find
+V4L       1        4.6750 MHz air-hf-4       reached     8.7 dB  am   find
+V4L       1        5.5650 MHz air-hf-5       reached     8.7 dB  am   find
+V4L       1        6.6050 MHz air-hf-6       reached     8.7 dB  am   find
+V4L       1        8.8900 MHz air-hf-8       reached     8.7 dB  am   find
+V4L       1       10.0525 MHz air-hf-10      reached     8.7 dB  am   find
+V4L       1       11.3375 MHz air-hf-11      reached     8.7 dB  am   find
+V4L       1       13.3100 MHz air-hf-13      reached     8.7 dB  am   find
+V4L       1       17.9350 MHz air-hf-18      reached     8.7 dB  am   find
+V4L       1       21.9620 MHz air-hf-22      reached     8.7 dB  am   find
+V4L       1        4.2505 MHz marine-hf-4    reached     8.7 dB  am   find
+V4L       1        6.3625 MHz marine-hf-6    reached     8.7 dB  am   find
+V4L       1        8.5050 MHz marine-hf-8    reached     8.7 dB  am   find
+V4L       1       12.7150 MHz marine-hf-12   reached     8.7 dB  am   find
+V4L       1       16.8850 MHz marine-hf-16   reached     8.7 dB  am   find
+V4L       1       22.4275 MHz marine-hf-22   reached     8.7 dB  am   find
+V4L       1      127.5000 MHz airband        reached     30 dB   am   find
+V4L       1      159.0125 MHz land-mobile-vhf reached     30 dB   nfm  find
+V4L       1      159.0250 MHz land-mobile-vhf reached     30 dB   nfm  find
+V4L       1      145.0000 MHz 2m             reached     30 dB   nfm  find
+V4L       1      435.0000 MHz 70cm           reached     30 dB   nfm  find
+V4L       1      433.9200 MHz srd433         reached     30 dB   nfm  find
+V4L       1       27.1850 MHz cb             reached     8.7 dB  am   find
+V4L       1      207.0000 MHz dab            reached     30 dB   nfm  find
+V4L       1      582.0000 MHz dvbt           reached     30 dB   nfm  find
+V4L       1      827.0000 MHz cellular       reached     30 dB   nfm  find
+V4L       1     1090.0000 MHz adsb           reached     30 dB   nfm  find
+V4L       1     1584.5000 MHz gnss           reached     30 dB   nfm  find
+V4L       2       98.0000 MHz fm-americas    reached     30 dB   wfm  none
+V4L       2        1.1150 MHz mw-americas    reached     8.7 dB  am   not offered
+V4L       2        2.3975 MHz sw-120m        reached     8.7 dB  am   signal
+V4L       2        3.3000 MHz sw-90m         reached     8.7 dB  am   signal
+V4L       2        4.9050 MHz sw-60m         reached     8.7 dB  am   signal
+V4L       2        6.0500 MHz sw-49m         reached     8.7 dB  am   signal
+V4L       2        7.3500 MHz sw-41m-americas reached     8.7 dB  am   signal
+V4L       2        9.6500 MHz sw-31m         reached     8.7 dB  am   signal
+V4L       2       11.8500 MHz sw-25m         reached     8.7 dB  am   signal
+V4L       2       13.7200 MHz sw-22m         reached     8.7 dB  am   signal
+V4L       2       15.4500 MHz sw-19m         reached     8.7 dB  am   signal
+V4L       2       17.6900 MHz sw-16m         reached     8.7 dB  am   signal
+V4L       2       18.9600 MHz sw-15m         reached     8.7 dB  am   signal
+V4L       2       21.6500 MHz sw-13m         reached     8.7 dB  am   signal
+V4L       2       25.8850 MHz sw-11m         reached     8.7 dB  am   signal
+V4L       2        1.9000 MHz 160m-wide      reached     8.7 dB  am   find
+V4L       2        3.7500 MHz 80m-americas   reached     8.7 dB  am   find
+V4L       2        5.3590 MHz 60m            reached     8.7 dB  am   find
+V4L       2        7.1500 MHz 40m-americas   reached     8.7 dB  am   find
+V4L       2       10.1250 MHz 30m            reached     8.7 dB  am   find
+V4L       2       14.1750 MHz 20m            reached     8.7 dB  am   find
+V4L       2       18.1180 MHz 17m            reached     8.7 dB  am   find
+V4L       2       21.2250 MHz 15m            reached     8.7 dB  am   find
+V4L       2       24.9400 MHz 12m            reached     8.7 dB  am   find
+V4L       2       28.7500 MHz 10m            reached     8.7 dB  am   find
+V4L       2        2.9375 MHz air-hf-3       reached     8.7 dB  am   find
+V4L       2        3.4500 MHz air-hf-3-4     reached     8.7 dB  am   find
+V4L       2        4.6750 MHz air-hf-4       reached     8.7 dB  am   find
+V4L       2        5.5650 MHz air-hf-5       reached     8.7 dB  am   find
+V4L       2        6.6050 MHz air-hf-6       reached     8.7 dB  am   find
+V4L       2        8.8900 MHz air-hf-8       reached     8.7 dB  am   find
+V4L       2       10.0525 MHz air-hf-10      reached     8.7 dB  am   find
+V4L       2       11.3375 MHz air-hf-11      reached     8.7 dB  am   find
+V4L       2       13.3100 MHz air-hf-13      reached     8.7 dB  am   find
+V4L       2       17.9350 MHz air-hf-18      reached     8.7 dB  am   find
+V4L       2       21.9620 MHz air-hf-22      reached     8.7 dB  am   find
+V4L       2        4.2505 MHz marine-hf-4    reached     8.7 dB  am   find
+V4L       2        6.3625 MHz marine-hf-6    reached     8.7 dB  am   find
+V4L       2        8.5050 MHz marine-hf-8    reached     8.7 dB  am   find
+V4L       2       12.7150 MHz marine-hf-12   reached     8.7 dB  am   find
+V4L       2       16.8850 MHz marine-hf-16   reached     8.7 dB  am   find
+V4L       2       22.4275 MHz marine-hf-22   reached     8.7 dB  am   find
+V4L       2      127.5000 MHz airband-25     reached     30 dB   am   find
+V4L       2      159.0125 MHz land-mobile-vhf reached     30 dB   nfm  find
+V4L       2      159.0250 MHz land-mobile-vhf reached     30 dB   nfm  find
+V4L       2      162.4750 MHz weather-us     reached     30 dB   nfm  find
+V4L       2      146.0000 MHz 2m-wide        reached     30 dB   nfm  find
+V4L       2      435.0000 MHz 70cm-wide      reached     30 dB   nfm  find
+V4L       2      465.1375 MHz frs            reached     30 dB   nfm  find
+V4L       2       27.1850 MHz cb             reached     8.7 dB  am   find
+V4L       2      827.0000 MHz cellular       reached     30 dB   nfm  find
+V4L       2     1090.0000 MHz adsb           reached     30 dB   nfm  find
+V4L       2     1584.5000 MHz gnss           reached     30 dB   nfm  find
+V4L       3       97.7500 MHz fm             reached     30 dB   wfm  none
+V4L       3        1.0710 MHz mw             reached     8.7 dB  am   not offered
+V4L       3        2.3975 MHz sw-120m        reached     8.7 dB  am   signal
+V4L       3        3.3000 MHz sw-90m         reached     8.7 dB  am   signal
+V4L       3        3.9500 MHz sw-75m-asia    reached     8.7 dB  am   signal
+V4L       3        4.9050 MHz sw-60m         reached     8.7 dB  am   signal
+V4L       3        6.0500 MHz sw-49m         reached     8.7 dB  am   signal
+V4L       3        7.3250 MHz sw-41m         reached     8.7 dB  am   signal
+V4L       3        9.6500 MHz sw-31m         reached     8.7 dB  am   signal
+V4L       3       11.8500 MHz sw-25m         reached     8.7 dB  am   signal
+V4L       3       13.7200 MHz sw-22m         reached     8.7 dB  am   signal
+V4L       3       15.4500 MHz sw-19m         reached     8.7 dB  am   signal
+V4L       3       17.6900 MHz sw-16m         reached     8.7 dB  am   signal
+V4L       3       18.9600 MHz sw-15m         reached     8.7 dB  am   signal
+V4L       3       21.6500 MHz sw-13m         reached     8.7 dB  am   signal
+V4L       3       25.8850 MHz sw-11m         reached     8.7 dB  am   signal
+V4L       3        1.9000 MHz 160m-wide      reached     8.7 dB  am   find
+V4L       3        3.7000 MHz 80m-asia       reached     8.7 dB  am   find
+V4L       3        5.3590 MHz 60m            reached     8.7 dB  am   find
+V4L       3        7.1000 MHz 40m            reached     8.7 dB  am   find
+V4L       3       10.1250 MHz 30m            reached     8.7 dB  am   find
+V4L       3       14.1750 MHz 20m            reached     8.7 dB  am   find
+V4L       3       18.1180 MHz 17m            reached     8.7 dB  am   find
+V4L       3       21.2250 MHz 15m            reached     8.7 dB  am   find
+V4L       3       24.9400 MHz 12m            reached     8.7 dB  am   find
+V4L       3       28.7500 MHz 10m            reached     8.7 dB  am   find
+V4L       3        2.9375 MHz air-hf-3       reached     8.7 dB  am   find
+V4L       3        3.4500 MHz air-hf-3-4     reached     8.7 dB  am   find
+V4L       3        4.6750 MHz air-hf-4       reached     8.7 dB  am   find
+V4L       3        5.5650 MHz air-hf-5       reached     8.7 dB  am   find
+V4L       3        6.6050 MHz air-hf-6       reached     8.7 dB  am   find
+V4L       3        8.8900 MHz air-hf-8       reached     8.7 dB  am   find
+V4L       3       10.0525 MHz air-hf-10      reached     8.7 dB  am   find
+V4L       3       11.3375 MHz air-hf-11      reached     8.7 dB  am   find
+V4L       3       13.3100 MHz air-hf-13      reached     8.7 dB  am   find
+V4L       3       17.9350 MHz air-hf-18      reached     8.7 dB  am   find
+V4L       3       21.9620 MHz air-hf-22      reached     8.7 dB  am   find
+V4L       3        4.2505 MHz marine-hf-4    reached     8.7 dB  am   find
+V4L       3        6.3625 MHz marine-hf-6    reached     8.7 dB  am   find
+V4L       3        8.5050 MHz marine-hf-8    reached     8.7 dB  am   find
+V4L       3       12.7150 MHz marine-hf-12   reached     8.7 dB  am   find
+V4L       3       16.8850 MHz marine-hf-16   reached     8.7 dB  am   find
+V4L       3       22.4275 MHz marine-hf-22   reached     8.7 dB  am   find
+V4L       3      127.5000 MHz airband-25     reached     30 dB   am   find
+V4L       3      159.0125 MHz land-mobile-vhf reached     30 dB   nfm  find
+V4L       3      159.0250 MHz land-mobile-vhf reached     30 dB   nfm  find
+V4L       3      146.0000 MHz 2m-wide        reached     30 dB   nfm  find
+V4L       3      435.0000 MHz 70cm-wide      reached     30 dB   nfm  find
+V4L       3       27.1850 MHz cb             reached     8.7 dB  am   find
+V4L       3      827.0000 MHz cellular       reached     30 dB   nfm  find
+V4L       3     1090.0000 MHz adsb           reached     30 dB   nfm  find
+V4L       3     1584.5000 MHz gnss           reached     30 dB   nfm  find

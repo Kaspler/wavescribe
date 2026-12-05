@@ -33,8 +33,9 @@ jobs:
 
   shell-format:
     # Each pull request skips the shell's format check, with a warning, on a runner without
-    # the Xcode release it is checked with; here that fails, so a skip that lasts is seen.
-    runs-on: macos-latest
+    # the Xcode release it is checked with; here that fails, so a skip that lasts is seen. The
+    # runner is ci.yml's for the same check: GitHub's image for that Xcode's major release.
+    runs-on: xcode-27
     timeout-minutes: 10
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1

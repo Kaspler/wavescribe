@@ -608,6 +608,16 @@ def default_mode(freq_hz: float, region: str | None) -> str:
     return band.mode if band is not None and band.mode else "nfm"
 
 
+# How a refusal asks for the confirmation to listen: the stations file's way, an entry's
+# ``acknowledge = true``; the page says "Confirm".
+FILE_CONFIRM = "Set acknowledge = true to confirm"
+
+
+def asks_to_confirm(confirm: str = FILE_CONFIRM) -> str:
+    """The closing words of a refusal for want of a confirmation to listen."""
+    return f"{confirm} you may listen to it where you are (docs/RADIO.md)"
+
+
 def radio_policy(
     freq_hz: float,
     mode: str,
@@ -615,7 +625,7 @@ def radio_policy(
     acknowledge: object,
     where: str,
     width_hz: float | None = None,
-    confirm: str = "Set acknowledge = true to confirm",
+    confirm: str = FILE_CONFIRM,
     listening: Collection[str] | None = None,
 ) -> tuple[str, str | None]:
     """The privacy class and band of an SDR frequency, and an acknowledgement where the band
@@ -648,7 +658,7 @@ def radio_policy(
         mhz = mhz_text(freq_hz / 1e6)
         raise ConfigError(
             f"{at}{mhz} MHz is {what} ({kinds.label(privacy)}). Laws on receiving it differ "
-            f"by country.{extra} {confirm} you may listen to it where you are (docs/RADIO.md)",
+            f"by country.{extra} {asks_to_confirm(confirm)}",
             "acknowledge",
             privacy=privacy,
             kind=privacy,
@@ -890,7 +900,7 @@ def _build_station(  # noqa: C901 - every key of a station checked, each with it
         _check_mhz(f, f"{where}: frequency")
     mw_khz = d.get("mw_khz")
     if mw_khz is not None and not _is_number(mw_khz):
-        raise ConfigError(f"{where}: 'mw_khz' must be a frequency in kHz, e.g. 666")
+        raise ConfigError(f"{where}: 'mw_khz' must be a frequency in kHz, e.g. 900")
     # fm_mhz is broadcast FM; a bare mhz is demodulated as its band plan says.
     mode = d.get("mode") or ("wfm" if not mhz else default_mode(freqs[0] * 1e6, region))
 

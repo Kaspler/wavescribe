@@ -98,7 +98,7 @@ def test_the_page_keeps_working_while_paused(node: Running) -> None:
     assert node.call("GET", "/api/history?station=a")[0] == 200
     assert node.call("GET", "/api/search?q=agua")[0] == 200
     # A station's settings still change while paused.
-    status, _ = node.call("POST", "/api/manage/stations/a", {"translate_to": ["fr"]})
+    status, _ = node.call("POST", "/api/v1/stations/a", {"translate_to": ["fr"]})
     assert status == 200
     node.call("POST", "/api/v1/resume")
 
@@ -373,7 +373,7 @@ def test_pause_lets_go_of_every_receiver_and_resume_opens_them_again() -> None:
             post(f.url, "/api/v1/radio/hand/c", {"mhz": 120.5, "mode": "am"})
         assert "Listening is paused: resume it to listen here." in e.value.read().decode()
         with pytest.raises(urllib.error.HTTPError) as e:
-            post(f.url, "/api/manage/radio/scan", {"device": "b", "band": "all"})
+            post(f.url, "/api/v1/radio/scan", {"device": "b", "band": "all"})
         assert "Listening is paused: resume it to scan." in e.value.read().decode()
         time.sleep(1.0)
         assert rtl_sdr_children(pid) == []  # nothing opens them again meanwhile

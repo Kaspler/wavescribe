@@ -143,7 +143,11 @@ QUERIES: dict[str, str] = {  # what each GET route that needs a query is given
     "GET /radio/antenna_reach": "kind=whip",
     "GET /models/plan": "want=read&languages=de",
 }
-APART = {"GET /events": "walked apart, over pausing listening"}
+APART = {
+    "GET /events": "walked apart, over pausing listening",
+    "GET /receivers/{id}/closeup": "walked apart, of the receivers whose pictures are drawn",
+}
+CLOSEUP = "?lo=0&hi=2000"  # a close-up asked for of all the dial: cut to the receiver's window
 PROXIED = {"X-Forwarded-For": "192.0.2.7"}  # through a proxy: another machine's request
 # The radio routes that change something; ``walk`` gives each its receiver and body.
 CHANGES = (
@@ -319,6 +323,8 @@ BARRED_REFUSED = {
         if r.path.startswith("/stations/{id}") and (r.method == "GET" or r.key in CHANGES)
     },
     "POST /radio/tune /radio/tune [in Hear it's window]": 403,
+    # Each receiver whose picture is drawn sits where it may not be told: no close-up of it.
+    **{f"GET /receivers/{{id}}/closeup /receivers/{r}/closeup{CLOSEUP}": 403 for r in "fabc"},
 }
 AFTER = re.compile(r" \[after [^]]*\]$")  # a GET's label in a later round, which answers alike
 # A number standing alone: not inside a word or a longer number.
@@ -400,6 +406,15 @@ class Walk:
         label = f"{key} {path}" + (f" [{tag}]" if tag else "")
         self.bodies[label], self.sent[label] = (key, status, data), body
         return data
+
+    def draw(self) -> None:
+        """Each receiver whose picture is drawn: its waterfall, which opens a free one; its
+        spectrum, once drawn; and its close-up, walked."""
+        for rid in self.w.drawn:
+            self.by("GET", f"/receivers/{rid}/waterfall")
+            path = f"/receivers/{rid}/spectrum"
+            wait_for(lambda p=path: self.by("GET", p)["spectrum"] is not None, 20)
+            self.ask("GET /receivers/{id}/closeup", f"/receivers/{rid}/closeup{CLOSEUP}")
 
     def by(self, method: str, path: str, body: Any = None, tok: str | None = None) -> Any:
         """A step of a token given every kind, between walked ones: not walked."""
@@ -665,10 +680,7 @@ def walk(w: Withheld, who: str, admin: str) -> tuple[Walk, int]:
     w.node.server.api_limits = Unlimited()  # more requests than a token's burst, at once
     k = Walk(w, who, admin)
     say(w)  # what was said on the tuned station, kept before the first walk
-    for rid in w.drawn:  # its waterfall opens a free one; then its spectrum is drawn
-        k.by("GET", f"/receivers/{rid}/waterfall")
-        path = f"/receivers/{rid}/spectrum"
-        wait_for(lambda p=path: k.by("GET", p)["spectrum"] is not None, 20)
+    k.draw()
     k.gets()
     k.agent()  # the agent tools, while the line said is kept
     k.reader = read_along(w, k)  # and the reader, with no token

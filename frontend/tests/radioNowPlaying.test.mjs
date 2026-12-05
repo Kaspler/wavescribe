@@ -4,6 +4,7 @@
 // recording), a recording (alone, over the ear with Back to live, over a station), the ear
 // stopped by itself (moved, unplugged, taken, nothing listening), and the ear playing in another
 // window.
+import { elements, hasClass, inside, page, render, text } from "./render.mjs";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { test } from "node:test";
@@ -99,8 +100,14 @@ test("a frequency heard live: its name, frequency, band and receiver; step, Keep
   // a band the page doesn't know yet, and in no known band
   assert.equal(barView(input({ sound: playingEar, ear: EAR, bandName: () => null })).sub, "on A");
   assert.equal(
-    barView(input({ sound: playingEar, ear: ear({ band: null }) })).sub,
-    "Not in a known band · on A",
+    barView(input({ sound: playingEar, ear: ear({ band: null, mode: "nfm" }) })).sub,
+    "Not in a band · narrow FM · on A",
+  );
+  // a band that lists its channels: the channel heard
+  const pmr = ear({ band: "pmr446", mhz: 446.03125, mode: "nfm" });
+  assert.equal(
+    barView(input({ sound: playingEar, ear: pmr, channel: 3 })).sub,
+    "Walkie-talkies · channel 3 · on A",
   );
 });
 
@@ -623,4 +630,144 @@ test("the bar ends an address at once on Stop, Close or Keep, and reads it from 
     src,
     /if \(A\.playing === trial\) switchSource\(st\.id, st\.name\);\s*else playSource\(st\.id, st\.name, async \(\) => true\);\s*\}\s*endTrial\(trial\);/,
   );
+});
+
+// the bar's tuner pairs, drawn as they are given: the step and Next signal
+const { Pairs } = await page("components/StepPairs.tsx");
+const { pairWords } = await import("../src/radio/steps.ts");
+const pairs = ({
+  step = 5,
+  ends = { down: null, up: null },
+  next = { down: "6020 kHz", up: "6040 kHz" },
+  ...o
+} = {}) =>
+  render(Pairs, {
+    words: pairWords(step, ends, next),
+    value: String(step),
+    options: [
+      { value: "5", label: "5 kHz steps", own: true },
+      { value: "25", label: "25 kHz steps" },
+    ],
+    busy: false,
+    onStep() {},
+    onJump() {},
+    onPick() {},
+    ...o,
+  });
+const arrows = (m) => elements(m, "button");
+const tips = (m) => inside(m, "span", "np-tip").map(text);
+
+test("two pairs: the step round its size, Next signal round its name", () => {
+  const m = pairs();
+  assert.deepEqual(
+    elements(m, "span")
+      .filter((s) => s.role === "group")
+      .map((s) => s["aria-label"]),
+    ["Step", "Next signal"],
+  );
+  assert.deepEqual(
+    arrows(m).map((b) => b["aria-label"]),
+    ["Down 5 kHz", "Up 5 kHz", "Next signal down", "Next signal up"],
+  );
+  assert.deepEqual(tips(m), [
+    "Down 5 kHz (↓)",
+    "Up 5 kHz (↑)",
+    "Next signal down: 6020 kHz (⌥↓)",
+    "Next signal up: 6040 kHz (⌥↑)",
+  ]);
+  // the step between its arrows is the menu that changes it; Next signal's middle is its name
+  assert.deepEqual(
+    elements(m, "select").map((s) => s["aria-label"]),
+    ["How far a step goes"],
+  );
+  assert.deepEqual(inside(m, "span", "np-shown").map(text), ["5 kHz steps"]);
+  assert.deepEqual(inside(m, "option").map(text), ["5 kHz steps (the band's own)", "25 kHz steps"]);
+  assert.equal(text(inside(m, "span", "np-mid")[1]), "Next signal");
+  // channel by channel, the arrows say so
+  const ch = pairs({ step: "channels" });
+  assert.deepEqual(
+    arrows(ch)
+      .slice(0, 2)
+      .map((b) => b["aria-label"]),
+    ["Down one channel", "Up one channel"],
+  );
+});
+
+test("an end dims its arrow, still focusable, and says why", () => {
+  const top = "The top of Shortwave 49 m: no step further up.";
+  const m = pairs({ ends: { down: null, up: top }, next: { down: "6020 kHz", up: null } });
+  const [down, up, jd, ju] = arrows(m);
+  assert.equal(down["aria-disabled"], undefined);
+  for (const b of [up, ju]) {
+    assert.equal(b["aria-disabled"], "true");
+    assert.ok(hasClass(b, "dim"));
+    assert.equal(b.disabled, undefined);
+  }
+  assert.equal(jd["aria-disabled"], undefined);
+  assert.deepEqual(tips(m), [
+    "Down 5 kHz (↓)",
+    top,
+    "Next signal down: 6020 kHz (⌥↓)",
+    "No signal further up in the receivers' windows.",
+  ]);
+  // each arrow is described by its tip
+  const ids = elements(m, "span")
+    .filter((s) => s.role === "tooltip")
+    .map((s) => s.id);
+  assert.deepEqual(
+    arrows(m).map((b) => b["aria-describedby"]),
+    ids,
+  );
+});
+
+test("Next signal's arrows say where they go, with their keys", () => {
+  const m = pairs({ next: { down: "6020 kHz", up: "6040 kHz" } });
+  assert.ok(tips(m).includes("Next signal up: 6040 kHz (⌥↑)"));
+});
+
+test("the keys hint: shown beside the pairs until a key is used, then never again", async () => {
+  const { P } = await page("lib/prefs.ts");
+  const { KEYS_HINT } = await page("components/StepPairs.tsx");
+  assert.equal(KEYS_HINT, "↓ ↑ step · ⇧ ten steps · ⌥ next signal");
+  const hint = (m) => inside(m, "span", "np-hint").map(text);
+  assert.equal(P.stepKeys, false);
+  assert.deepEqual(hint(pairs()), [KEYS_HINT]);
+  // once a key has been used, kept in this browser
+  P.stepKeys = true;
+  try {
+    assert.deepEqual(hint(pairs()), []);
+  } finally {
+    P.stepKeys = false;
+  }
+});
+
+test("the tuner's frequency in kHz where Radio writes kHz, its unit named", async () => {
+  const { TuneField } = await page("components/TuneField.tsx");
+  const m = render(TuneField, { shown: "6030", unit: "kHz", onEnter() {} });
+  const [input] = elements(m, "input");
+  assert.equal(input.value, "6030");
+  assert.equal(input["aria-label"], "Frequency in kHz: type another and press Enter");
+  assert.deepEqual(inside(m, "span", "np-unit").map(text), ["kHz"]);
+});
+
+test("the pairs are the bar's own row: beside what plays on a desk, under it on a phone", async () => {
+  const { NowPlaying } = await page("components/NowPlaying.tsx");
+  const { S } = await page("lib/live.ts");
+  const { A } = await page("lib/audio.ts");
+  const was = { manage: S.manage, status: S.status, playing: A.playing };
+  S.manage = {};
+  S.status = { ear: { ...EAR, mhz: 6.03, mode: "am", band: "sw-49m", kept: null } };
+  A.playing = "ear";
+  try {
+    const m = render(NowPlaying);
+    // the bar's own items, in order: what plays, the pairs, then Mute and Stop (the phone's first
+    // row holds what plays and Stop, the pairs the second, the full width)
+    const top = [...m.matchAll(/<\/(?:span|div)><div class="(np-[a-z]+)"/g)].map((x) => x[1]);
+    assert.deepEqual(top, ["np-what", "np-pairs", "np-ctl"]);
+    assert.deepEqual(inside(m, "span", "np-unit").map(text), ["kHz"]);
+    assert.equal(inside(m, "span", "np-hint").length, 1);
+  } finally {
+    Object.assign(S, { manage: was.manage, status: was.status });
+    A.playing = was.playing;
+  }
 });

@@ -347,8 +347,9 @@ def test_taking_listening_back_says_what_it_stopped(tmp_path: Path) -> None:
         wait_for(lambda: "harbour" not in r.app.running())
         listed = next(s for s in r.app.stations_view() if s["id"] == "harbour")
         assert listed["disabled"]
-        status, got = r.call("POST", "/api/manage/stations/harbour/start")
-        assert status == 400 and (got["code"], got["act"]) == ("unconfirmed", "listen"), got
+        status, got = r.call("POST", "/api/v1/stations/harbour/start")
+        confirm = "POST /api/v1/radio/confirmations/utility/listen (an admin token)"
+        assert (status, got["code"], got["confirm"]) == (409, "unconfirmed", confirm), got
         # Keeping more of it, or letting it leave, asks for its own confirmation.
         status, got = r.call("POST", "/api/v1/radio/policy/utility", {"export": True})
         assert status == 409 and (got["code"], got["act"]) == ("unconfirmed", "send_out"), got

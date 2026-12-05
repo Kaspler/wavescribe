@@ -40,13 +40,15 @@ from wavescribe.dsp.rds import RdsDecoder
 from wavescribe.dsp.wfm import WfmDemodulator, iq_from_u8
 from wavescribe.log import event
 from wavescribe.radio.bandplan import device_gain as gain_in_use
-from wavescribe.radio.bandplan import mhz_text
+from wavescribe.radio.bandplan import mhz_text, takes_hf
+from wavescribe.radio.gain_step import GainSteps, step_below
 from wavescribe.radio.tuners import (  # noqa: F401 - where every caller reads them
     HF_LINE,
     TUNER_LINE,
     forget_tuners,
     note_tuner,
     reach,
+    said_whole,
     tuner_for,
     tuner_found,
     tuner_said,
@@ -89,6 +91,8 @@ def _going_by() -> Clock:
 
 _listeners: list[Callable[[RtlSdrDevice], None]] = []
 _level_listeners: list[Callable[[RtlSdrDevice, float], None]] = []
+# Those told of each step down of a gain (``on_gain_lowered``), as the level listeners are.
+_lowered_listeners: list[Callable[[RtlSdrDevice, float], None]] = []  # allowed: as on_level's
 # Each dongle's trouble that keeps it from running (CANT_RUN), by serial, since when: kept when
 # its device is let go (``forget_device``) and cleared only when samples come, so a receiver
 # that can't run never reads as free until a try has worked (``trouble_of``).
@@ -240,6 +244,14 @@ def on_level(callback: Callable[[RtlSdrDevice, float], None]) -> Callable[[], No
     return lambda: _level_listeners.remove(callback) if callback in _level_listeners else None
 
 
+def on_gain_lowered(callback: Callable[[RtlSdrDevice, float], None]) -> Callable[[], None]:
+    """Call ``callback(device, gain_db)`` each time a dongle steps its gain down by itself,
+    overloading through its upconverter (radio/gain_step.py), with the gain it goes down to,
+    on its own thread: it must return at once. Returns the way to stop."""
+    _lowered_listeners.append(callback)
+    return lambda: _lowered_listeners.remove(callback) if callback in _lowered_listeners else None
+
+
 def on_trouble(callback: Callable[[RtlSdrDevice], None]) -> Callable[[], None]:
     """Call ``callback(device)`` whenever a dongle's ``trouble`` changes (on its own thread:
     it must return at once). Returns the way to stop."""
@@ -295,7 +307,14 @@ class RtlSdrDevice:
         # The share of a block's length spent handing it to everything on the dongle,
         # smoothed: near 1, the thread is falling behind the dongle.
         self.load = 0.0
-        self._moving = False  # rtl_sdr was stopped to start again elsewhere: no reconnect
+        # Why rtl_sdr was stopped to start again at once, the reason its run's end gives
+        # ("moved", "gain_capped", "gain_lowered"); None: not. No reconnect is counted for it.
+        self._moving: str | None = None
+        # The gain it stepped down to by itself, overloading through its upconverter, with the
+        # settings it did so at: it holds while they do (``gain_now``), in memory only. Replaced
+        # whole, under _lock; read without it. The steps' timing is its own thread's.
+        self._lowered: tuple[SdrDevice, float] | None = None
+        self._steps = GainSteps()
         # Why it sends no samples now (UNPLUGGED, BUSY, STALLED, FAILED), since when; None
         # while samples come. Said once when it starts and once when it ends, not at each try.
         self.trouble: str | None = None
@@ -311,6 +330,18 @@ class RtlSdrDevice:
     def available(self) -> bool:
         return shutil.which(self._command) is not None
 
+    @property
+    def lowered_db(self) -> float | None:
+        """The gain it stepped down to by itself where it is tuned now (radio/gain_step.py),
+        or None: it hasn't there, or it was tuned elsewhere or retuned since."""
+        lowered = self._lowered
+        return lowered[1] if lowered is not None and lowered[0] == self.config else None
+
+    def gain_now(self) -> tuple[float, str | None]:
+        """The gain it runs at now, and why it is lower than its own (``bandplan.device_gain``):
+        a band's cap through its upconverter, or a step down while it overloaded there."""
+        return gain_in_use(self.config, self.lowered_db)
+
     def command(self) -> list[str]:
         c = self.config
         return [
@@ -322,7 +353,7 @@ class RtlSdrDevice:
             "-s",
             str(c.sample_rate),
             "-g",
-            f"{gain_in_use(c)[0]:g}",
+            f"{self.gain_now()[0]:g}",
             *ppm_args(c.ppm),
             "-",
         ]
@@ -397,8 +428,11 @@ class RtlSdrDevice:
         if config.serial != self.config.serial:
             raise ValueError(f"a move keeps the dongle: {config.serial} isn't {self.config.serial}")
         with self._lock:
+            if config != self.config:  # tuned elsewhere: from its gain there, as it starts
+                self._lowered = None
+                self._steps = GainSteps()
             self.config = config
-            self._moving = True
+            self._moving = "moved"
             proc = self._proc
         if proc is not None and proc.poll() is None:
             proc.kill()
@@ -416,7 +450,7 @@ class RtlSdrDevice:
                 backoff.worked()
             self.connected = False
             if self._moving and not stop.is_set():
-                self._moving = False
+                self._moving = None
                 for ch in self._fed():
                     ch._disconnected(self.reconnects)  # a gap: the audio after it starts afresh
                 continue
@@ -484,6 +518,34 @@ class RtlSdrDevice:
         with self._lock:
             return [*self._channels, *self._watchers]
 
+    def _again_if_changed(
+        self, command: list[str], proc: subprocess.Popen[bytes], why: str = "moved"
+    ) -> bool:
+        """Start rtl_sdr again at once, as a move does, where it would start otherwise now:
+        moved while it was starting, or what the dongle said of itself on this open changed
+        its gain (``why`` "gain_capped": a V4 whose tuner wasn't kept, tuned through its
+        upconverter, takes the cap, ``bandplan.gain_at``; "gain_lowered": it stepped down,
+        ``_step_down``). False: nothing more to wait for."""
+        with self._lock:
+            if self.command() != command:
+                self._moving = self._moving or why  # a move meanwhile says so
+                proc.kill()
+        return False
+
+    def _said_connect(self, pid: int, started: float) -> None:
+        """Samples came: said once a run. Not where it is tuned: what moved it there says so
+        where it may (radio/, through ``bandplan.logged_where``), knowing what for."""
+        event(
+            log,
+            "source_connect",
+            device=self.config.id,
+            serial=self.config.serial,
+            gain_db=self.gain_now()[0],
+            ppm=self.config.ppm,
+            pid=pid,
+            after_ms=round((time.monotonic() - started) * 1000),  # real time
+        )
+
     def _run_once(self, stop: threading.Event) -> bool:
         """One rtl_sdr lifetime: spawn, read until EOF/stall/stop, then reap. True if data came."""
         from wavescribe import terms
@@ -504,7 +566,7 @@ class RtlSdrDevice:
             return False
         with self._lock:
             command = self.command()
-            self._moving = False
+            self._moving = None
         serial, config, words = self.config.serial, self.config, self.said
         # A trouble said already (by this device, or before it was let go): its words again
         # only to a debug log. Through a spell of trouble, what a try says that the last run
@@ -534,13 +596,11 @@ class RtlSdrDevice:
         proc = cap.proc
         with self._lock:
             self._proc = proc
-            if self.command() != command:  # moved while it was starting: start it again there
-                self._moving = True
-                proc.kill()
+        self._again_if_changed(command, proc)  # moved while it was starting
         started = time.monotonic()  # how long rtl_sdr took to start: real time
         block_s = self._chunk_bytes / 2 / self.config.sample_rate
         buf = bytearray()
-        first, got = True, False
+        first, got, unsaid = True, False, not said_whole(serial)
         reason = "eof"
         clipped_max, next_level = 0.0, self.clock() + LEVEL_LOG_S
         try:
@@ -559,19 +619,11 @@ class RtlSdrDevice:
                     self.clipped = clipped
                     clipped_max = max(clipped_max, clipped)
                     if not got:  # said once samples come: a try that gives none isn't
-                        # Not where it is tuned: what moved it there says so where it may
-                        # (radio/, through ``bandplan.logged_where``), knowing what for.
-                        event(
-                            log,
-                            "source_connect",
-                            device=self.config.id,
-                            serial=serial,
-                            gain_db=gain_in_use(self.config)[0],
-                            ppm=self.config.ppm,
-                            pid=proc.pid,
-                            after_ms=round((time.monotonic() - started) * 1000),
-                        )
+                        self._said_connect(proc.pid, started)
                     self.connected, got = True, True
+                    if unsaid and said_whole(serial):  # a V4 not kept: capped from now
+                        unsaid = self._again_if_changed(command, proc, "gain_capped")
+                    self._judge_gain(clipped, command, proc)
                     if self.trouble is not None or not self._cleared:
                         self._set_trouble(None)
                     iq = iq_from_u8(raw)
@@ -594,9 +646,7 @@ class RtlSdrDevice:
                     first = False
                     share = (time.perf_counter() - began) / block_s
                     self.load += LOAD_SMOOTHING * (share - self.load)
-                    if now < self.spectrum_wanted_until and now >= self._next_spectrum:
-                        self._next_spectrum = now + SPECTRUM_EVERY_S
-                        self.spectrum = spectrum(iq, self.config, now, clipped)
+                    self._spectrum_if_wanted(iq, now, clipped)
                     if now >= next_level:
                         self._log_levels(clipped_max)
                         clipped_max, next_level = 0.0, now + LEVEL_LOG_S
@@ -606,7 +656,7 @@ class RtlSdrDevice:
             if stop.is_set():
                 reason = "closed"
             elif self._moving:
-                reason = "moved"
+                reason = self._moving
             cap.close()  # and all it said, for ``said``
             with _troubles_lock:  # what the next try says alike is only counted
                 _said_last[serial] = frozenset(self.said)
@@ -681,13 +731,59 @@ class RtlSdrDevice:
             except Exception:
                 log.exception("a receiver's trouble listener failed")
 
+    def _spectrum_if_wanted(self, iq: np.ndarray, now: float, clipped: float) -> None:
+        """The spectrum of this block, while someone looks at it, every ``SPECTRUM_EVERY_S``."""
+        if now < self.spectrum_wanted_until and now >= self._next_spectrum:
+            self._next_spectrum = now + SPECTRUM_EVERY_S
+            self.spectrum = spectrum(iq, self.config, now, clipped, self.gain_now()[0])
+
+    def _judge_gain(
+        self, clipped: float, command: list[str], proc: subprocess.Popen[bytes]
+    ) -> None:
+        """A block with ``clipped`` of its samples at the converter's limits: overloading long
+        enough, a step down (``_step_down``), and rtl_sdr started again at once at the new
+        gain, as a move does."""
+        if self._steps.due(clipped, self.clock.monotonic()) and self._step_down(clipped):
+            self._again_if_changed(command, proc, "gain_lowered")
+
+    def _step_down(self, clipped: float) -> bool:
+        """Overloading long enough (``GainSteps.due``): one step lower, where its window is
+        taken in through its upconverter with no gain the person gave there and a lower step
+        is left; said to the log and to the listeners (``on_gain_lowered``). Whether it
+        stepped: rtl_sdr then starts again at the new gain."""
+        c = self.config
+        self._steps.stepped(self.clock.monotonic())  # stepped or not, judged again after a hold
+        if c.hf_gain_db is not None or not takes_hf(c):
+            return False
+        was = self.gain_now()[0]
+        lower = step_below(reach(c.serial).gains_db, was)
+        if lower is None:
+            return False
+        with self._lock:
+            self._lowered = (c, lower)
+        event(
+            log,
+            "sdr_gain_lowered",
+            device=c.id,
+            serial=c.serial,
+            gain_db=lower,
+            was_db=was,
+            clipped=round(clipped, 5),
+        )
+        for callback in list(_lowered_listeners):
+            try:
+                callback(self, lower)
+            except Exception:
+                log.exception("a receiver's gain listener failed")
+        return True
+
     def _log_levels(self, clipped_max: float) -> None:
         event(
             log,
             "sdr_level",
             device=self.config.id,
             serial=self.config.serial,
-            gain_db=gain_in_use(self.config)[0],
+            gain_db=self.gain_now()[0],
             clipped_max=round(clipped_max, 5),
             stations={
                 ch.station_id: round(ch.health.signal_db, 1)
@@ -702,9 +798,16 @@ class RtlSdrDevice:
                 log.exception("a receiver's level listener failed")
 
 
-def spectrum(iq: np.ndarray, config: SdrDevice, now: float, clipped: float) -> dict[str, object]:
+def spectrum(
+    iq: np.ndarray,
+    config: SdrDevice,
+    now: float,
+    clipped: float,
+    gain_db: float | None = None,
+) -> dict[str, object]:
     """Power across the band the dongle sees, averaged over the block, in dB (relative to
-    full scale), centre frequency in the middle: what the receivers panel's waterfall draws."""
+    full scale), centre frequency in the middle: what the receivers panel's waterfall draws.
+    ``gain_db``: the gain it runs at (by default as ``config`` sets it)."""
     n = SPECTRUM_FFT
     segments = max(1, min(16, len(iq) // n))
     window = np.hanning(n).astype(np.float32)
@@ -720,7 +823,7 @@ def spectrum(iq: np.ndarray, config: SdrDevice, now: float, clipped: float) -> d
         "t": round(now, 2),
         "center_hz": config.center_hz,
         "sample_rate": config.sample_rate,
-        "gain_db": gain_in_use(config)[0],
+        "gain_db": gain_in_use(config)[0] if gain_db is None else gain_db,
         "clipped": round(clipped, 5),
         "db": [round(float(x), 1) for x in db],
     }
@@ -758,6 +861,14 @@ _devices_lock = threading.Lock()
 def find_device(serial: str) -> RtlSdrDevice | None:
     with _devices_lock:
         return _devices.get(serial)
+
+
+def gain_now(c: SdrDevice) -> tuple[float, str | None]:
+    """The gain a receiver tuned as ``c`` runs at, and why it is lower than its own: its open
+    dongle's while it is tuned so (``RtlSdrDevice.gain_now``, a step down included), else as
+    ``c`` sets it (``bandplan.device_gain``)."""
+    device = find_device(c.serial)
+    return device.gain_now() if device is not None and device.config == c else gain_in_use(c)
 
 
 def forget_device(serial: str) -> bool:
@@ -1058,7 +1169,7 @@ def shared_device(config: SdrDevice, **kwargs: object) -> RtlSdrDevice:
                 except Exception:  # the stations come first: a session is an extra
                     log.exception("receiver %s: no session", receiver_name(config.id))
         elif device.config != config:
-            now, asked = _setup(device.config), _setup(config)
+            now, asked = _setup(device.config, device.gain_now()[0]), _setup(config)
             differ = [k for k in now if now[k] != asked[k]] or list(now)
             raise ValueError(
                 f"Receiver {receiver_name(config.id)} is already in use at "
@@ -1068,11 +1179,13 @@ def shared_device(config: SdrDevice, **kwargs: object) -> RtlSdrDevice:
         return device
 
 
-def _setup(c: SdrDevice) -> dict[str, str]:
-    """A dongle's settings in words, for a message (its serial is in none)."""
+def _setup(c: SdrDevice, gain_db: float | None = None) -> dict[str, str]:
+    """A dongle's settings in words, for a message (its serial is in none). ``gain_db``: the
+    gain it runs at, where it runs (by default as ``c`` sets it)."""
+    gain = gain_in_use(c)[0] if gain_db is None else gain_db
     return {
         "centre": f"{mhz_text(c.center_hz / 1e6)} MHz",
-        "gain": f"{gain_in_use(c)[0]:g} dB gain",
+        "gain": f"{gain:g} dB gain",
         "rate": f"{c.sample_rate / 1e6:g} MS/s",
         "ppm": f"{c.ppm} ppm",
     }

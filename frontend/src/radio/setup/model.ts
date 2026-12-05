@@ -105,6 +105,13 @@ export interface Antenna {
   reach?: ReachRow[];
   texts?: Texts;
 }
+
+/** The antenna kinds and antennas as GET /radio lists them, which /api/v1 leaves undescribed. */
+export const antennasOf = (kinds: object[], antennas: object[] | undefined) => ({
+  antenna_kinds: kinds as AntennaKind[], // allowed: GET /radio/antennas' rows, not described in v1
+  antennas: (antennas ?? []) as Antenna[], // allowed: as above
+});
+
 /** Its tuner as the server knows it (`tuner_reach`): named, known (else taken as an R820T) and
  * whether it reaches medium wave and shortwave. */
 export interface TunerReach {

@@ -88,6 +88,8 @@ export interface BarInput {
   stationName: (id: string) => string | null;
   /** A band's name by its id; null where the page doesn't know it. */
   bandName: (id: string) => string | null;
+  /** The ear's channel in its band, where the band lists its channels (radio/scan.ts channelNo). */
+  channel?: number | null;
   /** A frequency as its band writes it ("94.1", "446.006"). */
   fmt: (mhz: number, mode: string | null) => string;
   /** Whether Add as a station may be offered for the ear's kind now, with no tick (the server's
@@ -254,6 +256,14 @@ const none: BarView = {
   say: "",
 };
 
+/** How the ear hears outside every band, said after "Not in a band". */
+const HEARD_AS: Record<string, string> = { wfm: " · wide FM", nfm: " · narrow FM", am: " · AM" };
+/** The sub-line's first words: the band and the channel heard in it, or how it hears outside. */
+const bandPart = (e: Ear, i: BarInput) =>
+  e.band
+    ? [i.bandName(e.band), i.channel ? `channel ${i.channel}` : null].filter(Boolean).join(" · ")
+    : `Not in a band${HEARD_AS[e.mode ?? ""] ?? ""}`;
+
 function viewOf(i: BarInput): BarView {
   const s = i.sound,
     e = i.ear;
@@ -261,7 +271,7 @@ function viewOf(i: BarInput): BarView {
   const refused = i.refusal && e ? barRefusalWords(i.refusal, i.fmt(i.refusal.mhz, e.mode)) : null;
   const earSub = (muted: boolean, extra?: string) =>
     [
-      e ? (e.band ? i.bandName(e.band) : "Not in a known band") : null,
+      e ? bandPart(e, i) : null,
       e?.receiver ? `on ${RX(e.receiver)}` : null,
       muted ? "sound off" : null,
       extra ?? null,
@@ -455,8 +465,3 @@ function viewOf(i: BarInput): BarView {
     say: refused ?? `${f} MHz plays, not in this window.`,
   };
 }
-
-/** A step pressed at the band's end (`label`, the band as the page names it): which end, said in
- * the bar instead of a step greyed out. */
-export const edgeWords = (n: number, label: string | null): string =>
-  `${n > 0 ? "The top" : "The bottom"} of ${label ?? "what it tunes"}: no step further ${n > 0 ? "up" : "down"}.`;

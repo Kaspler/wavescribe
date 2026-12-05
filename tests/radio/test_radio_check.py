@@ -441,14 +441,14 @@ def test_the_route_holds_the_receiver_while_it_checks_and_gives_it_back(
     # While it runs: the keeper sees it held, the receivers list says so, a second POST gives
     # the same run, and a scan is refused.
     assert radio.app.keeper.held_by("x") == service.CHECK_BY
-    rx = radio.call("GET", "/api/manage/radio")[1]["receivers"][0]
+    rx = radio.call("GET", "/api/v1/radio")[1]["receivers"][0]
     assert rx["busy_code"] == "check" and rx["checking"] is True
     assert (
         radio.call("POST", "/api/v1/radio/receivers/x/check")[1]["check"]["started"]
         == (out["check"]["started"])
     )
-    status, err = radio.call("POST", "/api/manage/radio/scan", {"device": "x", "band": "fm"})
-    assert status == 400 and err["code"] == "checking"
+    status, err = radio.call("POST", "/api/v1/radio/scan", {"device": "x", "band": "fm"})
+    assert status == 409 and err["code"] == "checking"
 
     gate.set()
     wait_for(lambda: radio.call("GET", "/api/v1/radio/receivers/x/check")[1]["check"]["restored"])

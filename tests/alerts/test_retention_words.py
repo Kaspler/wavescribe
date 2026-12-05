@@ -207,7 +207,7 @@ def test_the_page_and_the_api_refuse_0_and_round_trip_never_and_keep(
     assert status == 200 and (got["audio_days"], got["text_days"]) == ("never", "keep")
     assert got["recording"] is False and not store.archive.enabled
     assert node.app.settings.get("retention") == {"audio_days": "never", "text_days": "keep"}
-    shown = node.call("GET", "/api/manage/status")[1]["store"]["retention"]
+    shown = node.call("GET", "/api/v1/health")[1]["store"]["retention"]
     assert (shown["audio_days"], shown["text_days"], shown["audio_off"]) == ("never", "keep", None)
 
     status, got = node.call("POST", "/api/v1/retention", {"audio_days": 3, "text_days": 30})
@@ -230,7 +230,7 @@ def test_recording_off_at_start_is_said_as_never(
         "can't be switched on here: start Wavescribe again without --audio-days "
         "never."
     )
-    shown = node.call("GET", "/api/manage/status")[1]["store"]["retention"]
+    shown = node.call("GET", "/api/v1/health")[1]["store"]["retention"]
     assert shown["audio_off"] == said and shown["audio_days"] is None
     assert shown["recording"] is False
     status, err = node.call("POST", "/api/v1/retention", {"audio_days": 3})

@@ -1,5 +1,5 @@
 # SPDX-License-Identifier: Apache-2.0
-"""The page's Radio, through /api/manage/radio: scan an idle receiver, tune what it found."""
+"""Radio through /api/v1/radio: scan an idle receiver, tune what it found."""
 
 import threading
 from pathlib import Path
@@ -45,16 +45,16 @@ def radio(tmp_path: Path, monkeypatch: pytest.MonkeyPatch):
 
 
 def test_scan_then_tune_a_channel_it_found(radio: Running) -> None:
-    status, view = radio.call("GET", "/api/manage/radio")
+    status, view = radio.call("GET", "/api/v1/radio")
     assert status == 200 and view["region"] == "cept" and view["region_source"] == "page"
     assert any(b["id"] == "pmr446" for b in view["bands"])
     assert [r["id"] for r in view["receivers"]] == ["x"] and view["receivers"][0]["busy"] == []
     assert view["tools"]["mac_app"] is False  # the page says to install the tools, not reinstall
 
-    status, out = radio.call("POST", "/api/manage/radio/scan", {"device": "x", "band": "pmr446"})
+    status, out = radio.call("POST", "/api/v1/radio/scan", {"device": "x", "band": "pmr446"})
     assert status == 200 and out["scan"]["what"] == "PMR446 walkie-talkies"
     wait_for(lambda: radio.call("GET", "/api/v1/radio/scan")[1]["scan"]["phase"] == "done")
-    view = radio.call("GET", "/api/manage/radio")[1]
+    view = radio.call("GET", "/api/v1/radio")[1]
     assert [e["mhz"] for e in view["heard"]] == [446.00625]
     assert view["last_scan"]["signals"][0]["label"] == "PMR446 walkie-talkies, channel 1"
     assert view["last_scan"]["device"] == "x" and view["last_scan"]["serial"] == "SN0042"
@@ -70,14 +70,14 @@ def test_scan_then_tune_a_channel_it_found(radio: Running) -> None:
     station = radio.app.config.get(st["id"])
     assert station.sdr.mode == "nfm" and station.privacy == "private"
     assert radio.app.radio.confirmations()["kinds"]["private"]["acts"]["listen"]["by"] == "page"
-    assert radio.call("GET", "/api/manage/radio")[1]["heard"][0]["station"] == st["id"]
+    assert radio.call("GET", "/api/v1/radio")[1]["heard"][0]["station"] == st["id"]
     # The test's audio ends at once; hold the station as running, as a live channel would be.
     real = radio.app.running
     radio.app.running = lambda: real() | {st["id"]}  # type: ignore[method-assign]
 
     # The receiver is busy now: no scan, and moving it far away needs a yes.
-    status, err = radio.call("POST", "/api/manage/radio/scan", {"device": "x", "band": "pmr446"})
-    assert status == 400 and err["code"] == "busy" and err["holders"] == [st["name"]]
+    status, err = radio.call("POST", "/api/v1/radio/scan", {"device": "x", "band": "pmr446"})
+    assert status == 409 and err["code"] == "busy" and err["holders"] == [st["name"]]
     assert err["error"] == (
         f"Receiver X is running {st['name']}. Pause it for the scan, or scan with another receiver."
     )
@@ -120,27 +120,27 @@ def test_a_receiver_another_program_holds_says_so(radio: Running, monkeypatch) -
             {"index": "1", "vendor": "V", "product": "P", "serial": "SN0043"},
         ],
     )
-    view = radio.call("GET", "/api/manage/radio?dongles=1")[1]
+    view = radio.call("GET", "/api/v1/radio?dongles=true")[1]
     [rx] = view["receivers"]
     assert rx["busy"] == [] and rx["held_elsewhere"] == held["SN0042"]  # not ours: its own field
     assert view["dongles"][0]["held_elsewhere"]["other_wavescribe"] is True
-    radio.call("GET", "/api/manage/radio")
+    radio.call("GET", "/api/v1/radio")
     assert len(readings) == 1  # the page polls: read again only every few seconds
 
     radio.app.radio._held = None
     held.clear()
-    assert radio.call("GET", "/api/manage/radio")[1]["receivers"][0]["held_elsewhere"] is None
+    assert radio.call("GET", "/api/v1/radio")[1]["receivers"][0]["held_elsewhere"] is None
 
 
 def test_the_scan_job_names_the_receiver_and_only_the_end_of_its_serial(radio: Running) -> None:
     import json
     import time
 
-    status, out = radio.call("POST", "/api/manage/radio/scan", {"device": "x", "band": "pmr446"})
+    status, out = radio.call("POST", "/api/v1/radio/scan", {"device": "x", "band": "pmr446"})
     assert status == 200 and out["scan"]["device"] == "x" and out["scan"]["serial"] == "…042"
     assert abs(out["scan"]["started"] - time.time()) < 60  # seconds since 1970
     wait_for(lambda: radio.call("GET", "/api/v1/radio/scan")[1]["scan"]["phase"] == "done")
-    view = radio.call("GET", "/api/manage/radio")[1]
+    view = radio.call("GET", "/api/v1/radio")[1]
     assert "SN0042" not in json.dumps(view["scan"])
     assert view["receivers"][0]["serial"] == "SN0042"  # in full: Settings matches a stick
     assert view["last_scan"]["serial"] == "SN0042"  # the saved scan, as it was
@@ -172,11 +172,11 @@ def test_a_scan_saved_before_scans_named_their_receiver_is_named_by_its_serial(
     scans.mkdir(parents=True)
     old = {"t": 1000.0, "serial": "SN0042", "seconds": 3.0, "spectrum": [], "signals": []}
     (scans / "20260101-120000-SN0042.json").write_text(json.dumps(old), "utf-8")
-    last = radio.call("GET", "/api/manage/radio")[1]["last_scan"]
+    last = radio.call("GET", "/api/v1/radio")[1]["last_scan"]
     assert (last["device"], last["what"], last["t"]) == ("x", None, 1000.0)
     old["serial"] = "SN9999"  # a receiver no longer configured
     (scans / "20260101-130000-SN9999.json").write_text(json.dumps(old), "utf-8")
-    last = radio.call("GET", "/api/manage/radio")[1]["last_scan"]
+    last = radio.call("GET", "/api/v1/radio")[1]["last_scan"]
     assert last["device"] is None and last["serial"] == "SN9999"
 
 
@@ -226,7 +226,7 @@ def test_scanning_a_busy_receiver_pauses_its_stations(radio: Running, monkeypatc
     )
 
     status, out = radio.call(
-        "POST", "/api/manage/radio/scan", {"device": "x", "band": "pmr446", "pause": True}
+        "POST", "/api/v1/radio/scan", {"device": "x", "band": "pmr446", "pause": True}
     )
     assert status == 200 and out["scan"]["paused"] == [st["name"]]
     wait_for(lambda: radio.call("GET", "/api/v1/radio/scan")[1]["scan"]["phase"] == "done")
@@ -238,7 +238,7 @@ def test_scanning_a_busy_receiver_pauses_its_stations(radio: Running, monkeypatc
         service.scanner, "scan", lambda *a, **k: (go.wait(10), real_scan(*a, **k))[1]
     )
     scan = {"device": "x", "band": "pmr446", "pause": True}
-    assert radio.call("POST", "/api/manage/radio/scan", scan)[0] == 200
+    assert radio.call("POST", "/api/v1/radio/scan", scan)[0] == 200
     try:
         status, err = radio.call("POST", "/api/v1/radio/tune", {**body, "mhz": 446.01875})
         assert status == 409 and err["code"] == "scanning"
@@ -293,7 +293,7 @@ def test_dongles_on_usb_and_fm_names_from_rds(radio: Running, monkeypatch) -> No
             {"index": "1", "vendor": "V", "product": "P", "serial": "SN0043"},
         ],
     )
-    view = radio.call("GET", "/api/manage/radio?dongles=1")[1]
+    view = radio.call("GET", "/api/v1/radio?dongles=true")[1]
     assert [d["serial"] for d in view["dongles"]] == ["SN0043"]  # SN0042 is receiver x already
 
     radio.call(
@@ -315,11 +315,11 @@ def test_digital_services_ask_nothing_and_unknown_receivers_are_refused(radio: R
     digital = {"device": "x", "mhz": 390.2, "language": "en"}
     status, st = radio.call("POST", "/api/v1/radio/tune", digital)  # noise: nothing decoded
     assert status == 200 and st["privacy"] == "digital"
-    assert radio.call("POST", "/api/manage/radio/scan", {"device": "nope", "band": "fm"})[0] == 400
+    assert radio.call("POST", "/api/v1/radio/scan", {"device": "nope", "band": "fm"})[0] == 409
     assert radio.call("POST", "/api/v1/radio/region", {"region": "mars"})[0] == 409
     status, chosen = radio.call("POST", "/api/v1/radio/region", {"region": "2"})
     assert status == 200 and chosen == {"region": "2", "region_source": "page"}
-    view = radio.call("GET", "/api/manage/radio")[1]
+    view = radio.call("GET", "/api/v1/radio")[1]
     assert view["region"] == "2" and any(b["id"] == "frs" for b in view["bands"])
 
 
@@ -331,7 +331,7 @@ def test_digital_services_ask_nothing_and_unknown_receivers_are_refused(radio: R
         ("inf", "give a frequency in MHz"),
         (-446.00625, "give a frequency in MHz"),
         (None, "give a frequency in MHz"),
-        (0.666, "tunes 24 to 1766 MHz"),
+        (0.9, "tunes 24 to 1766 MHz"),
         (5000, "5000 looks like kHz"),
     ],
 )
@@ -339,16 +339,16 @@ def test_what_cant_be_a_frequency_is_refused_with_the_likely_mistake(
     radio: Running, mhz: object, message: str
 ) -> None:
     body = {"device": "x", "mhz": mhz, "language": "es-ES"}
+    scan = {"device": "x", "start_mhz": mhz, "stop_mhz": 447}
     status, err = radio.call("POST", "/api/v1/radio/tune", body)
     if message == "give a frequency in MHz":  # no number of MHz: refused by the body's own type
         assert (status, err["code"]) == (400, "bad_request"), err
+        assert radio.call("POST", "/api/v1/radio/scan", scan)[1]["code"] == "bad_request"
     else:
         assert status == 409 and message.lower() in err["error"].lower()  # a sentence of its own
+        status, err = radio.call("POST", "/api/v1/radio/scan", scan)
+        assert status == 409 and err["error"].startswith("What to scan: ")
     assert radio.app.settings.get("station") is None  # no station was made of it
-    status, err = radio.call(
-        "POST", "/api/manage/radio/scan", {"device": "x", "start_mhz": mhz, "stop_mhz": 447}
-    )
-    assert status == 400 and err["error"].startswith("What to scan: ")
 
 
 def test_listing_dongles_opens_none(monkeypatch: pytest.MonkeyPatch) -> None:
@@ -464,7 +464,7 @@ def test_a_tick_sent_with_a_stations_change_on_the_page_route_confirms_nothing(
     body = {"device": "x", "mhz": 446.00625, "language": "es-ES"}
     status, st = radio.call("POST", "/api/v1/radio/tune", body)
     assert status == 200 and st["privacy"] == "private"
-    at = f"/api/manage/stations/{st['id']}"
+    at = f"/api/v1/stations/{st['id']}"
     # Kept stricter after a change of region: a tick sent with a change follows nothing.
     assert radio.call("POST", "/api/v1/radio/region", {"region": "2"})[0] == 200
     status, view = radio.call("POST", at, {"acknowledge": True})
@@ -473,7 +473,7 @@ def test_a_tick_sent_with_a_stations_change_on_the_page_route_confirms_nothing(
     assert radio.call("POST", "/api/v1/radio/region", {"region": "cept"})[0] == 200
     assert radio.call("DELETE", "/api/v1/radio/confirmations/private/listen")[0] == 200
     status, err = radio.call("POST", at, {"acknowledge": True})
-    assert status == 400 and err["code"] == "acknowledge", err  # it asks for the kind's own call
+    assert status == 409 and err["code"] == "acknowledge", err  # it asks for the kind's own call
     assert not confirmations.confirmed("private", "listen")
 
 

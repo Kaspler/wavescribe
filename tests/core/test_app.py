@@ -49,7 +49,7 @@ def test_a_home_with_no_stations_runs_and_its_first_comes_from_the_page(tmp_path
         status, models = r.call("GET", "/api/v1/models")
         assert status == 200 and models["recommended"] == {}
         assert set(models["optional"]) == {"translation"}
-        status, listed = r.call("GET", "/api/manage/stations")
+        status, listed = r.call("GET", "/api/v1/stations")
         assert listed["stations"] == [] and listed["defaults"] == {
             "language": None,
             "translate_to": [],
@@ -58,7 +58,7 @@ def test_a_home_with_no_stations_runs_and_its_first_comes_from_the_page(tmp_path
 
         status, added = r.call(
             "POST",
-            "/api/manage/stations",
+            "/api/v1/stations",
             {
                 "name": "Radio Uno",
                 "stream": "http://example.test/uno",
@@ -101,7 +101,7 @@ def test_a_station_from_the_page_starts_on_an_empty_stations_file(tmp_path: Path
 def test_stations_added_and_changed_from_the_page_persist(node: Running, tmp_path: Path) -> None:
     status, added = node.call(
         "POST",
-        "/api/manage/stations",
+        "/api/v1/stations",
         {
             "name": "Rádio Nova",
             "stream": "http://example.test/nova",
@@ -117,28 +117,28 @@ def test_stations_added_and_changed_from_the_page_persist(node: Running, tmp_pat
     wait_for(lambda: len(node.app.store.recent("radio-nova")[0]["translations"]) == 2)
 
     # A stations.toml station gets an override; the file itself is never touched.
-    status, changed = node.call("POST", "/api/manage/stations/a", {"translate_to": ["uk"]})
+    status, changed = node.call("POST", "/api/v1/stations/a", {"translate_to": ["uk"]})
     assert status == 200 and changed["translate_to"] == ["uk"] and changed["origin"] == "file"
     saved = tomllib.loads((tmp_path / "node" / "ui.toml").read_text())
     assert saved["overrides"]["a"] == {"translate_to": ["uk"]}
     assert saved["run"]["stations"] == ["radio-nova"]  # started stations come back next time
     assert saved["station"][0]["stream"] == "http://example.test/nova"
 
-    status, err = node.call("POST", "/api/manage/stations/a", {"language": "nonsense!"})
-    assert status == 400 and "BCP-47" in err["error"]
+    status, err = node.call("POST", "/api/v1/stations/a", {"language": "nonsense!"})
+    assert status == 409 and "BCP-47" in err["error"]
     for taken in ({"name": "RÁDIO NOVA"}, {"name": "rádio nova", "stream": "http://x.test/2"}):
-        path = "/api/manage/stations" + ("" if "stream" in taken else "/a")
+        path = "/api/v1/stations" + ("" if "stream" in taken else "/a")
         status, err = node.call("POST", path, {"language": "es-ES", **taken})
-        assert status == 400 and "there is already a station called" in err["error"]
+        assert status == 409 and "there is already a station called" in err["error"]
     status, err = node.call("DELETE", "/api/v1/stations/a")
     assert (status, err["code"]) == (409, "from_file") and "stations.toml" in err["error"]
     status, _ = node.call("DELETE", "/api/v1/stations/radio-nova")
     assert status == 200 and "radio-nova" not in {s.id for s in node.app.config.stations}
 
-    # From another machine the control centre refuses, whatever the header says.
-    assert node.call("GET", "/api/manage/stations")[0] == 200
-    status, _ = node.call("POST", "/api/manage/stations/a", {"priority": 1}, {"X-Wavescribe": ""})
-    assert status == 403
+    # Without the page's header (another website's form can't send it), a token is asked for.
+    assert node.call("GET", "/api/v1/stations")[0] == 200
+    status, _ = node.call("POST", "/api/v1/radio/look", {}, {"X-Wavescribe": ""})
+    assert status == 401
 
 
 def test_one_stations_invalid_certificate_is_allowed_and_taken_back_and_logged(
@@ -206,7 +206,7 @@ def test_recording_switched_off_at_start_says_which_option_and_how_to_have_it(
     from wavescribe.invocation import typed
     from wavescribe.service import LABEL
 
-    assert node.call("GET", "/api/manage/status")[1]["store"]["retention"]["audio_off"] is None
+    assert node.call("GET", "/api/v1/health")[1]["store"]["retention"]["audio_off"] is None
     node.app.store.audio_off = "--audio-days never"  # as cli.open_store marks it
     monkeypatch.delenv("XPC_SERVICE_NAME", raising=False)
     by_hand = (
@@ -214,7 +214,7 @@ def test_recording_switched_off_at_start_says_which_option_and_how_to_have_it(
         "can't be switched on here: start Wavescribe again without --audio-days "
         "never."
     )
-    view = node.call("GET", "/api/manage/status")[1]["store"]["retention"]
+    view = node.call("GET", "/api/v1/health")[1]["store"]["retention"]
     assert view["audio_off"] == by_hand and view["recording"] is False
     status, err = node.call("POST", "/api/v1/retention", {"audio_days": 3})
     assert (status, err["error"], err.get("code")) == (409, by_hand, "audio_off")
@@ -243,11 +243,11 @@ def test_nothing_kept_and_alerts_off_say_how_to_have_them(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     monkeypatch.delenv("XPC_SERVICE_NAME", raising=False)
-    assert node.call("GET", "/api/manage/status")[1]["store_off"] is None
+    assert node.call("GET", "/api/v1/health")[1]["store_off"] is None
     assert node.call("GET", "/api/v1/rules")[1]["alerts_off"] is None
     monkeypatch.setattr(node.app, "store", None)  # as started with --no-store
     monkeypatch.setattr(node.app, "alerter", None)  # as started with --no-alerts
-    view = node.call("GET", "/api/manage/status")[1]
+    view = node.call("GET", "/api/v1/health")[1]
     assert "store" not in view and view["store_off"] == (
         "Nothing is kept on this run (it was started with --no-store), so there's no history, "
         "search, replay or Ask: start Wavescribe again without --no-store."
@@ -264,7 +264,7 @@ def test_nothing_kept_and_alerts_off_say_how_to_have_them(
 
 
 def test_status_retention_and_node(node: Running, monkeypatch) -> None:
-    status, view = node.call("GET", "/api/manage/status")
+    status, view = node.call("GET", "/api/v1/health")
     assert status == 200
     assert {"pipeline", "system", "store", "history", "outputs"} <= set(view)
     assert view["store"]["retention"]["text_days"] == "keep"  # no age limit given in this test
@@ -282,7 +282,7 @@ def test_status_retention_and_node(node: Running, monkeypatch) -> None:
 
 def test_status_says_wavescribe_s_own_memory(node: Running, monkeypatch) -> None:
     monkeypatch.delitem(sys.modules, "mlx.core", raising=False)  # no MLX model in this run
-    status, view = node.call("GET", "/api/manage/status")
+    status, view = node.call("GET", "/api/v1/health")
     assert status == 200
     memory = view["memory"]
     assert set(memory) == {
@@ -492,7 +492,7 @@ def test_webhooks_get_alerts_and_the_feed_streams_utterances(tmp_path: Path) -> 
         conn.request("GET", "/feed/v1/events?events=utterance,alert")
         resp = conn.getresponse()
         assert resp.status == 200
-        r.call("POST", "/api/manage/stations/a/start")
+        r.call("POST", "/api/v1/stations/a/start")
         events = []
         while len({e for e, _ in events}) < 2:
             line = resp.readline().decode()
@@ -600,7 +600,7 @@ def test_feed_tokens_guard_other_machines(node: Running) -> None:
     ingest = f"/feed/v1/ingest?token={tok['token']}"
     assert node.call("POST", ingest, push, elsewhere=True)[0] == 401  # read only
     assert node.call("GET", "/healthz", elsewhere=True)[0] == 200
-    assert node.call("GET", "/api/manage/stations", elsewhere=True)[0] == 403
+    assert node.call("GET", "/api/v1/radio/look", elsewhere=True)[0] == 401
 
 
 def test_a_stream_ticket_stands_in_for_a_token_once(node: Running, monkeypatch, caplog) -> None:
@@ -653,12 +653,10 @@ def test_web_pages_on_this_machine_cant_push_or_rebind(node: Running) -> None:
     counts = (200, {"accepted": 1, "rejected": 0})
     assert node.call("POST", "/feed/v1/ingest", push, bearer) == counts
     # DNS rebinding: a website's own name resolving to 127.0.0.1 is refused.
-    assert node.call("GET", "/api/manage/stations", headers={"Host": "evil.example:80"})[0] == 421
-    assert (
-        node.call("POST", "/api/manage/stations/a/stop", headers={"Host": "evil.example"})[0] == 421
-    )
+    assert node.call("GET", "/api/v1/stations", headers={"Host": "evil.example:80"})[0] == 421
+    assert node.call("POST", "/api/v1/stations/a/stop", headers={"Host": "evil.example"})[0] == 421
     for host in ("localhost:8765", "127.0.0.1", "[::1]:8765", "wavescribe.localhost"):
-        assert node.call("GET", "/api/manage/stations", headers={"Host": host})[0] == 200
+        assert node.call("GET", "/api/v1/stations", headers={"Host": host})[0] == 200
 
 
 def test_web_pages_on_a_viewers_machine_cant_rebind_either(node: Running) -> None:
@@ -968,22 +966,22 @@ def test_security_headers_and_requests_through_a_proxy(tmp_path: Path) -> None:
         assert resp.getheader("X-Frame-Options") == "DENY"
         assert resp.getheader("X-Content-Type-Options") == "nosniff"
         assert resp.getheader("Server") == "wavescribe"
-        # A control-centre GET with no header, as an <img> on another site would send it.
-        conn.request("GET", "/api/manage/status")
+        # A GET of the page's controls with no header, as an <img> on another site would send it.
+        conn.request("GET", "/api/v1/radio/look")
         resp = conn.getresponse()
         resp.read()
-        assert resp.status == 403
-        assert node.call("GET", "/api/manage/status")[0] == 200
+        assert resp.status == 401
+        assert node.call("GET", "/api/v1/radio/look")[0] == 200
         # A proxy on this machine forwards other machines' requests.
         fwd = {"X-Forwarded-For": "203.0.113.5"}
-        assert node.call("GET", "/api/manage/status", headers=fwd)[0] == 403
+        assert node.call("GET", "/api/v1/radio/look", headers=fwd)[0] == 401
         # It reads what was said only with a read token, as with --behind-proxy.
         assert node.call("GET", "/api/state", headers={"Via": "1.1 p"})[0] == 401
         token = node.app.create_token("viewer", ["read"])["token"]
         via = {"Via": "1.1 p", "Authorization": f"Bearer {token}"}
         assert node.call("GET", "/api/state", headers=via)[1]["can_control"] is False
         node.server.behind_proxy = True  # serve --behind-proxy: every request
-        assert node.call("GET", "/api/manage/status")[0] == 403
+        assert node.call("GET", "/api/v1/radio/look")[0] == 401
         assert node.call("GET", "/feed/v1/stations")[0] in (401, 403)  # no token made yet
     finally:
         node.close()
@@ -997,7 +995,7 @@ def test_a_central_server_follows_one_node_and_takes_pushes_from_another(tmp_pat
         # Pull: a remote station on the central server follows the node's station "a".
         status, far = central.call(
             "POST",
-            "/api/manage/stations",
+            "/api/v1/stations",
             {
                 "id": "node-a",
                 "name": "A at the node",
@@ -1017,7 +1015,7 @@ def test_a_central_server_follows_one_node_and_takes_pushes_from_another(tmp_pat
         assert (
             central.app.store.recent("node-a")[0]["translations"]["en"] == "en:Corte de água amanhã"
         )
-        assert central.call("GET", "/api/manage/status")[1]["remote"]["node-a"]["connected"]
+        assert central.call("GET", "/api/v1/health")[1]["remote"]["node-a"]["connected"]
         # The central server's own rules run on the text it follows.
         wait_for(lambda: central.app.store.alerts())
         assert central.app.store.alerts()[0]["rule"] == "water"
@@ -1035,7 +1033,7 @@ def test_a_central_server_follows_one_node_and_takes_pushes_from_another(tmp_pat
             },
         )
         assert status == 200
-        node.call("POST", "/api/manage/stations/b/start")
+        node.call("POST", "/api/v1/stations/b/start")
         wait_for(lambda: "node-b" in {s.id for s in central.app.config.stations})
         wait_for(lambda: central.app.store.recent("node-b"))
         pushed = next(s for s in central.app.stations_view() if s["id"] == "node-b")
@@ -1437,7 +1435,7 @@ def test_the_page_offers_the_control_centre_only_to_this_machine(node: Running) 
     chunks = [f.name for f in assets.iterdir() if f.name.endswith(".js")]
     served = [node.call("GET", f"/assets/{name}") for name in chunks]
     assert all(status == 200 for status, _ in served)
-    assert any(b"/api/manage" in js for _, js in served)
+    assert any(b"/api/v1/" in js for _, js in served)
     assert node.call("GET", "/assets/../server.py")[0] == 404
     assert node.call("GET", "/api/state")[1]["manage"] is True
     assert node.call("GET", "/api/state", elsewhere=True)[1]["manage"] is False
@@ -1452,7 +1450,7 @@ def test_dongles_are_added_and_removed_from_the_page(node: Running) -> None:
         assert node.call("POST", "/api/v1/receivers", bad)[0] == 400  # nothing half-saved
     assert len(node.app.settings.get("device")) == 1
     station = {"id": "s", "name": "S", "language": "es", "stream": "http://x/s"}
-    assert node.call("POST", "/api/manage/stations", station)[0] == 200
+    assert node.call("POST", "/api/v1/stations", station)[0] == 200
     status, view = node.call("GET", "/api/v1/receivers")
     assert [d["id"] for d in view["devices"]] == ["x"]
     assert node.call("DELETE", "/api/v1/receivers/x")[0] == 200
@@ -1698,7 +1696,7 @@ def test_two_machines_that_push_to_each_other_never_echo(tmp_path: Path) -> None
                 },
             )
             assert status == 200
-        a.call("POST", "/api/manage/stations/a/start")
+        a.call("POST", "/api/v1/stations/a/start")
         wait_for(lambda: b.app.store.recent("a-a"))  # a's line, pushed to b
         # b pushed it on to a, who answered: it passed through a before, so a refuses it.
         wait_for(lambda: b.app.outputs.status()["other"]["sent"] >= 1)

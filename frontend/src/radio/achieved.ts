@@ -1,5 +1,5 @@
 // An achievement the moment it is reached, on the map: a calm note, once, for one reached while the
-// page is open. Only the server reaches them (GET /radio/achievements, radio/achievements.py), and
+// page is open. Only the server reaches them (GET /api/v1/radio/achievements, radio/achievements.py), and
 // only for radio open to everyone: never for a kind that asks first, nor for private or digital
 // radio, so the page has nothing to leave out. No runtime imports, so the node tests load it.
 import type { Achievement } from "./setup/achievements";

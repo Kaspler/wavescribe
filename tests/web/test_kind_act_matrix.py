@@ -5,19 +5,22 @@ has, as ``GET /api/v1/radio/confirmations`` gives it. Hearing, adding and keepin
 or say why not, in the API's own words (a fact, the confirmation that opens it, what is kept).
 Sending is ``kept.leaves`` alone: the API gives no sentence for it, so its row names the
 setting that opens it, checked to be a kind's own (``export``). A change to a rule shows as a
-changed row, printed as a table."""
+changed row against those kept in ``kind_act_matrix.txt`` (tests/support/matrix.py)."""
 
 from __future__ import annotations
 
+from pathlib import Path
 from typing import Any
 
+from tests.support import matrix
 from tests.support.app import Running
 from tests.support.live import fake_rtl, node  # noqa: F401 (fixtures)
 from tests.support.v1 import call, token
-from wavescribe.radio import bandplan, offers
+from wavescribe.radio import bandplan
 from wavescribe.radio.kinds import KIND_NAMES
 
 ACTS = ("hear", "add", "keep", "send")
+KEPT = Path(__file__).with_name("kind_act_matrix.txt")
 
 
 def cell(kind: str, act: str, rules: dict[str, Any]) -> tuple[bool, str | None]:
@@ -55,25 +58,4 @@ def test_every_kind_and_act_is_offered_or_says_why(node: Running) -> None:  # no
     table = rows(rules)
     silent = [r for r in table if r.split()[2:4] == ["not", "now"] and len(r.split()) == 4]
     assert silent == []
-    assert table == [
-        "broadcast hear offered",
-        "broadcast add  offered",
-        "broadcast keep offered  Words kept · sound kept",
-        "broadcast send offered",
-        "amateur   hear offered",
-        "amateur   add  offered",
-        "amateur   keep offered  Words kept 7 days",
-        "amateur   send not now  export, under What's kept",
-        "utility   hear not now  after listen",
-        "utility   add  not now  after listen",
-        "utility   keep offered  Words kept 3 days",
-        "utility   send not now  export, under What's kept",
-        f"digital   hear offered  {offers.DIGITAL_NOTE}",
-        f"digital   add  not now  {offers.DIGITAL_FACT}",
-        "digital   keep offered  Frequency and time of each find kept",
-        "digital   send not now  export, under What's kept",
-        "private   hear not now  after listen",
-        "private   add  not now  after listen",
-        "private   keep not now  Shown live · nothing kept",
-        "private   send not now  export, under What's kept",
-    ]
+    assert matrix.changed(KEPT, table) == []

@@ -803,22 +803,22 @@ def test_start_right_after_stop_starts_the_station_or_says_why_not(tmp_path, mon
     closing_s = [0.4]  # how long each source takes to let go
     node = Running(make_app(tmp_path, source=lambda st: SlowToClose(st.id, closing_s[0])))
     try:
-        assert node.call("POST", "/api/manage/stations/a/start") == (200, {"ok": True})
+        assert node.call("POST", "/api/v1/stations/a/start") == (200, {"ok": True})
         wait_for(lambda: "a" in node.app.pipeline.status()["stations"])
-        assert node.call("POST", "/api/manage/stations/a/stop") == (200, {"ok": True})
-        assert node.call("POST", "/api/manage/stations/a/start") == (200, {"ok": True})
+        assert node.call("POST", "/api/v1/stations/a/stop") == (200, {"ok": True})
+        assert node.call("POST", "/api/v1/stations/a/start") == (200, {"ok": True})
         time.sleep(0.6)  # the first run has let go of its source by now
         assert "a" in node.app.running()
 
         monkeypatch.setattr("wavescribe.pipeline.STOP_WAIT_S", 0.1)
         closing_s[0] = 2.0
-        node.call("POST", "/api/manage/stations/a/stop")
+        node.call("POST", "/api/v1/stations/a/stop")
         wait_for(lambda: "a" not in node.app.running())
-        node.call("POST", "/api/manage/stations/a/start")
-        assert node.call("POST", "/api/manage/stations/a/stop") == (200, {"ok": True})
-        status, body = node.call("POST", "/api/manage/stations/a/start")
+        node.call("POST", "/api/v1/stations/a/start")
+        assert node.call("POST", "/api/v1/stations/a/stop") == (200, {"ok": True})
+        status, body = node.call("POST", "/api/v1/stations/a/start")
         assert (status, body) == (
-            400,
+            409,
             {
                 "error": "Rádio A is still stopping: it starts again by itself once it has",
                 "code": "stopping",

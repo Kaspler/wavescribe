@@ -1,8 +1,8 @@
 # SPDX-License-Identifier: Apache-2.0
 """What a person can do stays described: every ``/api/v1`` route is named in docs/API.md, and
 every screen of the page names the section of a shipped guide that describes it
-(``DESCRIBED`` in frontend/src/lib/router.ts). With the page's routes held to ``/api/v1``
-(web/v1/parity.py, tests/web/test_api_v1.py), every ``/api/v1`` route a ``wavescribe api``
+(``DESCRIBED`` in frontend/src/lib/router.ts). With the page's requests held to ``/api/v1``
+(tests/web/test_route_literals.py), every ``/api/v1`` route a ``wavescribe api``
 command (tests/web/test_api_cli.py) and every command in docs/COMMANDS.md
 (tests/tooling/test_docs_commands.py), this is what of CONTRIBUTING's rule (a change updates its
 guide, the API and the CLI) can be checked by a machine."""

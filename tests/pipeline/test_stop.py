@@ -17,6 +17,7 @@ from tests.support.pipeline import (
     FakeTranscriber,
     FakeTranslator,
     HeldSource,
+    ListSource,
     fake_pipeline,
     line,
     station,
@@ -99,6 +100,24 @@ class LaterSource(HeldSource):
         yield from super().__iter__()
 
 
+class FirstTakenSource(HeldSource):
+    """Plays its first utterance, then the rest only once the worker has taken it (``inside``),
+    so the queue fills behind a call already under way."""
+
+    FIRST_S = 2.5  # speech(): half a second of silence, a 1 s tone, 1 s of silence
+
+    def __init__(self, station_id: str, audio: np.ndarray, inside: threading.Event) -> None:
+        super().__init__(station_id, audio)
+        self.inside = inside
+
+    def __iter__(self) -> Iterator[AudioChunk]:
+        for chunk in ListSource.__iter__(self):
+            if chunk.t_end - 1000.0 >= self.FIRST_S:
+                self.inside.wait(5.0)
+            yield chunk
+        self._closed.wait()
+
+
 def speech(utterances: int) -> np.ndarray:
     return np.concatenate([silence(0.5)] + [np.concatenate([tone(1), silence(1)])] * utterances)
 
@@ -161,7 +180,10 @@ def test_a_draining_stop_abandons_a_full_queue_its_worker_never_takes(
 ) -> None:
     monkeypatch.setattr("wavescribe.pipeline.ASR_QUEUE_MAX", 2)
     inside = threading.Event()
-    pipeline = started(StuckTranscriber(inside, free), utterances=5)  # 2 more turned away
+    pipeline = started(
+        StuckTranscriber(inside, free),
+        source=lambda st: FirstTakenSource(st.id, speech(5), inside),  # 2 more turned away
+    )
     assert wait_for(lambda: inside.is_set() and pipeline.status()["asr_queue"] == 2)
     assert draining_stop(pipeline, caplog) == gave_up(["asr"], [], asr=2, mt=0)
 

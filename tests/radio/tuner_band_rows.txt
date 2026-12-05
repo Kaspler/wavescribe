@@ -1,0 +1,19 @@
+# Rows chosen by hand (tests/radio/test_tuner_band_matrix.py): each line is a tuner, a region
+# and a frequency (made up, within its band), then what is expected there. In order:
+# - CB (4 rows): a plain receiver's gain there is its own (no cap), and a CB find is offered,
+#   in every region; the four rows found to have changed for people without a V4.
+# - A V4 reaches 49 m once it has said so.
+# - A receiver that hasn't said which tuner it has doesn't reach 7.2 MHz; nor does an R820T.
+# - 10 m's FM part is narrow FM, with no sideband note.
+# - 11 m's broadcast band on a plain receiver: a find, as any.
+# - 12 m on a plain receiver: reached at its own gain, amateur AM by design, a find.
+R820T     2       27.1850 MHz cb             reached     30 dB   am   find
+not known 2       27.1850 MHz cb             reached     30 dB   am   find
+R828D     cept    27.1850 MHz cb             reached     30 dB   nfm  find
+R820T     1       27.1850 MHz cb             reached     30 dB   am   find
+V4        cept     6.0700 MHz sw-49m         reached     8.7 dB  am   signal
+not known cept     7.2000 MHz 40m            not reached -       am   -
+R820T     2        7.2000 MHz 40m-americas   not reached -       am   -
+R820T     cept    29.6000 MHz -              reached     30 dB   nfm  find
+R820T     cept    25.8000 MHz sw-11m         reached     30 dB   am   find
+R820T     cept    24.9400 MHz 12m            reached     30 dB   am   find

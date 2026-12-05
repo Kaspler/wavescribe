@@ -30,7 +30,8 @@ from wavescribe.radio.scan import Signal
 from wavescribe.segment import Utterance
 from wavescribe.storage.schema import SCHEMA_VERSION
 from wavescribe.store import Store
-from wavescribe.web import api
+from wavescribe.web import api, v1  # noqa: F401 (v1's modules fill the table)
+from wavescribe.web.v1.table import ROUTES
 
 A = SdrDevice("a", "TEST0001", 98_300_000, 30.0)
 B = SdrDevice("b", "TEST0002", 145_250_000, 30.0)
@@ -311,12 +312,16 @@ def test_opens_a_version_9_database_and_adds_the_table(tmp_path: Path) -> None:
     db.close()
 
 
+def listing(app: object) -> dict:
+    """What GET /api/v1/radio/achievements answers."""
+    return api._radio_achievements(app, {}, {}, None)
+
+
 def test_the_route_lists_all_six_and_writes_none(tmp_path: Path) -> None:
     store = Store(tmp_path / "w.db")
     app = SimpleNamespace(store=store)
-    path = "/api/manage/radio/achievements"
-    status, out = api.dispatch(app, "GET", path, {}, None)
-    assert status == 200 and [a["reached_at"] for a in out["achievements"]] == [None] * 6
+    out = listing(app)
+    assert [a["reached_at"] for a in out["achievements"]] == [None] * 6
     assert out["achievements"][0] == {
         "id": FIRST_WORDS,
         "title": "First words written",
@@ -324,17 +329,15 @@ def test_the_route_lists_all_six_and_writes_none(tmp_path: Path) -> None:
         "reached_at": None,
     }
     store_line(store, HAM, NOON)
-    out = api.dispatch(app, "GET", path, {}, None)[1]
+    out = listing(app)
     assert {a["id"]: a["reached_at"] for a in out["achievements"] if a["reached_at"]} == {
         FIRST_WORDS: NOON,
         AMATEURS_TALKING: NOON,
     }
-    body = {"id": UP_WITH_THE_BIRDS, "reached_at": NOON}
-    for method in ("POST", "PUT", "DELETE"):
-        assert api.dispatch(app, method, path, {}, body)[0] == 405
-        assert api.dispatch(app, method, f"{path}/{UP_WITH_THE_BIRDS}", {}, body)[0] == 404
+    # no route writes one: the GET alone, and nothing under it
+    assert [r.key for r in ROUTES if "achievements" in r.path] == ["GET /radio/achievements"]
     assert set(store.achievements_reached()) == {FIRST_WORDS, AMATEURS_TALKING}
-    no_store = api.dispatch(SimpleNamespace(store=None), "GET", path, {}, None)[1]
+    no_store = listing(SimpleNamespace(store=None))
     assert len(no_store["achievements"]) == 6
 
 
@@ -369,11 +372,11 @@ def test_a_running_app_counts_its_broadcast_receiver_and_never_its_private_one(
         wait_for(lambda: app.store.count().keys() >= {"fm", "pmr"})
         wait_for(lambda: FIRST_TRANSLATION in app.store.achievements_reached())
         assert all(u["translations"] for u in app.store.recent("pmr"))  # kept and translated
-        status, out = r.call("GET", "/api/manage/radio/achievements")
+        status, out = r.call("GET", "/api/v1/radio/achievements")
         reached = {a["id"] for a in out["achievements"] if a["reached_at"] is not None}
         # Both receivers wrote at the same moment, but only one of them what counts.
         assert status == 200 and reached - {UP_WITH_THE_BIRDS} == {FIRST_WORDS, FIRST_TRANSLATION}
-        assert r.call("POST", "/api/manage/radio/achievements", {})[0] == 405
+        assert r.call("POST", "/api/v1/radio/achievements", {})[0] == 405
     finally:
         r.close()
 
@@ -402,7 +405,7 @@ def test_the_radio_tab_notes_a_name_read_off_the_air(
 
     def scan() -> None:
         body = {"device": "b", "band": "pmr446"}
-        assert r.call("POST", "/api/manage/radio/scan", body)[0] == 200
+        assert r.call("POST", "/api/v1/radio/scan", body)[0] == 200
         wait_for(lambda: r.call("GET", "/api/v1/radio/scan")[1]["scan"]["phase"] == "done")
 
     try:
@@ -464,4 +467,4 @@ def test_only_the_engines_own_events_set_them() -> None:
     # a scan, and a look around with several receivers, note the names they read at their end
     named = {"radio/service.py", "radio/look.py", "radio/achievements.py"}
     assert calls.pop("scan_named(") == named
-    assert [m for m, pattern, _ in api.ROUTES if "achievements" in pattern.pattern] == ["GET"]
+    assert [r.method for r in ROUTES if "achievements" in r.path] == ["GET"]

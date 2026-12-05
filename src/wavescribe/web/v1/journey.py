@@ -334,7 +334,6 @@ def _ready(call: Call) -> Any:
     name="get_setup_downloads",
     scope="read",
     tag="setup",
-    covers=(),
     summary="How the first run's downloads stand",
     response=obj(description=PAGE),
     example={"running": False},

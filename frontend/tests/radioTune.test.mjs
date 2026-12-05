@@ -101,10 +101,20 @@ test("← → step by the band's raster or channels, ten with Shift, and stop at
   assert.equal(T.arrowStep(446.00625, 1, "channels", PMR, "nfm", R820T), 446.01875);
   // heard another way than the band's, the mode's own raster
   assert.equal(T.firstStep(FM, "nfm"), 12.5);
-  assert.deepEqual(
-    T.stepOptions(PMR, "nfm").map((o) => o.label),
-    ["Channels", "5 kHz", "6.25 kHz", "12.5 kHz", "25 kHz", "100 kHz"],
-  );
+  // the menu: the band's own first, marked; then the usual ones for its kind, from the finest
+  const menu = (b, mode) => T.stepOptions(b, mode).map((o) => (o.own ? `${o.label} *` : o.label));
+  assert.deepEqual(menu(PMR, "nfm"), [
+    "Channel by channel *",
+    "5 kHz steps",
+    "6.25 kHz steps",
+    "12.5 kHz steps",
+    "25 kHz steps",
+    "100 kHz steps",
+  ]);
+  assert.deepEqual(menu(FM, "wfm"), ["100 kHz steps *", "50 kHz steps", "200 kHz steps"]);
+  // heard another way than the band's, or in no band: no band's own, the same choices
+  assert.deepEqual(menu(FM, "nfm"), menu(null, "nfm"));
+  assert.equal(menu(null, "nfm")[0], "5 kHz steps");
   assert.equal(T.stepOf("channels"), "channels");
   assert.equal(T.stepOf("12.5"), 12.5);
   // outside every band, the arrows go as far as the receiver it plays on reaches: down to 0.5 MHz
@@ -141,7 +151,7 @@ test("← → step by the band's raster or channels, ten with Shift, and stop at
 
 test("the ear is asked only what was chosen: no squelch or width unless set", async () => {
   const asked = [];
-  const c = earClient(async (m, p, b) => {
+  const c = earClient(async (m, p, { body: b }) => {
     asked.push(b);
     return { ear: { mhz: b.mhz, mode: b.mode } };
   });
@@ -156,9 +166,9 @@ test("the ear is asked only what was chosen: no squelch or width unless set", as
   // null is the automatic squelch, chosen: sent; left out, the band's own
   await c.hear({ mhz: 446.00625, mode: "nfm", acknowledge: false, squelch_db: null });
   assert.deepEqual(asked, [
-    { mhz: 446.00625, mode: "nfm", acknowledge: false },
-    { mhz: 446.00625, mode: "nfm", acknowledge: false, squelch_db: -50, channel_khz: 12.5 },
-    { mhz: 446.00625, mode: "nfm", acknowledge: false, squelch_db: null },
+    { mhz: 446.00625, mode: "nfm" },
+    { mhz: 446.00625, mode: "nfm", squelch_db: -50, channel_khz: 12.5 },
+    { mhz: 446.00625, mode: "nfm", squelch_db: null },
   ]);
   assert.equal(earOf({ mhz: 446.00625, squelch_db: -50 }).squelch_db, -50);
   assert.equal(earOf({ mhz: 446.00625 }).squelch_db, null);
@@ -176,9 +186,9 @@ test("the squelch is sent only once chosen, for that listen: a step takes it alo
     squelch_db: null,
   });
   const sent = [];
-  const c = earClient(async (m, p, b) => (sent.push(b), { ear: { mhz: b.mhz } }));
+  const c = earClient(async (m, p, { body: b }) => (sent.push(b), { ear: { mhz: b.mhz } }));
   await c.hear({ mhz: 6.123, mode: "am", acknowledge: false, ...squelchAsk(6.123, "am") });
-  assert.deepEqual(sent, [{ mhz: 6.123, mode: "am", acknowledge: false, squelch_db: null }]);
+  assert.deepEqual(sent, [{ mhz: 6.123, mode: "am", squelch_db: null }]);
   // a level chosen goes with each later ask from Details there, as the kind it was chosen for
   assert.deepEqual(squelchAsk(6.123, "am", { squelch_db: -60 }), { squelch_db: -60 });
   assert.deepEqual(squelchAsk(6.123, "am", { channel_khz: 5 }), { squelch_db: -60 });
@@ -211,7 +221,7 @@ test("retune: while the ear's sound plays here it is only asked again, the sound
     playing: () => on,
   };
   const asked = [];
-  const client = earClient(async (m, p, b) => {
+  const client = earClient(async (m, p, { body: b }) => {
     asked.push(b);
     return { ear: { mhz: b.mhz, mode: b.mode, squelch_db: b.squelch_db ?? null } };
   });
@@ -267,7 +277,7 @@ test("squelch closed: the server's sentence under Hear it and in the bar, one pr
   const e = earOf(closed);
   await openSquelch(async (r) => (asked.push(r), null), e, "6123 kHz");
   assert.deepEqual(asked, [
-    { mhz: 6.123, mode: "am", acknowledge: false, squelch_db: -99, label: "6123 kHz" },
+    { mhz: 6.123, mode: "am", acknowledge: null, squelch_db: -99, label: "6123 kHz" },
   ]);
   assert.deepEqual(chosenSquelch(6.123, "am"), { squelch_db: -99 });
   chooseSquelch(null);
@@ -366,7 +376,7 @@ test("the page: the fold only while it plays here, its level followed only while
   assert.match(fold, /\{hasSquelch\(now\.mode\) && <p className="rd-tune-sq">\{sq\}<\/p>\}/);
   // a kept station plays as it is kept: no kind or squelch for it
   const { TuneFold } = await page("radio/HearDetails.tsx");
-  const tuned = (e) => render(TuneFold, { ear: on, e, band: SW, tick: null, label: "6123 kHz" });
+  const tuned = (e) => render(TuneFold, { ear: on, e, band: SW, ticked: null, label: "6123 kHz" });
   const kept = tuned(playing(6.123, { kept: "st-1" }));
   assert.deepEqual(inside(kept, "p", "rd-hint"), ["It plays as your station is set up."]);
   assert.deepEqual(inside(kept, "label"), []);
@@ -391,13 +401,9 @@ test("⌥← ⌥→ jump to the next signal by the same rules as ← →; the ke
     fold,
     /const to = k\.altKey\s+\?\s+\(?\s*hit\?\.mhz \?\? null\s*\)?\s+: arrowStep\(/,
   );
-  assert.match(fold, /void send\(\{\s+mhz: to,\s+mode: md,\s+acknowledge: false/);
+  assert.match(fold, /void send\(\{\s+mhz: to,\s+mode: md,\s+acknowledge: null/);
   // Alt with an arrow never reaches the browser (Back, elsewhere), even with nothing that way
   assert.match(fold, /if \(k\.altKey\) k\.preventDefault\(\);/);
-  assert.match(
-    fold,
-    /No signal further \$\{dir > 0 \? "up" : "down"\} in the receivers' windows\./,
-  );
   assert.match(
     screen,
     /nextSignal\(\s*marks,\s+from,\s+dir,\s+\(v\?\.receivers \?\? \[\]\)\.map\(\(rx\) => rx\.span_mhz\),?\s*\)/,
@@ -444,4 +450,75 @@ test("Channel width by hand: narrow FM and AM only, the usual first, sent only o
   // sent only when set; another kind of signal asks for its usual one
   assert.match(fold, /\.\.\.\(ch != null \? \{ channel_khz: ch \} : \{\}\)/);
   assert.match(fold, /const ch =\s+md !== mode \|\| !hasWidth\(md\) \? null :/);
+});
+
+test("the bar's tuner writes kHz where Radio does: medium wave and shortwave", async () => {
+  const { tunerFigure } = await import("../src/radio/words.ts");
+  assert.deepEqual(tunerFigure(6.03, "am", "sw-49m"), { shown: "6030", unit: "kHz" });
+  assert.deepEqual(tunerFigure(0.9, "am", "mw"), { shown: "900", unit: "kHz" });
+  assert.deepEqual(tunerFigure(7.1, "nfm", null), { shown: "7.100", unit: "MHz" });
+  assert.deepEqual(tunerFigure(100, "wfm", "fm"), { shown: "100.0", unit: "MHz" });
+});
+
+test("the bar's Next signal: the next mark each way a receiver's window holds", async () => {
+  const { nextTargets } = await import("../src/radio/steps.ts");
+  const { parseMarks } = await import("../src/radio/marks.ts");
+  // the marks it answers: the next one each way that a receiver's window holds, never a gone one
+  const mark = (id, khz, more = {}) => ({
+    id,
+    freq_hz: khz * 1000,
+    kind: "am",
+    state: "here",
+    privacy: "broadcast",
+    band: "sw-49m",
+    held_by: ["a"],
+    ...more,
+  });
+  const marks = parseMarks({
+    marks: [
+      mark(1, 6020),
+      mark(2, 6040),
+      mark(3, 6050, { state: "ghost" }),
+      mark(4, 6070, { held_by: [] }),
+    ],
+  });
+  const bands = [{ id: "sw-49m", start_mhz: 5.9, stop_mhz: 6.2, mode: "am", privacy: "broadcast" }];
+  const next = nextTargets(marks, 6.03, bands);
+  assert.deepEqual([next.down?.mhz, next.down?.mode, next.down?.f], [6.02, "am", "6020 kHz"]);
+  assert.deepEqual([next.up?.mhz, next.up?.f], [6.04, "6040 kHz"]);
+  assert.equal(nextTargets(marks, 6.04, bands).up, null);
+  assert.deepEqual(nextTargets(null, 6.03, bands), { down: null, up: null });
+});
+
+test("the bar's Next signal asks each running receiver's window, the far ones too", async () => {
+  const { askNextMarks, nextTargets, receiverWindows } = await import("../src/radio/steps.ts");
+  const receivers = [
+    { id: "a", running: true, span_mhz: [5.91, 8.31] },
+    { id: "b", running: true, span_mhz: [144.3, 146.7] },
+    { id: "c", running: false, span_mhz: [87.5, 89.9] },
+  ];
+  assert.deepEqual(receiverWindows(receivers), [
+    { lo: 5.91, hi: 8.31 },
+    { lo: 144.3, hi: 146.7 },
+  ]);
+  const asked = [];
+  const marksIn = {
+    5.91: [{ id: 1, freq_hz: 6020000, kind: "am", state: "here", held_by: ["a"] }],
+    144.3: [{ id: 2, freq_hz: 145500000, kind: "narrow", state: "here", held_by: ["b"] }],
+  };
+  const get = async (path, query) => {
+    asked.push(query ? `${path} ${query.lo}-${query.hi}` : path);
+    return path === "/api/v1/receivers"
+      ? { devices: receivers }
+      : { marks: marksIn[query.lo] ?? [] };
+  };
+  const marks = await askNextMarks(get);
+  assert.deepEqual(asked, [
+    "/api/v1/receivers",
+    "/api/v1/radio/marks 5.91-8.31",
+    "/api/v1/radio/marks 144.3-146.7",
+  ]);
+  const next = nextTargets(marks, 6.03, []);
+  assert.equal(next.down?.mhz, 6.02);
+  assert.equal(next.up?.mhz, 145.5);
 });

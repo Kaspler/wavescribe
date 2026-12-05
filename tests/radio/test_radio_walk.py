@@ -24,7 +24,7 @@ from tests.support.wait import ticking, wait_for
 from wavescribe.radio import walk as W
 from wavescribe.sources import sdr
 
-LOOK = "/api/manage/radio/look"
+LOOK = "/api/v1/radio/look"
 MHZ = 1_000_000
 
 
@@ -143,9 +143,9 @@ def test_places_are_checked_again_with_no_sweep_and_each_answered(
     r = radio_app(tmp_path, stations(devices=(A, B)), [])
     r.app.settings.update(lambda d: d.setdefault("radio", {}).update(region="cept"))
     try:
-        for bad in ([], [{"width_khz": 12.5}], [{"mhz": "x"}], "145.5"):
+        for bad in ([], [{"width_khz": 12.5}], [{"mhz": "x"}], "145.5"):  # not places: the schema
             status, err = r.call("POST", LOOK, {"places": bad})
-            assert (status, err["code"]) == (400, "bad_places"), bad
+            assert (status, err["code"]) == (400, "bad_request"), bad
         look = r.app.radio.check_places([{"mhz": 145.5, "width_khz": 12.5}], ["b"])
         # No sweep: nothing looked in, no runs. The answer is the look as it is then: its walk
         # not yet begun, or (here, held) already under way.

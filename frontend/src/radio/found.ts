@@ -1,10 +1,11 @@
-// Found (GET /api/manage/radio/found, radio/found.py on the server): every place where something
+// Found (GET /api/v1/radio/found, radio/found.py on the server): every place where something
 // was found, by itself, with what was learnt about it (`words`, the ladder's few words), whether it
 // is on the air, quiet or not seen since, and the places saved by hand to look at later. Here: the
 // answer read, each row's state as a label, and the calls (Save, Forget, Check again). A kind of
 // radio that stays quiet until hearing it is confirmed shows as the server sends it, never with a
 // nudge. Plain functions, so they can be tested.
 
+import { v1 } from "../lib/http";
 import { UNLISTED } from "./offers";
 
 export type FoundState = "here" | "active" | "quiet" | "seen" | "ghost" | "saved";
@@ -107,36 +108,36 @@ export const foundBands = (rows: readonly FoundRow[]): string[] => [
   ...new Set(rows.map((r) => r.band).filter((b): b is string => !!b)),
 ];
 
-/** Found's path: a band only, and how many from where. */
-export const foundPath = (band: string | null = null, limit = 200, offset = 0) =>
-  `/radio/found?limit=${limit}&offset=${offset}${band ? `&band=${encodeURIComponent(band)}` : ""}`;
-
-type Call = (method: "GET" | "POST" | "DELETE", path: string, body?: unknown) => Promise<unknown>;
-
-/** Found's calls, through the page's own request (data.ts foundCalls). */
-export const foundApi = (call: Call) => ({
-  list: async (band: string | null = null): Promise<FoundList | null> =>
-    foundListOf(await call("GET", foundPath(band))),
+/** Found's calls (GET /api/v1/radio/found, POST to save, DELETE …/{id}, POST …/check): the list
+ * of a band only, Save, Forget, Check again. */
+export const foundCalls = {
+  list: async (band: string | null = null, limit = 200, offset = 0): Promise<FoundList | null> =>
+    foundListOf(
+      await v1("GET", "/api/v1/radio/found", {
+        query: { limit, offset, ...(band ? { band } : {}) },
+      }),
+    ),
   /** Saves a place by hand to look at later, with a name if given: nothing listens to it. */
   save: async (mhz: number, name?: string | null, note?: string | null): Promise<FoundRow | null> =>
     foundRowOf(
-      obj(
-        await call("POST", "/radio/found", {
-          mhz,
-          ...(name?.trim() ? { name: name.trim() } : {}),
-          ...(note?.trim() ? { note: note.trim() } : {}),
-        }),
+      (
+        await v1("POST", "/api/v1/radio/found", {
+          body: {
+            mhz,
+            ...(name?.trim() ? { name: name.trim() } : {}),
+            ...(note?.trim() ? { note: note.trim() } : {}),
+          },
+        })
       ).saved,
     ),
   /** Forgets a place: its mark until it is on the air again, what scans found there, and that it was saved. */
   forget: async (id: number): Promise<void> => {
-    await call("DELETE", `/radio/found/${id}`);
+    await v1("DELETE", "/api/v1/radio/found/{id}", { params: { id: String(id) } });
   },
-  /** Looks again at these places only (the walk, over the windows that hold them); the server
-   * answers with the look itself, not wrapped as POST /radio/look's is. */
-  check: async (ids: readonly number[], receivers?: readonly string[]): Promise<unknown> =>
-    call("POST", "/radio/found/check", {
-      ids,
-      ...(receivers?.length ? { receivers } : {}),
-    }),
-});
+  /** Looks again at these places only (the walk, over the windows that hold them). */
+  check: async (ids: readonly number[], receivers?: readonly string[]): Promise<void> => {
+    await v1("POST", "/api/v1/radio/found/check", {
+      body: { ids: [...ids], ...(receivers?.length ? { receivers: [...receivers] } : {}) },
+    });
+  },
+};

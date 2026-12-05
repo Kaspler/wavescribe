@@ -100,7 +100,7 @@ def test_the_command_sets_the_squelch_or_leaves_it_to_the_band(
             with pytest.raises(SystemExit) as stopped:
                 run(capsys, h, "radio", "hear", dab, "--squelch", "loud")
             assert stopped.value.code == 2 and "a level in dBFS" in capsys.readouterr().err
-            r.call("DELETE", "/api/manage/ear")
+            r.call("DELETE", "/api/v1/radio/ear")
     finally:
         r.close()
 

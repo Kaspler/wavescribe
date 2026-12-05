@@ -154,7 +154,7 @@ ASK_CODES = {
 }
 # The page's own reads: every GET under these (what was said, alerts, catches, audio, the live
 # events), so a new one is covered without being listed. Through a proxy they need a feed token,
-# as /feed/v1 does (feed.page_grant). /api/manage/ is this machine's alone, before this.
+# as /feed/v1 does (feed.page_grant).
 PAGE_READ_PREFIXES = ("/api/", "/audio/")
 MAX_ASKS = 3  # questions queued or being answered at once
 ASK_LOOK_S = 2.0  # until its answer begins, a question looks this often at what it waits for
@@ -1246,8 +1246,6 @@ class Handler(BaseHTTPRequestHandler):
             self._page("index.html")
         elif path.startswith("/assets/") or path in PAGE_ROOT_FILES:
             self._page(path[1:])
-        elif path.startswith("/api/manage/"):
-            self._manage("GET", path, query)
         elif path.startswith("/api/sounds/"):
             self._sound(path)
         elif path == "/api/hello":  # like /healthz: no header, no token
@@ -1315,11 +1313,7 @@ class Handler(BaseHTTPRequestHandler):
     def do_DELETE(self) -> None:
         if not self._admit() or self._api_v1("DELETE"):
             return
-        url = urlsplit(self.path)
-        if url.path.startswith("/api/manage/"):
-            self._manage("DELETE", url.path, {})
-        else:
-            self.send_body(HTTPStatus.NOT_FOUND, b"not found", "text/plain")
+        self.send_body(HTTPStatus.NOT_FOUND, b"not found", "text/plain")
 
     def _api_v1(self, method: str) -> bool:
         """``/api/v1`` (web/v1/); whether it was served. A request is given what its token may
@@ -1335,38 +1329,12 @@ class Handler(BaseHTTPRequestHandler):
         v1.handle(self, method)
         return True
 
-    def _manage(self, method: str, path: str, query: dict[str, str]) -> None:
-        """The control centre: only from this machine, and every request needs the header (some
-        GETs reach the network or open a receiver, so an <img> on another site mustn't)."""
-        from wavescribe.web import api
-
-        hub = self.server.hub
-        if not self._is_local():
-            self.send_json({"error": self._controls_off()}, HTTPStatus.FORBIDDEN)
-            return
-        if self.headers.get(CONTROL_HEADER) != "1":
-            self.send_json(NO_HEADER, HTTPStatus.FORBIDDEN)
-            return
-        if hub.app is None:
-            self.send_json({"error": "this run has no page controls"}, HTTPStatus.CONFLICT)
-            return
-        try:
-            body = self._read_json() if method in ("POST", "PUT") else None
-        except ValueError as e:
-            self.send_json({"error": f"bad JSON: {e}"}, HTTPStatus.BAD_REQUEST)
-            return
-        status, data = api.dispatch(hub.app, method, path, query, body)
-        self.send_json(data, HTTPStatus(status))
-
     def do_POST(self) -> None:
         if not self._admit() or self._api_v1("POST"):
             return
         url = urlsplit(self.path)
         query = {k: v[-1] for k, v in parse_qs(url.query).items()}
         if feed.handle_post(self, url.path, query):  # token-checked for other machines
-            return
-        if url.path.startswith("/api/manage/"):
-            self._manage("POST", url.path, query)
             return
         if not self._is_local():
             self.send_json({"error": self._controls_off()}, HTTPStatus.FORBIDDEN)
@@ -1452,7 +1420,7 @@ class Handler(BaseHTTPRequestHandler):
 
     def _refused_read(self, path: str, query: dict[str, str]) -> bool:
         """For the page's data: whether this request was refused (and answered 401)."""
-        if not path.startswith(PAGE_READ_PREFIXES) or path.startswith("/api/manage/"):
+        if not path.startswith(PAGE_READ_PREFIXES):
             return False
         return not self.let_in(feed.page_grant(self, query))
 

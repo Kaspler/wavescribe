@@ -538,7 +538,8 @@ What watches caught and kept, with what was said.
 ### `wavescribe radio events`
 
 What happened on the radio, by band: when your stations were on the air, receivers' troubles
-and overloads, what was seen on open radio, catches and alerts
+and overloads, each step down of a receiver's gain (with the gain it went down to), what was
+seen on open radio, catches and alerts
 ([RADIO.md](RADIO.md#what-happened-on-the-radio)). It reads this machine's store, so private
 radio, which a running `serve` shows from memory only, isn't there unless you keep its text. Takes
 `--config` and `--region`.

@@ -960,7 +960,7 @@ function RadioMap() {
     barSay("");
     void hearByRules(
       hearDeps,
-      { mhz: at, mode, acknowledge: false, label: earLabel(name, f), f, name, kind: cls },
+      { mhz: at, mode, acknowledge: null, label: earLabel(name, f), f, name, kind: cls },
       { warning: hearRule(cls, policies).warning ?? kindWarning(S.kindNames, cls ?? UNLISTED) },
     );
   };

@@ -255,7 +255,7 @@ def test_the_ear_says_what_it_hears_and_offers_the_nearest_station_over_noise(
 
         # The nearest broadcast mark on the air in A's window, once there are marks.
         wait_for(lambda: now(r)["nearest_mark"] is not None, 20)
-        _, got = r.call("GET", "/api/manage/radio/marks?lo=90.8&hi=93.2")
+        _, got = r.call("GET", "/api/v1/radio/marks?lo=90.8&hi=93.2")
         on_air = [
             m
             for m in got["marks"]

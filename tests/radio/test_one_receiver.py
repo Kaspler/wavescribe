@@ -21,8 +21,8 @@ from wavescribe.sources import sdr
 
 pytestmark = pytest.mark.usefixtures("sky")  # the stand-in rtl_sdr, from test_radio_keeper
 
-MOVE, LOAN = "/api/manage/receivers/a/move", "/api/manage/receivers/a/loan"
-TUNE, ADD = "/api/v1/radio/tune", "/api/manage/stations"
+MOVE, LOAN = "/api/v1/receivers/a/move", "/api/v1/receivers/a/loan"
+TUNE, ADD = "/api/v1/radio/tune", "/api/v1/stations"
 FAR = "Waits for a receiver at 104 MHz: none is tuned there now. Move Receiver A there."
 
 
@@ -52,7 +52,7 @@ def lend(r: Running, how: str) -> None:
     if how == "look":
         look(r, 98.0, take=True)
     else:
-        status, got = r.call("POST", "/api/manage/ear", {"mhz": 98.3, "take": True})
+        status, got = r.call("POST", "/api/v1/radio/ear", {"mhz": 98.3, "take": True})
         assert status == 200 and got["ear"]["loan"]["center_mhz"] == 98.0, got
     assert loan(r)["center_mhz"] == 98.0 and loan(r)["for"] == how
     assert centre() == 98_000_000 and saved(r) == 92_000_000

@@ -29,7 +29,7 @@ import { confirmKind } from "../lib/confirmations";
 import { type Any, ApiError, v1 } from "../lib/http";
 import { knownLangs, readerLang, refreshPage } from "../manage/api";
 import { Refusal } from "../manage/Refusal";
-import { refused } from "../manage/refusals";
+import { type Refused, refused, shownRefusal } from "../manage/refusals";
 import { addedToast, keptToast } from "../manage/added";
 import { FollowWord, HOME_LINE, HomeChoiceEdit, saveHome, useHome } from "../manage/home";
 import { SpokenField } from "../manage/SpokenField";
@@ -326,7 +326,7 @@ function KeepForm({ pre, view, req }: { pre: Pre; view: Any; req: KeepRequest })
   const [mode, setMode] = useState("");
   const rxs = mark?.receivers || [];
   const other = rxs.find((r) => r.id !== device && device !== "any")?.id || null;
-  const [trouble, setTrouble] = useState<string | null>(null);
+  const [trouble, setTrouble] = useState<Refused | null>(null);
   // A frequency only listened to needs no language, unless the server has none to go by.
   const [needLang, setNeedLang] = useState(false);
   const langShown = !mark || does !== "listen" || needLang;
@@ -470,11 +470,8 @@ function KeepForm({ pre, view, req }: { pre: Pre; view: Any; req: KeepRequest })
         setAsksKind(typeof kind === "string" ? kind : null);
         setSays(no.says ?? says);
         setOk(false);
-        setTrouble(no.text);
-      } else if (no.code === "language") {
-        setNeedLang(true);
-        setTrouble(no.text);
-      } else setTrouble(no.text);
+      } else if (no.code === "language") setNeedLang(true);
+      setTrouble(no);
     }
   };
 
@@ -670,7 +667,7 @@ function KeepForm({ pre, view, req }: { pre: Pre; view: Any; req: KeepRequest })
       )}
       <div role="alert">
         {trouble && (
-          <Refusal raw={trouble}>
+          <Refusal {...shownRefusal(trouble, "Add as a station")}>
             {other && !ask && (
               <Button
                 size="sm"

@@ -144,7 +144,8 @@ item, its mark and its menu in each state of the server (`StatusItem`), and the 
 (`MainMenu`): the app only draws them. So are the text size steps, a download's name, the
 Applications check and the details copied for a report. The Swift follows `Shell/.swift-format`
 (lines of 100 at most), which CI checks with `swift format lint --strict` from Xcode 27.1, the
-Xcode it was formatted with; a runner without that Xcode skips the check with a warning.
+Xcode it was formatted with, on GitHub's `xcode-27` runner; a runner without that Xcode skips
+the check with a warning, and the nightly run fails it.
 
 - **The shell** is a menu-bar item and one window with the page in a web view. It runs
   `wavescribe serve` through the app's own command (below) with `--port auto` (from the last port

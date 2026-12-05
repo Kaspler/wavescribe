@@ -262,7 +262,7 @@ def test_the_page_fixture_serves_the_made_up_receivers() -> None:
             deadline, w = time.monotonic() + 20, {}
             while time.monotonic() < deadline:
                 req = urllib.request.Request(
-                    f"{f.url}api/manage/radio/receivers/{rid}/waterfall",
+                    f"{f.url}api/v1/receivers/{rid}/waterfall",
                     headers={"X-Wavescribe": "1"},
                 )
                 w = json.load(urllib.request.urlopen(req, timeout=5))
@@ -275,7 +275,7 @@ def test_the_page_fixture_serves_the_made_up_receivers() -> None:
         deadline, got = time.monotonic() + 20, {}
         while time.monotonic() < deadline:
             req = urllib.request.Request(
-                f"{f.url}api/manage/radio/marks?lo=90&hi=94", headers={"X-Wavescribe": "1"}
+                f"{f.url}api/v1/radio/marks?lo=90&hi=94", headers={"X-Wavescribe": "1"}
             )
             got = json.load(urllib.request.urlopen(req, timeout=5))
             here = {m["freq_hz"] for m in got["marks"] if m["state"] == "here"}
@@ -288,7 +288,7 @@ def test_the_page_fixture_serves_the_made_up_receivers() -> None:
 
         # A and B share one antenna, C has none; each says its tuner once it is opened.
         def radio() -> dict:
-            req = urllib.request.Request(f.url + "api/manage/radio", headers={"X-Wavescribe": "1"})
+            req = urllib.request.Request(f.url + "api/v1/radio", headers={"X-Wavescribe": "1"})
             view = json.load(urllib.request.urlopen(req, timeout=5))
             return {r["id"]: r for r in view["receivers"]} | {"": view["antennas"]}
 
@@ -322,7 +322,7 @@ def test_the_page_fixture_serves_the_made_up_receivers() -> None:
         deadline, w = time.monotonic() + 20, {}
         while time.monotonic() < deadline:
             req = urllib.request.Request(
-                f"{f.url}api/manage/radio/receivers/c/waterfall", headers={"X-Wavescribe": "1"}
+                f"{f.url}api/v1/receivers/c/waterfall", headers={"X-Wavescribe": "1"}
             )
             w = json.load(urllib.request.urlopen(req, timeout=5))
             if w["trouble"]:

@@ -1,14 +1,14 @@
 // The Ear: hearing one frequency at a time, live, on whichever running receiver covers it. The
-// server keeps at most one (POST /api/manage/ear starts it, replacing any other; DELETE stops it;
+// server keeps at most one (POST /api/v1/radio/ear starts it, replacing any other; DELETE stops it;
 // GET and the status event say what it plays); where no window holds the frequency it borrows a
 // receiver that reaches it, by the server's rules (loan.ts), and nothing heard is kept or
 // written. It can also hear whoever talks on a band's channels (POST /api/v1/radio/ear/scan): it
 // goes to whichever one someone talks on. Here: its answers read, what the screen knows of it,
 // and what the Selected panel says about one frequency. No page in it, so it can be tested
 // without one.
-import type { HearWhoeverTalks } from "../lib/api-types";
-import { confirmKind } from "../lib/confirmations";
-import { ApiError, v1 } from "../lib/http";
+import type { Hear, HearWhoeverTalks } from "../lib/api-types";
+import { confirmingOnce } from "../lib/confirmations";
+import { v1 } from "../lib/http";
 import { openNow } from "../lib/kinds";
 import {
   LOAN,
@@ -167,7 +167,7 @@ export function earOf(v: unknown): Ear | null {
   };
 }
 
-/** A refusal of POST /api/manage/ear: the frequency asked for, the server's code and sentence, and
+/** A refusal of Hear it: the frequency asked for, the server's code and sentence, and
  * for no_receiver the receiver nearest it (where it would go), if any is free to. */
 export interface EarRefusal {
   mhz: number;
@@ -349,13 +349,9 @@ export class NoEar extends Error {
   }
 }
 
-/** One request to /api/manage (lib/http.ts `api`): its answer, or a refusal carrying `status`,
- * `code`, `message` and `data`. */
-export type Call = (
-  method: "GET" | "POST" | "DELETE",
-  path: string,
-  body?: unknown,
-) => Promise<unknown>;
+/** How the ear's requests go: /api/v1 (lib/http.ts `v1`), or a stand-in in tests; its answer, or
+ * a refusal carrying `status`, `code`, `message` and `data`. */
+export type Send = typeof v1;
 
 type Refusal = {
   status: number;
@@ -368,14 +364,17 @@ const refusalLike = (e: unknown): e is Refusal =>
   typeof e === "object" &&
   typeof (e as Refusal).status === "number" &&
   typeof (e as Refusal).data === "object";
-const noRoute = (e: unknown) => refusalLike(e) && e.status === 404 && !e.code;
+// a server without the ear: no route there (/api/v1 says no_route)
+const noRoute = (e: unknown) =>
+  refusalLike(e) && e.status === 404 && (!e.code || e.code === "no_route");
 
 /** What the ear is asked to hear: a frequency, and how (its kind of signal, a fixed squelch level,
  * a channel width), each the server's own choice where not given. */
 export interface EarAsk {
   mhz: number;
   mode?: string | null;
-  acknowledge?: boolean;
+  /** The kind of radio whose sentence the person ticked, else null. */
+  acknowledge?: string | null;
   squelch_db?: number | null;
   channel_khz?: number | null;
   /** Go ahead although the receiver taken stops something; stop the look around or scan holding
@@ -396,17 +395,17 @@ export interface ScanAsk {
 }
 
 export interface EarClient {
-  /** Hears `mhz` live, replacing whatever the ear played (POST /ear). */
+  /** Hears `mhz` live, replacing whatever the ear played (POST /api/v1/radio/ear). */
   hear(req: EarAsk): Promise<Ear | null>;
-  /** Hears whoever talks on the channels, replacing whatever the ear played (POST /ear/scan). */
+  /** Hears whoever talks on the channels, replacing whatever the ear played (POST …/ear/scan). */
   scan?(req: ScanAsk): Promise<Ear | null>;
-  /** Stops going round, and goes on hearing the channel it is on (DELETE /ear/scan). */
+  /** Stops going round, and goes on hearing the channel it is on (DELETE …/ear/scan). */
   stay?(): Promise<Ear | null>;
-  /** Skips a channel of it, or stops skipping it (POST /ear/scan/lockout). */
+  /** Skips a channel of it, or stops skipping it (POST …/ear/scan/lockout). */
   skip?(mhz: number, on: boolean): Promise<Ear | null>;
-  /** What the ear plays now (GET /ear). */
+  /** What the ear plays now (GET …/ear). */
   now(): Promise<Ear | null>;
-  /** Stops it (DELETE /ear). */
+  /** Stops it (DELETE …/ear). */
   stop(): Promise<void>;
 }
 
@@ -434,25 +433,25 @@ export type ScanBody = HearWhoeverTalks["body"] & { acknowledge: string | null }
  * confirmed by its own call (lib/confirmations confirmKind), once, and the scan
  * asked again. A refusal for any other kind is thrown, so its own sentence is shown: a tick
  * confirms only the kind it was shown for. */
-export async function scanThroughV1({ acknowledge, ...ask }: ScanBody): Promise<unknown> {
-  let confirmed = false;
-  for (;;) {
-    try {
-      return await v1("POST", "/api/v1/radio/ear/scan", { body: ask });
-    } catch (e) {
-      const d = e instanceof ApiError && e.code === "acknowledge" ? e.data : null,
-        kind = d?.kind ?? d?.privacy;
-      if (confirmed || !acknowledge || kind !== acknowledge) throw e;
-      confirmed = true;
-      await confirmKind(kind, "listen");
-    }
-  }
+export const scanThroughV1 = ({ acknowledge, ...ask }: ScanBody): Promise<unknown> =>
+  confirmingOnce(acknowledge || null, () => v1("POST", "/api/v1/radio/ear/scan", { body: ask }));
+
+/** Hear it, through /api/v1. The person's tick is never part of the request there: refused for
+ * the very kind they ticked (`ticked`), that kind is confirmed by its own call (lib/confirmations
+ * confirmKind), once, and the frequency asked again. A refusal for any other kind is thrown, so
+ * its own sentence is shown: a tick confirms only the kind it was shown for. */
+async function hearThroughV1(
+  send: Send,
+  body: Hear["body"],
+  ticked: string | null,
+): Promise<unknown> {
+  return confirmingOnce(ticked, () => send("POST", "/api/v1/radio/ear", { body }));
 }
 
-/** The ear's requests over `call`, and Hear whoever talks over `scanned`; a server without the
- * route (404, no code) throws NoEar, and stopping an ear there is nothing to do. */
+/** The ear's requests over `send`, and Hear whoever talks over `scanned`; a server without the
+ * route (404, no code or no_route) throws NoEar, and stopping an ear there is nothing to do. */
 export function earClient(
-  call: Call,
+  send: Send = v1,
   scanned: (body: ScanBody) => Promise<unknown> = scanThroughV1,
 ): EarClient {
   const or = async <T>(f: () => Promise<T>): Promise<T> => {
@@ -464,19 +463,23 @@ export function earClient(
   };
   return {
     hear: (req) => {
-      const body = {
-        mhz: req.mhz,
-        mode: req.mode || undefined,
-        acknowledge: !!req.acknowledge,
-        // only what is asked for: else the server's own (the band's squelch, the band's width);
-        // a squelch of null is the automatic one, chosen
-        ...(req.squelch_db !== undefined ? { squelch_db: req.squelch_db } : {}),
-        ...(req.channel_khz != null ? { channel_khz: req.channel_khz } : {}),
-        ...loanAsk(req),
-      };
-      return or(() => once(body, async () => earOf(await call("POST", "/ear", body))));
+      const ticked = req.acknowledge ?? null,
+        body = {
+          mhz: req.mhz,
+          mode: req.mode || undefined,
+          // only what is asked for: else the server's own (the band's squelch, the band's width);
+          // a squelch of null is the automatic one, chosen
+          ...(req.squelch_db !== undefined ? { squelch_db: req.squelch_db } : {}),
+          ...(req.channel_khz != null ? { channel_khz: req.channel_khz } : {}),
+          ...loanAsk(req),
+        };
+      return or(() =>
+        once({ ...body, acknowledge: ticked }, async () =>
+          earOf(await hearThroughV1(send, body, ticked)),
+        ),
+      );
     },
-    now: () => or(async () => earOf(await call("GET", "/ear"))),
+    now: () => or(async () => earOf(await send("GET", "/api/v1/radio/ear"))),
     scan: (req) =>
       or(async () =>
         earOf(
@@ -489,11 +492,14 @@ export function earClient(
           }),
         ),
       ),
-    stay: () => or(async () => earOf(await call("DELETE", "/ear/scan"))),
-    skip: (mhz, on) => or(async () => earOf(await call("POST", "/ear/scan/lockout", { mhz, on }))),
+    stay: () => or(async () => earOf(await send("DELETE", "/api/v1/radio/ear/scan"))),
+    skip: (mhz, on) =>
+      or(async () =>
+        earOf(await send("POST", "/api/v1/radio/ear/scan/lockout", { body: { mhz, on } })),
+      ),
     async stop() {
       try {
-        await call("DELETE", "/ear");
+        await send("DELETE", "/api/v1/radio/ear");
       } catch (e) {
         if (!noRoute(e)) throw e;
       }
@@ -514,7 +520,7 @@ export interface EarPlayer {
 }
 
 /** A request from the page: what to ask the ear, and its words wherever the page says what plays. */
-export type HearAsk = EarAsk & { mode: string | null; acknowledge: boolean; label: string };
+export type HearAsk = EarAsk & { mode: string | null; acknowledge: string | null; label: string };
 /** Hearing whoever talks, from a band's view (`band`, its id), with its words for the player. */
 export type ScanReq = ScanAsk & { band: string; label: string };
 
@@ -564,7 +570,7 @@ export function earActions(client: EarClient, player: EarPlayer, tell0: (e: EarE
       req.mode,
       req.squelch_db,
       req.channel_khz,
-      !!req.acknowledge,
+      req.acknowledge ?? null,
       !!req.take,
       !!req.stopLook,
     ]);
@@ -690,7 +696,7 @@ export function openSquelch(
   ask: (req: HearAsk) => Promise<unknown>,
   e: Ear,
   label: string,
-  acknowledge = false,
+  acknowledge: string | null = null,
 ): Promise<unknown> {
   const db = e.squelch_lowest_db;
   if (db == null) return Promise.resolve(null);
@@ -895,16 +901,11 @@ export function hearView(m: EarModel, mhz: number, f: string, o: HearAround = {}
         };
       case "set_aside":
         return { ...none, state: "held", words: asideRefusal(r.message || "") };
-      // no receiver's tuner goes there (the ear's 400 below what any tunes; v1's hand tuner says
-      // the same code with 409): refused in the server's words whatever the status, never busy
-      case "not_reached":
-        return {
-          ...none,
-          state: "refused",
-          words: stop(r.message || `${f} MHz can't be heard just now`),
-        };
     }
-    if (r.status === 409)
+    // not as asked (no tuner goes there; a bad_ frequency, mode, width or squelch): refused, never
+    // busy, whatever the status; another of Wavescribe's own refusals (409) is something busy
+    const asked = r.code === "not_reached" || !!r.code?.startsWith("bad_");
+    if (r.status === 409 && !asked)
       return { ...none, state: "held", words: stop(r.message || "Its receiver is busy just now") };
     return {
       ...none,

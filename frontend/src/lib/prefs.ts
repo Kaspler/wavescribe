@@ -21,6 +21,7 @@ export interface Prefs {
   alerts: boolean; // the alerts rail is open (wide screens)
   look: Look;
   fall: Fall; // the waterfall's colour map (lib/fall.ts)
+  stepKeys: boolean; // a key of the listening bar's tuner has been used: its hint is no longer shown
 }
 
 const KEY = "wavescribe.prefs";
@@ -33,6 +34,7 @@ export const P: Prefs = {
   alerts: true,
   look: "chart",
   fall: "",
+  stepKeys: false,
 };
 try {
   Object.assign(P, JSON.parse(localStorage.getItem(KEY) || "null") || {});

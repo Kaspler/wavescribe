@@ -39,21 +39,17 @@ test("Radio's keys on the map are listed, each one the page takes", () => {
     "Move it band by band",
     "Go to a frequency, starting with that digit",
     "Move what you hear, while something plays; Shift for ten steps",
+    "The next signal that way, while something plays by hand",
     "Stop what you hear",
-    "Zoom the scale in or out",
-    "The whole scale",
+    "Zoom the scale in or out; while a close-up is open, the close-up",
+    "The whole scale; while a close-up is open, its receiver's whole window",
   ])
     assert.ok(group.includes(`"${row}"`), row);
   assert.match(app, /<h3>Radio, on the map<\/h3>\s*<dl>\s*\{map\.map\(/);
   // and the page takes them
   assert.match(map, /e\.key === "PageUp" \|\| e\.key === "PageDown"\s+\? bandTravel\(/);
   assert.match(src("radio/goto.ts"), /\(\?:Digit\|Numpad\)\(\[1-9\]\)/);
-  assert.match(
-    src("components/NowPlaying.tsx"),
-    /if \(!stepping \|\| k\.metaKey \|\| \(k\.key !== "ArrowUp" && k\.key !== "ArrowDown"\)\) return;/,
-  );
-  assert.match(
-    map,
-    /if \(e\.key === "\+" \|\| e\.key === "="\) zoom\(1\);\s*else if \(e\.key === "-" \|\| e\.key === "_"\) zoom\(-1\);\s*else if \(e\.key === "0"\) whole\(\);/,
-  );
+  // the bar takes ↑ ↓ (components/barKeys.ts), tested there
+  // + − 0 go to closeup.ts zoomKey, tested there (radioWaterfall)
+  assert.match(map, /zoomKey\(e\.key, !!open\)/);
 });

@@ -4,13 +4,23 @@
 // lane's ring and drawn from it. What is kept, and where each row is drawn, is history.ts. Pure
 // functions, so they can be tested without a page.
 
-/** A spectrum as `GET /api/manage/receivers/<id>/spectrum` sends it: levels in dB across the
+/** A spectrum as `GET /api/v1/receivers/{id}/spectrum` sends it: levels in dB across the
  * receiver's sample rate around its centre, lowest frequency first. */
 export interface Spectrum {
   t: number;
   center_hz: number;
   sample_rate: number;
   db: ArrayLike<number>;
+}
+
+/** A spectrum line as the server sends it, read: null where there is none, or where it leaves
+ * out where the receiver takes in; a level with no value is not a number, drawn dark. */
+export function spectrumOf(
+  v: { t?: number; center_hz?: number; sample_rate?: number; db?: (number | null)[] } | null,
+): Spectrum | null {
+  if (v?.t == null || v.center_hz == null || v.sample_rate == null) return null;
+  const { t, center_hz, sample_rate } = v;
+  return { t, center_hz, sample_rate, db: (v.db ?? []).map((x) => x ?? NaN) };
 }
 
 /** One line of a waterfall: when, where the receiver was (MHz), and a level from 0 (the noise
@@ -68,7 +78,7 @@ function levelsOf(db: ArrayLike<number>): Uint8Array {
   return level;
 }
 
-/** A waterfall as `GET /api/manage/radio/receivers/<id>/waterfall` answers it, read: its rows,
+/** A waterfall as `GET /api/v1/receivers/<id>/waterfall` answers it, read: its rows,
  * and what the answer says of the receiver. */
 export interface Fall {
   rows: Row[];

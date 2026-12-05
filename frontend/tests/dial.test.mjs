@@ -13,7 +13,7 @@ const band = (id, start_mhz, stop_mhz, mode, privacy) => ({
   privacy,
   tunable: true,
 });
-// A European band plan's shape, as /api/manage/radio sends it.
+// A European band plan's shape, as /api/v1/radio sends it.
 const BANDS = [
   band("fm", 87.5, 108, "wfm", "broadcast"),
   { ...band("mw", 0.531, 1.611, "am", "broadcast"), tunable: false },

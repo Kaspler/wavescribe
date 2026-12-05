@@ -65,6 +65,18 @@ export function travelTo(from: number, to: number, width: number, tunes: Reach):
 export const rulerDrag = (c0: number, f0: number, f: number, width: number, tunes: Reach) =>
   travelTo(c0, c0 * (f / f0), width, tunes);
 
+/** Who takes an arrow pressed on a receiver's window: the window travels with plain ↑ ↓; with
+ * Shift (a step of ten) or Option (the next signal) they are the listening bar's. Null for any
+ * other key. */
+export function windowArrow(k: {
+  key: string;
+  shiftKey: boolean;
+  altKey: boolean;
+}): "window" | "bar" | null {
+  if (k.key !== "ArrowUp" && k.key !== "ArrowDown") return null;
+  return k.shiftKey || k.altKey ? "bar" : "window";
+}
+
 /** How far one key moves a window `width` MHz wide: the arrows half a window; up is higher. Null
  * for any other key (Page Up and Page Down go band by band: bandTravel). */
 export function keyStep(key: string, width: number): number | null {

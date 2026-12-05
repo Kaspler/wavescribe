@@ -253,6 +253,10 @@ the short version.
 
 - [The Radio page](RADIO.md#the-radio-page): your receivers on a map of the radio where you
   are, with a waterfall per receiver that keeps ten minutes.
+- [A close-up](RADIO.md#the-radio-page) of a band or round a station: its receiver's lane takes the
+  dial, fine enough to tell stations 5 kHz apart, ticked by step or channel, and zoomed with the
+  keys + − 0; on a phone, a receiver's row opens to it as a strip and the signals as rows:
+  `GET /api/v1/receivers/{id}/closeup`.
 - [Point and hear](RADIO.md#the-radio-page): click a find, a lane or the scale to play it, on a
   receiver lent for it if none covers it.
 - [Drag a receiver](RADIO.md#the-radio-page) to look elsewhere, or step it band by band with
@@ -277,7 +281,8 @@ the short version.
   it first opens, with its own range and gain steps.
 - [Medium wave and shortwave](RADIO.md#medium-wave-and-shortwave) in AM, 0.5 to 30 MHz, on an
   RTL-SDR Blog V4 or V4L, through its built-in upconverter, with each band's measured gain as a cap
-  unless you give one for that tune or station *(experimental)*.
+  unless you give one for that tune or station, stepped down by itself while the receiver
+  overloads there *(experimental)*.
 - [Stations follow the receiver that hears them](RADIO.md#which-receiver-writes-a-station): a
   receiver moved away hands its stations to another that hears them, or they wait, and a station
   pinned to a receiver holds the move back unless you move it anyway.
@@ -292,12 +297,13 @@ the short version.
   tune, digital radio too (only noise: nothing decodes it), borrowing a receiver while you
   listen; nothing is stored: `radio hear`.
 - [The squelch as a radio's](RADIO.md#listening-by-hand): open where an ordinary radio hisses
-  (medium wave, shortwave), automatic where people talk in bursts; a closed one is said, with
-  one press to open it: `radio hear --squelch`.
+  (medium wave, shortwave broadcasting, the single-sideband and digital bands), automatic where
+  people talk in bursts; a closed one is said, with one press to open it: `radio hear --squelch`.
 - [Whether hearing asks first](COMMANDS.md#wavescribe-radio-take) before it takes a receiver
   from what it runs: `radio take`.
 - [Stepping as on a radio](RADIO.md#listening-by-hand): ← and → step by the band's raster or
-  channel, and ⌥← and ⌥→ jump to the next signal.
+  channel, and ⌥← and ⌥→ jump to the next signal; on every page the listening bar does the same
+  with two pairs of arrows, the step and **Next signal** (↓ ↑, ⌥↓ ⌥↑).
 - [Any frequency added as a station](RADIO.md#adding-a-frequency-as-a-station), even one no
   receiver hears yet, or transcribed from the Terminal: `radio tune`.
 - [Band watch](RADIO.md#catching-radio-that-only-talks-now-and-then) *(experimental)*:

@@ -1,8 +1,8 @@
 # SPDX-License-Identifier: Apache-2.0
 """``/api/v1``: the settings the page changes: this Wavescribe's name, how long things are kept,
 the home's languages, models and their licences, alert rules, alert delivery, digests, outputs
-and webhooks, and tokens. Each route does what the page's does, with the same code
-(``manage``); what the page answers is what these answer.
+and webhooks, and tokens. Several run web/api.py's handlers (``handled_by``), as the page's
+routes once did.
 
 Reading them needs ``read``, except what can hold another service's secret (outputs, their
 deliveries, tokens: ``admin``) or reaches the network (``control``). Changing them needs
@@ -29,8 +29,8 @@ from wavescribe.web.v1.table import (
     Refused,
     arr,
     b,
+    handled_by,
     i,
-    manage,
     n,
     nullable,
     obj,
@@ -226,7 +226,6 @@ def _models(call: Call) -> Any:
     name="plan_models",
     scope="read",
     tag="models",
-    covers=(),
     summary="What to download for what you want on this Mac, job by job; downloads nothing",
     params=(
         Param(
@@ -248,7 +247,7 @@ def _models(call: Call) -> Any:
     example={"jobs": []},
 )
 def _models_plan(call: Call) -> Any:
-    return manage(api._models_plan)(call)
+    return handled_by(api._models_plan)(call)
 
 
 @route(
@@ -302,7 +301,6 @@ def _licence_refused(call: Call, e: LicenseError) -> Refused:
     gate="download",
     scope="admin",
     tag="models",
-    covers=(),
     path_params={"id": MODEL_ID},
     summary="Download a model from where its makers publish it",
     response=_view("the download"),
@@ -414,7 +412,6 @@ GUIDE_EXAMPLE = {
     name="list_guide_videos",
     scope="read",
     tag="setup",
-    covers=(),
     summary="The short videos for each screen this version lists, which are on this Mac, "
     "and their download; nothing is fetched to list them",
     response=GUIDE_VIDEOS,
@@ -431,7 +428,6 @@ def _guide_videos(call: Call) -> Any:
     gate="download",
     scope="admin",
     tag="setup",
-    covers=(),
     summary="Download the screen videos not on this Mac, as one download, from where the "
     "list that comes with this version says",
     response=GUIDE_VIDEOS,
@@ -448,7 +444,6 @@ def _download_guide_videos(call: Call) -> Any:
     name="stop_guide_videos",
     scope="admin",
     tag="setup",
-    covers=(),
     summary="Stop the screen videos' download; what it finished is kept for the next",
     response=GUIDE_VIDEOS,
     example=GUIDE_EXAMPLE,
@@ -464,7 +459,6 @@ def _stop_guide_videos(call: Call) -> Any:
     name="remove_guide_videos",
     scope="admin",
     tag="setup",
-    covers=(),
     summary="Remove the downloaded screen videos, never those that come with Wavescribe",
     response=GUIDE_VIDEOS,
     example={**GUIDE_EXAMPLE, "freed_mb": 46.2},
@@ -480,7 +474,6 @@ def _remove_guide_videos(call: Call) -> Any:
     name="accept_model_licence",
     scope="admin",
     tag="models",
-    covers=(),
     path_params={"id": MODEL_ID},
     summary="Accept a model's licence, as the person whose Mac this is",
     body=obj(
@@ -541,7 +534,6 @@ def _set_recheck(call: Call) -> Any:
     name="search_model_catalog",
     scope="control",
     tag="models",
-    covers=(),
     summary="Search the model hub for more models of a job (reaches the network)",
     params=(
         Param("q", s(maxLength=200), "words to look for"),
@@ -552,7 +544,7 @@ def _set_recheck(call: Call) -> Any:
     refusals=STARTS,
 )
 def _catalog_models(call: Call) -> Any:
-    return manage(api._catalog_models)(call)
+    return handled_by(api._catalog_models)(call)
 
 
 @route(
@@ -561,7 +553,6 @@ def _catalog_models(call: Call) -> Any:
     name="add_catalog_model",
     scope="admin",
     tag="models",
-    covers=(),
     summary="Add a model a search found to its job's chain, pinned to its revision",
     body=obj(
         ["model", "capability"],
@@ -824,7 +815,6 @@ def _outputs(call: Call) -> Any:
     settings=(SAVED,),
     scope="admin",
     tag="outputs",
-    covers=(),
     summary="Add an output or webhook (no id: Wavescribe makes its id from its name, and refuses "
     "one an output has), or change one (its id)",
     body=obj(
@@ -883,14 +873,13 @@ def _test_output(call: Call) -> Any:
     name="list_deliveries",
     scope="admin",
     tag="outputs",
-    covers=(),
     summary="What the outputs sent lately, and how it went",
     params=(Param("output", s(maxLength=80), "only this output"),),
     response=obj(["deliveries"], deliveries=arr(obj())),
     example={"deliveries": []},
 )
 def _deliveries(call: Call) -> Any:
-    return manage(api._deliveries)(call)
+    return handled_by(api._deliveries)(call)
 
 
 # -- tokens -----------------------------------------------------------------------------------

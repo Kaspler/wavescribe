@@ -127,7 +127,7 @@ def test_a_move_starts_the_waterfall_afresh_where_it_lands(tmp_path: Path) -> No
     try:
         wait_for(lambda: r.app.running() == {"valley"})
         before = drawn(r, "a")["moved_at"]
-        status, _ = r.call("POST", "/api/manage/receivers/a/move", {"center_mhz": 98.0})
+        status, _ = r.call("POST", "/api/v1/receivers/a/move", {"center_mhz": 98.0})
         assert status == 200
         wait_for(lambda: waterfall(r, "a")["center_hz"] == 98_000_000)
         w = drawn(r, "a")
@@ -257,7 +257,7 @@ def test_the_radio_view_says_each_receivers_range_session_and_the_groups(
         # Valley runs once its source is made; A is on, with its session, once that source
         # first reads, on the pipeline's thread, which a busy machine may start later.
         wait_for(lambda: r.app.radio.receivers()[0]["session"] is not None)
-        status, v = r.call("GET", "/api/manage/radio")
+        status, v = r.call("GET", "/api/v1/radio")
         assert status == 200
         a, b = v["receivers"]
         assert a["tunes_mhz"] == [[24.0, 1766.0]] and a["tuner"] is None
@@ -362,7 +362,7 @@ def test_waterfalls_asked_for_at_once_are_each_viewed_and_none_is_lost(
         def look(rid: str) -> None:
             together.wait()
             for _ in range(4):
-                status, w = r.call("GET", f"/api/manage/radio/receivers/{rid}/waterfall")
+                status, w = r.call("GET", f"/api/v1/receivers/{rid}/waterfall")
                 said[rid].append((status, w.get("viewing")))
                 time.sleep(0.3)
 

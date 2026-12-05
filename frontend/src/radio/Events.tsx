@@ -2,7 +2,7 @@
 // lanes and funnels: one row per band where something happened, at its band's height on the
 // scale, time running to "now" at the scale, a dot for each catch Caught lists and a diamond for
 // each alert from a kept station; where the server keeps what happened (GET
-// /api/manage/radio/events), also what was said where its words aren't kept (grey: when, not
+// /api/v1/radio/events), also what was said where its words aren't kept (grey: when, not
 // what), seen, written by a kept station (a bar) and overloaded, and the receivers' troubles along
 // the foot.
 // In the narrow list, the same rows with a small timeline each, above Caught's list. One choice

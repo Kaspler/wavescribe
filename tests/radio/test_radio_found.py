@@ -140,19 +140,17 @@ def test_the_page_saves_lists_forgets_and_checks_places(node: Running, monkeypat
     keeper._heard(Target(145_500_000, "nfm"), True, False)  # a probe heard speech there
     [m] = keeper.marks.marks.values()
     assert m.sound == ladder.Sound("speech")
-    status, got = node.call(
-        "POST", "/api/manage/radio/found", {"mhz": 433.5, "note": "a gate opener?"}
-    )
+    status, got = node.call("POST", "/api/v1/radio/found", {"mhz": 433.5, "note": "a gate opener?"})
     assert status == 200 and got["saved"]["state"] == "saved", got
     assert got["saved"]["saved"]["note"] == "a gate opener?"
-    rows = node.call("GET", "/api/manage/radio/found")[1]
+    rows = node.call("GET", "/api/v1/radio/found")[1]
     assert [r["id"] for r in rows["found"]][-1] == 145_500_000 and rows["total"] == 2
     assert rows["found"][-1]["words"] == "speech"
-    assert node.call("POST", "/api/manage/radio/found", {"mhz": "here"})[0] == 400
+    assert node.call("POST", "/api/v1/radio/found", {"mhz": "here"})[0] == 400
     # Looking again at chosen places: a look around's refusal where no receiver is free for it,
     # else the look as it takes them.
-    status, got = node.call("POST", "/api/manage/radio/found/check", {"ids": [145_500_000]})
-    assert status == 400 and got["code"] == "no_receiver", got
+    status, got = node.call("POST", "/api/v1/radio/found/check", {"ids": [145_500_000]})
+    assert status == 409 and got["code"] == "no_receiver", got
     asked = []
     monkeypatch.setattr(
         node.app.radio,
@@ -161,27 +159,27 @@ def test_the_page_saves_lists_forgets_and_checks_places(node: Running, monkeypat
     )
     status, got = node.call(
         "POST",
-        "/api/manage/radio/found/check",
+        "/api/v1/radio/found/check",
         {"ids": [145_500_000, 433_500_000], "receivers": ["a"]},
     )
-    assert (status, got) == (200, {"phase": "looking"})
+    assert (status, got) == (200, {"look": {"phase": "looking"}})
     assert asked == [([{"mhz": 145.5}, {"mhz": 433.5}], ["a"])]
     # Forgetting: the find until it is on the air again, and that it was saved.
-    status, got = node.call("DELETE", "/api/manage/radio/found/433500000")
+    status, got = node.call("DELETE", "/api/v1/radio/found/433500000")
     assert (status, got) == (200, {"forgot": 433_500_000, "what": ["saved"]})
-    status, got = node.call("DELETE", "/api/manage/radio/found/145500000")
+    status, got = node.call("DELETE", "/api/v1/radio/found/145500000")
     assert status == 200 and got["what"] == ["mark"] and m.dismissed
-    assert node.call("GET", "/api/manage/radio/found")[1]["found"] == []
-    assert node.call("DELETE", "/api/manage/radio/found/145500000")[0] == 404
+    assert node.call("GET", "/api/v1/radio/found")[1]["found"] == []
+    assert node.call("DELETE", "/api/v1/radio/found/145500000")[0] == 404
     # A place saved where something was found is listed in that find's row, and forgetting
     # the row unsaves the place where it was saved.
     keeper.marks.swept([Found(145_601_000, 8e3, 20.0, False)], 2000.0)
-    status, got = node.call("POST", "/api/manage/radio/found", {"mhz": 145.6, "name": "net"})
+    status, got = node.call("POST", "/api/v1/radio/found", {"mhz": 145.6, "name": "net"})
     assert status == 200 and (got["saved"]["id"], got["saved"]["saved"]["name"]) == (
         145_601_000,
         "net",
     ), got
-    status, got = node.call("DELETE", "/api/manage/radio/found/145600000")  # as it was saved
+    status, got = node.call("DELETE", "/api/v1/radio/found/145600000")  # as it was saved
     assert status == 200 and got == {"forgot": 145_601_000, "what": ["mark", "saved"]}, got
     assert "saved" not in node.app.radio.catalog.notes()[145_600_000]
 

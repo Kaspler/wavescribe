@@ -33,6 +33,7 @@ from wavescribe.radio import holders
 from wavescribe.radio import receiver as rc
 from wavescribe.radio.marks import Look
 from wavescribe.radio.receiver import ReceiverSession
+from wavescribe.sources import sdr
 
 LONG = 6.0  # HEARS_NOTHING_S here: looks every second
 STATION = {"kind": "wfm", "mhz": 100.4, "level": 0.02}
@@ -157,7 +158,7 @@ def test_a_gap_where_it_is_stops_the_clock() -> None:
 
 @pytest.mark.usefixtures("sky")
 def test_both_receivers_lists_say_it(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
-    """``GET /api/manage/radio`` and ``GET /api/v1/receivers``, per receiver; with no time
+    """``GET /api/v1/radio`` and ``GET /api/v1/receivers``, per receiver; with no time
     asked for, at the first empty look."""
     monkeypatch.setattr(rc, "HEARS_NOTHING_S", 0.0)
     monkeypatch.setenv("FAKE_RTL_WORLD", json.dumps({"transmitters": []}))
@@ -165,7 +166,7 @@ def test_both_receivers_lists_say_it(tmp_path: Path, monkeypatch: pytest.MonkeyP
     try:
         wait_for(lambda: r.app.running() == {"valley"})
         wait_for(lambda: r.app.radio.receivers()[0]["hears_nothing"] is not None, 15)
-        _, radio = r.call("GET", "/api/manage/radio")
+        _, radio = r.call("GET", "/api/v1/radio")
         _, listed = r.call("GET", "/api/v1/receivers")
         said = radio["receivers"][0]["hears_nothing"]
         assert set(said) == {"since"} and said["since"] > time.time() - 60
@@ -179,6 +180,15 @@ def said(r, device_id: str) -> dict | None:
     return next(d for d in r.app.radio.receivers() if d["id"] == device_id)["hears_nothing"]
 
 
+def hears_nothing(serial: str) -> dict | None:
+    """What the receiver's session holds, which the list says (``said``): cheap to read at each
+    step of the test's clock. The whole list worked out at each step made a step as slow as the
+    machine was busy, so the clock time the session needs raced the wait's real seconds."""
+    dev = sdr.find_device(serial)
+    session = dev.session if dev is not None else None
+    return session.hears_nothing if session is not None else None
+
+
 def test_a_receiver_sent_to_cover_says_it_once_its_new_window_held_nothing_long_enough(
     plug,  # noqa: F811 (the fixture, imported above)
     tmp_path: Path,
@@ -188,6 +198,7 @@ def test_a_receiver_sent_to_cover_says_it_once_its_new_window_held_nothing_long_
     cover for one that was unplugged (it has no antenna, say) says so once it has looked there
     long enough, and not before. On the app's clock, moved by the test."""
     monkeypatch.setattr(rc, "HEARS_NOTHING_S", 4.0)
+    monkeypatch.setattr(rc, "LOOK_S", 1.0)  # looks every second, as above
     monkeypatch.setenv("FAKE_RTL_WORLD", json.dumps({"transmitters": []}))
     usb = {"SIM00001": None, "SIM00002": None}
     monkeypatch.setattr(holders, "on_usb", lambda *a, **k: dict(usb))
@@ -195,14 +206,16 @@ def test_a_receiver_sent_to_cover_says_it_once_its_new_window_held_nothing_long_
     r = radio_app(tmp_path, stations(devices=(A, B)), ["valley", "hill"], clock)
     try:
         wait_for(ticking(clock, lambda: r.app.running() == {"valley", "hill"}))
-        wait_for(ticking(clock, lambda: said(r, "a") is not None), 20)  # A, in the same empty FM
+        wait_for(ticking(clock, lambda: hears_nothing("SIM00001") is not None), 20)
+        assert said(r, "a") is not None  # A, in the same empty FM
         assert said(r, "b") is None  # B is outside FM
         plug("SIM00001", "missing")
         del usb["SIM00001"]
         wait_for(ticking(clock, lambda: view(r, "valley")["written_by"] == "b"), 20)
         moved = clock()
         assert said(r, "b") is None  # it has only just arrived
-        wait_for(ticking(clock, lambda: said(r, "b") is not None), 20)
+        wait_for(ticking(clock, lambda: hears_nothing("SIM00002") is not None), 20)
+        assert said(r, "b") is not None
         assert clock() - moved >= 4.0 - 1.5  # its clock started at the move
         assert said(r, "b")["since"] >= moved - 1.5
     finally:

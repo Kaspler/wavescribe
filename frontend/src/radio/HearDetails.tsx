@@ -5,7 +5,7 @@
 // station plays as it is kept, so only its level shows. The step is the listening bar's (steps.ts),
 // the one place it is chosen. Nothing here starts sound.
 import { useEffect, useId, useRef, useState } from "react";
-import { STEP_TOPIC, stepNow } from "./steps";
+import { endWords, STEP_TOPIC, stepNow } from "./steps";
 import { Select } from "../components/ui";
 import { S } from "../lib/live";
 import { useTopics } from "../lib/store";
@@ -51,15 +51,15 @@ export function TuneFold({
   ear,
   e,
   band,
-  tick,
+  ticked,
   label,
 }: {
   ear: EarApi;
   /** What the ear plays here now. */
   e: Ear;
   band: Band | null;
-  /** The person's tick, where its kind asks first; null where it doesn't ask. */
-  tick: boolean | null;
+  /** The kind of radio whose sentence the person ticked, where its kind asks first, else null. */
+  ticked: string | null;
   /** It in the page's words, for what plays. */
   label: string;
 }) {
@@ -78,7 +78,7 @@ export function TuneFold({
     void ear.retune({
       mhz: e.mhz,
       mode: md,
-      acknowledge: tick === true,
+      acknowledge: ticked,
       // the squelch only once chosen here; then it goes with each ask while it is heard this way
       ...squelchAsk(e.mhz, md, o),
       label,
@@ -269,7 +269,7 @@ export function useStepKeys({
       : arrowStep(mhz, dir * (k.shiftKey ? 10 : 1), stepNow(band, mode), band, mode, reach);
     if (k.altKey) k.preventDefault();
     if (to == null) {
-      if (k.altKey) say(`No signal further ${dir > 0 ? "up" : "down"} in the receivers' windows.`);
+      if (k.altKey) say(endWords(dir, { jump: true }));
       return;
     }
     k.preventDefault();
@@ -293,7 +293,7 @@ export function useStepKeys({
       void send({
         mhz: to,
         mode: md,
-        acknowledge: false,
+        acknowledge: null,
         ...squelchStep(mhz, to, md),
         label: earLabel(hit?.name ?? null, f),
       });

@@ -5,6 +5,7 @@ and where a window lands."""
 from __future__ import annotations
 
 from wavescribe.config import SdrDevice
+from wavescribe.radio.bandplan import device_gain
 
 RATE = 2_400_000
 
@@ -15,6 +16,9 @@ class Dongle:
     def __init__(self, center_hz: int) -> None:
         self.config = SdrDevice("a", "SIM00001", center_hz, 20.0)
         self.load = 0.0
+
+    def gain_now(self) -> tuple[float, str | None]:
+        return device_gain(self.config)  # never stepped down
 
     def attach(self, _consumer: object) -> None: ...
 

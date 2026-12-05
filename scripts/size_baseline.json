@@ -15,7 +15,7 @@
     "frontend/src/radio/CaughtList.tsx": 607,
     "frontend/src/radio/Events.tsx": 1037,
     "frontend/src/radio/Lane.tsx": 839,
-    "frontend/src/radio/List.tsx": 1216,
+    "frontend/src/radio/List.tsx": 1131,
     "frontend/src/radio/Map.tsx": 1431,
     "frontend/src/radio/Panel.tsx": 1151,
     "frontend/src/radio/Screen.tsx": 1591,
@@ -70,7 +70,7 @@
     "src/wavescribe/radio/look.py": 1237,
     "src/wavescribe/radio/marking.py": 1058,
     "src/wavescribe/radio/marks.py": 815,
-    "src/wavescribe/radio/plan.py": 1273,
+    "src/wavescribe/radio/plan.py": 1260,
     "src/wavescribe/radio/receiver.py": 708,
     "src/wavescribe/radio/scan.py": 1611,
     "src/wavescribe/radio/service.py": 3087,
@@ -82,27 +82,27 @@
     "src/wavescribe/sources/sdr.py": 1332,
     "src/wavescribe/store.py": 2458,
     "src/wavescribe/system.py": 679,
-    "src/wavescribe/web/api.py": 1088,
+    "src/wavescribe/web/api.py": 783,
     "src/wavescribe/web/feed.py": 1049,
-    "src/wavescribe/web/server.py": 2303,
+    "src/wavescribe/web/server.py": 2271,
     "src/wavescribe/web/v1/core.py": 831,
     "src/wavescribe/web/v1/heard.py": 864,
     "src/wavescribe/web/v1/radio.py": 2879,
-    "src/wavescribe/web/v1/settings.py": 1078,
+    "src/wavescribe/web/v1/settings.py": 1067,
     "src/wavescribe/web/v1/table.py": 845,
     "tests/alerts/test_alerts.py": 1050,
     "tests/alerts/test_digest.py": 1369,
     "tests/alerts/test_notify.py": 728,
     "tests/alerts/test_outbox.py": 669,
     "tests/alerts/test_outside.py": 2080,
-    "tests/core/test_app.py": 1806,
+    "tests/core/test_app.py": 1804,
     "tests/pipeline/test_llm_turns.py": 677,
     "tests/pipeline/test_pipeline.py": 1068,
     "tests/radio/test_radio_antennas.py": 630,
     "tests/radio/test_radio_cli.py": 644,
     "tests/radio/test_radio_dropouts.py": 880,
-    "tests/radio/test_radio_look.py": 902,
-    "tests/radio/test_radio_plan.py": 865,
+    "tests/radio/test_radio_look.py": 900,
+    "tests/radio/test_radio_plan.py": 862,
     "tests/radio/test_radio_probe.py": 710,
     "tests/radio/test_radio_watch.py": 759,
     "tests/setup/test_catalog_models.py": 893,
@@ -112,21 +112,20 @@
     "tests/setup/test_modelfetch.py": 674,
     "tests/setup/test_models_plan.py": 870,
     "tests/setup/test_setup.py": 778,
-    "tests/setup/test_terms.py": 618,
     "tests/story_fixture.py": 993,
     "tests/tooling/test_commit_checks.py": 769,
     "tests/web/test_agent.py": 828,
-    "tests/web/test_api_v1.py": 1114,
+    "tests/web/test_api_v1.py": 1094,
     "tests/web/test_v1_radio_withheld.py": 1494,
     "tests/web/test_v1_withheld_everywhere.py": 1175
   },
   "functions": {
     "frontend/src/App.tsx": {
       "App": 207,
-      "Shortcuts": 154
+      "Shortcuts": 112
     },
     "frontend/src/components/NowPlaying.tsx": {
-      "NowPlaying": 619
+      "NowPlaying": 541
     },
     "frontend/src/components/playingBar.ts": {
       "viewOf": 201
@@ -248,19 +247,19 @@
       "useStepKeys": 98
     },
     "frontend/src/radio/Lane.tsx": {
-      "Lane": 724
+      "Lane": 695
     },
     "frontend/src/radio/List.tsx": {
       "AtSection": 236,
-      "LocalList": 453,
-      "LocalRows": 155
+      "LocalList": 446,
+      "LocalRows": 140
     },
     "frontend/src/radio/LookAround.tsx": {
       "LookChooser": 116,
       "LookHead": 198
     },
     "frontend/src/radio/Map.tsx": {
-      "Dial": 1159,
+      "Dial": 1052,
       "Dial.(anonymous)": 118
     },
     "frontend/src/radio/NoReceiver.tsx": {
@@ -291,14 +290,14 @@
       "StretchSpectrum": 132
     },
     "frontend/src/radio/WatchPanel.tsx": {
-      "WatchBand": 252
+      "WatchBand": 245
     },
     "frontend/src/radio/data.ts": {
       "waterfallSource": 94
     },
     "frontend/src/radio/ear.ts": {
       "earActions": 127,
-      "hearView": 121
+      "hearView": 116
     },
     "frontend/src/radio/rxitems.ts": {
       "rxMenuItems": 192
@@ -388,7 +387,7 @@
       "Row": 92
     },
     "frontend/src/shell/KeepDialog.tsx": {
-      "KeepForm": 482,
+      "KeepForm": 479,
       "Opening": 137
     },
     "frontend/src/shell/StationCard.tsx": {
@@ -533,7 +532,7 @@
       "MarkKeeper.view": 106
     },
     "src/wavescribe/radio/plan.py": {
-      "keep": 164
+      "keep": 152
     },
     "src/wavescribe/radio/scan.py": {
       "find_signals": 92,
@@ -558,7 +557,7 @@
       "effective_config": 94
     },
     "src/wavescribe/sources/sdr.py": {
-      "RtlSdrDevice._run_once": 146
+      "RtlSdrDevice._run_once": 134
     },
     "src/wavescribe/sources/stream.py": {
       "StreamSource._run_once": 110
@@ -629,7 +628,7 @@
     "tests/web/test_v1_withheld_everywhere.py": {
       "refused_alike": 119,
       "test_no_answer_places_a_kind_of_radio_the_token_is_not_given": 123,
-      "walk": 81
+      "walk": 78
     }
   }
 }

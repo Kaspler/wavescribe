@@ -67,7 +67,6 @@ def _probe(call: Call) -> Any:
     name="list_remote_stations",
     scope="control",
     tag="find",
-    covers=(),
     summary="Another Wavescribe's stations, to add one of them",
     body=obj(
         ["url"],
@@ -89,7 +88,6 @@ def _remote_probe(call: Call) -> Any:
     name="read_playlist",
     scope="control",
     tag="find",
-    covers=(),
     summary="The addresses in a playlist (M3U or PLS)",
     body=obj(
         (),

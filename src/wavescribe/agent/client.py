@@ -1,7 +1,6 @@
 # SPDX-License-Identifier: Apache-2.0
-"""A running Wavescribe from another program's side: requests to the feed (docs/FEED.md), to
-the control centre and to the API (docs/API.md), and ``wavescribe follow``, the live feed as
-JSON lines.
+"""A running Wavescribe from another program's side: requests to the feed (docs/FEED.md) and
+to the API (docs/API.md), and ``wavescribe follow``, the live feed as JSON lines.
 
 Requests never go through a proxy. The server takes a request that came through one for
 another machine's (``Handler._is_local``), so a proxy set for the whole Mac would make this
@@ -129,18 +128,18 @@ class Client:
             return json.loads(resp.read())
 
     def manage(self, path: str) -> Any:
-        """A read of the control centre (``/api/manage``), which needs the page's header on
-        every request, as the page sends it: some of its reads open a receiver."""
+        """A read with the page's header, as the page makes it (``/api/v1`` as the person on
+        this machine): some reads open a receiver, so no other website may make them."""
         with self.open("GET", path, control=True) as resp:
             return json.loads(resp.read())
 
     def post(self, path: str, body: Any) -> Any:
-        """A change through the control centre (``/api/manage``), as the page makes it."""
+        """A change with the page's header, as the page makes it."""
         with self.open("POST", path, body=body, control=True) as resp:
             return json.loads(resp.read())
 
     def change(self, method: str, path: str, body: Any = None) -> Any:
-        """A change through the control centre with another verb (DELETE)."""
+        """A change with another verb (DELETE), as the page makes it."""
         with self.open(method, path, body=body, control=True) as resp:
             return json.loads(resp.read())
 

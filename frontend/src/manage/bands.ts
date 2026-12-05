@@ -2,7 +2,7 @@
 // one set of names the page calls bands by, and how a frequency is written. What a band is, when
 // it's busy and what it takes to receive is said in one place only: radio/guide.ts.
 
-/** A band of the plan for the chosen region, as `/api/manage/radio` sends it. */
+/** A band of the plan for the chosen region, as `/api/v1/radio` sends it. */
 export interface Band {
   id: string;
   name: string;

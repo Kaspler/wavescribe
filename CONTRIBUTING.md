@@ -136,12 +136,14 @@ threads take their jobs from, and the order the LLM's work is taken in):
     *hand tuner*: a receiver tuned by hand, heard and never written down, `/api/v1/radio/hand`),
     `hearing.py` (what the ear hears, in words: clear, weak or noise), `views.py` (a receiver's
     waterfall, and a free receiver opened while someone looks at it)
-  - Receivers and antennas: `antennas.toml` and `antennas.py` (the kinds of antenna, the ones the
-    person has and which receiver each feeds), `reach.py` (how likely each band is with that
+  - Receivers and antennas: `antennas.toml` and `antennas.py` (the kinds of antenna, the ones
+    the person has and which receiver each feeds), `reach.py` (how likely each band is with that
     antenna where it stands), `check.py` (Check my setup: one receiver, from its USB cable to
-    its antenna), `watch.py` (a *watch*: a station that listens to every channel in one
-    receiver's window and keeps whatever is said), `words.py` (how messages name receivers,
-    never by a whole serial), `achievements.toml` and `achievements.py` (a few small firsts)
+    its antenna), `gain_step.py` (a receiver overloading through its upconverter steps its gain
+    down by itself, one step of its tuner's table at a time), `watch.py` (a *watch*: a station
+    that listens to every channel in one receiver's window and keeps whatever is said),
+    `words.py` (how messages name receivers, never by a whole serial), `achievements.toml` and
+    `achievements.py` (a few small firsts)
   - Ways in: `service.py` (the Radio screen's parts in `serve`: scans, the heard list, and a
     frequency made a station), `cli.py` (`wavescribe radio`) and `watch_cli.py` (its `watch`,
     `catches` and `note`)
@@ -246,12 +248,12 @@ Some older code differs: follow these anyway, and leave what you touch closer to
   with the person's sentence, a snake_case `code` and any fields:
   `raise ChangeError(f"There is no antenna {antenna_id!r}.", "unknown_antenna")`. Callers branch
   on `code`, never on the words.
-- New HTTP work goes on `/api/v1` only; `/api/manage` (`web/api.py`) takes no new routes. A
-  route is declared once with `@route` in its area's `web/v1/` module, its codes in `refusals=`
-  and docs/API.md. `table.py` answers a `Refusal` 409 with `{"error": …, "code": …, …fields}`,
-  `NotFound` 404, and an unexpected exception 500 with the code `internal` and a plain sentence,
-  its cause logged, never dressed as 400; `web/unexpected.py` decides that answer for both
-  routers and the server, and for the agent tools.
+- New HTTP work goes on `/api/v1`. A route is declared once with `@route` in its area's
+  `web/v1/` module, its codes in `refusals=` and docs/API.md. `table.py` answers a `Refusal` 409
+  with `{"error": …, "code": …, …fields}`, `NotFound` 404, and an unexpected exception 500 with
+  the code `internal` and a plain sentence, its cause logged, never dressed as 400;
+  `web/unexpected.py` decides that answer for the router and the server, and for the agent
+  tools.
   `Refused(status, code, sentence)` is for what the request gets wrong (400, 401, 403, 413, 429).
 - A sentence a person reads gives one plain cause, what is kept, and what to do: "Couldn't
   download the model: the connection dropped. What arrived is kept; download again to go on."
@@ -274,6 +276,12 @@ read its source text. Patching or setting a private name and reading the page's 
 counted (see *Counted older faults* below); a new test does none of them, and one that is
 changed loses them where it can.
 
+A matrix test (every tuner by every band, every kind of radio by every act) keeps its expected
+rows in a text file beside it, one row per line, and a plain run only reads them.
+`WAVESCRIBE_REGEN_MATRIX=1` rewrites them from the code (tests/support/matrix.py); use it only
+in a commit that changes nothing else, so each row that moves is seen on its own. Rows chosen
+by hand, each with its reason beside it, are never rewritten: one that moves is changed by hand.
+
 The page is tested four ways, none of them reading its source: what a `.ts` module exports (an
 area's `words.ts`, a module in `lib/`); a hook, mounted by `frontend/tests/mount.mjs`; a
 component, drawn once to its markup by `frontend/tests/render.mjs` and read narrowly (an element,
@@ -283,7 +291,7 @@ needs a click, an effect or a real layout, a browser flow in `frontend/flows/`, 
 - A test's name says what holds, in about 70 characters:
   `test_a_stronger_neighbour_station_is_rejected`; on the page,
   `test("a band is called by its everyday name", …)`.
-- New tests call `/api/v1`, not `/api/manage`.
+- New tests call `/api/v1`.
 - Fakes over mocks: a stand-in for the outside thing (the `rtl_sdr` process, a translator), not
   `unittest.mock`.
 - A test doesn't sleep: it waits on a condition or takes a clock it is given. One that can pass
@@ -391,8 +399,7 @@ does the job elsewhere and one that doesn't.
   description; on this machine it needs no token. Its types in `lib/api-types.ts` are made by
   `python3 scripts/openapi_types.py`, never edited by hand, and run again when the API changes.
   A refusal is an `ApiError` with `code`, `status` and `data`, and the page branches on `code`;
-  one for the terms of use opens their panel by itself. What hasn't moved yet still goes
-  through `request()` (`get`, `post`, `del` for paths under /api/manage).
+  one for the terms of use opens their panel by itself.
 - New server data is held with `usePoll` (`lib/poll.ts`); what the events stream pushes
   lives in `lib/live.ts`, read with `useTopics` (`lib/store.ts`).
 - What an area says lives in its `words.ts` (the reading view's `strings.ts`): pure functions,
@@ -553,8 +560,9 @@ Every pull request runs the same checks on GitHub, each job its steps of `script
 - the rules for new code, over everything the push or pull request adds
   (`check_new_code.py --base <rev>`, in the page's job, where its parser is installed);
 - the commands in docs/FEATURES.md;
-- the Mac app's shell: its format (swift-format from Xcode 27.1, skipped with a warning on a
-  runner without it), a build as the app build makes it, and `swift test` on it.
+- the Mac app's shell: its format (swift-format from Xcode 27.1, on GitHub's `xcode-27` runner;
+  skipped with a warning on a runner without it), a build as the app build makes it, and
+  `swift test` on it.
 
 Each night the tests marked `slow` run on their own (`.github/workflows/nightly.yml`). The same
 night the page flows run: the terms and the first run, Settings, the Radio tab and the feed on

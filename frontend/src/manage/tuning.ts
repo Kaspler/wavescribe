@@ -50,7 +50,7 @@ export const stepLabel = (s: Step): string =>
 /** Where a raster starts. The band's own raster counts from its first channel where it lists
  * them (PMR446's 12.5 kHz from 446.00625), else from its start (the airband's 8.33 kHz from
  * 118 MHz); any other from 0 Hz (100 kHz steps land on 98.6, 98.7…). */
-const origin = (band: StepBand | null | undefined, stepKhz: number) =>
+export const stepOrigin = (band: StepBand | null | undefined, stepKhz: number) =>
   !band?.step_khz || Math.abs(band.step_khz - stepKhz) >= 0.01
     ? 0
     : (band.channels_mhz?.[0] ?? band.start_mhz);
@@ -93,7 +93,7 @@ export function stepFrom(
   if (step === "channels" && hasChannels(band)) return nextChannel(band.channels_mhz, mhz, n);
   const khz = typeof step === "number" ? step : band?.step_khz || USUAL_KHZ.nfm;
   const s = khz / 1000,
-    o = origin(band, khz);
+    o = stepOrigin(band, khz);
   const on = (x: number, every: number) => Math.abs(x - Math.round(x / every) * every) < SAME_MHZ;
   const i = (mhz - o) / s;
   const half = s / 2; // counted in whole points, so that 8.33 kHz steps don't drift

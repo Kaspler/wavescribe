@@ -28,7 +28,7 @@ export interface HearPanel {
   /** The frequency in words ("146.100") and its name, if any. */
   f: string;
   name: string | null;
-  /** The kind's question: the server's sentence and the kind's warning. */
+  /** The kind's question: the server's sentence, the kind's warning, and the kind it asks for. */
   tick: { says: string; warning: string | null; kind: string | null } | null;
   wouldStop: WouldStop | null;
   looking: (Looking & { what: "looking around" | "scanning" }) | null;
@@ -83,7 +83,11 @@ export async function hearByRules(
   if (!r) return true;
   const tick =
     r.code === "acknowledge"
-      ? { says: r.says || r.message, warning: pre.warning ?? null, kind: req.kind ?? null }
+      ? {
+          says: r.says || r.message,
+          warning: pre.warning ?? null,
+          kind: r.kind ?? req.kind ?? null,
+        }
       : null;
   const looking = r.looking ? { ...r.looking, what: "looking around" as const } : null;
   if (tick || r.wouldStop || looking) {
@@ -148,7 +152,8 @@ function openPanel(
       if (o.always) d.remember("always");
       const again: HearReq = {
         ...req,
-        acknowledge: req.acknowledge || o.acknowledge,
+        // a tick confirms only the kind whose sentence it was shown with
+        acknowledge: o.acknowledge ? (tick?.kind ?? null) : req.acknowledge,
         take: req.take || o.take,
         stopLook: o.stopLook,
       };

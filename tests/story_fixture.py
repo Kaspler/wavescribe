@@ -859,10 +859,10 @@ def earlier_look(fixture: Fixture, timeout: float = 180) -> None:
     """A look around before the scene, over the groups it names, so its finds are there."""
     if fixture.story.look_groups is None:
         return
-    _call(fixture.url + "api/manage/radio/look", "POST", {"groups": fixture.story.look_groups})
+    _call(fixture.url + "api/v1/radio/look", "POST", {"groups": fixture.story.look_groups})
     deadline = time.monotonic() + timeout
     while time.monotonic() < deadline:
-        look = _call(fixture.url + "api/manage/radio/look")["look"] or {}
+        look = _call(fixture.url + "api/v1/radio/look")["look"] or {}
         if look.get("phase") == "error":
             raise RuntimeError(f"the look before the scene failed: {look.get('error')}")
         if look.get("phase") not in ("looking", "waiting"):

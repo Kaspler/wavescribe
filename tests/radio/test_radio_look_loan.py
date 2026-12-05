@@ -23,9 +23,9 @@ from wavescribe.sources import sdr
 
 pytestmark = pytest.mark.usefixtures("sky")  # the stand-in rtl_sdr, from test_radio_keeper
 
-EAR = "/api/manage/ear"
-MOVE = "/api/manage/receivers/a/move"
-LOAN = "/api/manage/receivers/a/loan"
+EAR = "/api/v1/radio/ear"
+MOVE = "/api/v1/receivers/a/move"
+LOAN = "/api/v1/receivers/a/loan"
 
 
 def look(r: Running, mhz: float = 145.0, status: int = 200, **body: object) -> dict:
@@ -66,7 +66,7 @@ def test_looking_elsewhere_asks_first_then_lends_and_sends_back(tmp_path: Path) 
     r = radio_app(tmp_path, stations(), ["valley"])
     try:
         wait_for(lambda: r.app.running() == {"valley"})
-        err = look(r, status=400)
+        err = look(r, status=409)
         assert err["code"] == "would_stop" and err["receiver"] == "a"
         assert (err["stations"], err["watches"], err["alerts"]) == (["Valley"], [], True)
         assert err["error"] == (
@@ -75,7 +75,7 @@ def test_looking_elsewhere_asks_first_then_lends_and_sends_back(tmp_path: Path) 
             "look where it is now."
         )
         assert r.app.running() == {"valley"} and centre() == 92_000_000
-        assert look(r, 2000.0, status=400)["code"] == "not_reached"
+        assert look(r, 2000.0, status=409)["code"] == "not_reached"
         lent(r)
         assert loan(r)["for"] == "look" and r.app.keeper.held_by("a") == ears.LOOK_BY
         status, err = r.call("POST", MOVE, {"center_mhz": 100.0})  # an ordinary move waits
@@ -85,7 +85,7 @@ def test_looking_elsewhere_asks_first_then_lends_and_sends_back(tmp_path: Path) 
         assert r.call("DELETE", LOAN) == (200, {"receiver": "a", "loan": None})
         back(r)
         status, err = r.call("DELETE", LOAN)
-        assert (status, err["code"]) == (400, "no_loan")
+        assert (status, err["code"]) == (409, "no_loan")
     finally:
         r.close()
 
@@ -95,10 +95,10 @@ def test_a_receiver_that_runs_nothing_is_lent_without_asking(tmp_path: Path) -> 
     try:
         wait_for(lambda: r.app.running() == {"valley"})
         status, got = r.call(
-            "POST", "/api/manage/receivers/b/move", {"center_mhz": 430.0, "look": True}
+            "POST", "/api/v1/receivers/b/move", {"center_mhz": 430.0, "look": True}
         )
         assert status == 200 and got["loan"]["paused"] == [] and centre("SIM00002") == 430_000_000
-        assert r.call("DELETE", "/api/manage/receivers/b/loan")[0] == 200
+        assert r.call("DELETE", "/api/v1/receivers/b/loan")[0] == 200
         wait_for(lambda: sdr.find_device("SIM00002") is None)
         assert r.app.running() == {"valley"}
     finally:
@@ -173,7 +173,7 @@ def test_keep_it_here_makes_the_look_a_move(tmp_path: Path) -> None:
         assert r.app.config.devices[0].center_hz == 145_000_000 and loan(r) is None
         assert r.app.keeper.held_by("a") is None and "valley" in r.app.keeper.on
         status, err = r.call("POST", f"{LOAN}/keep", {})
-        assert (status, err["code"]) == (400, "no_loan")
+        assert (status, err["code"]) == (409, "no_loan")
     finally:
         r.close()
 
@@ -257,7 +257,7 @@ def test_every_view_of_a_lent_receiver_says_where_it_is_now_and_where_it_is_save
         def views() -> list[dict]:
             return [
                 next(x for x in r.app.radio.receivers() if x["id"] == "a"),
-                r.call("GET", "/api/manage/radio")[1]["receivers"][0],
+                r.call("GET", "/api/v1/radio")[1]["receivers"][0],
                 r.call("GET", "/api/v1/receivers")[1]["devices"][0],
                 call(r, "GET", "/receivers/a", every)[1],  # a token given every kind
             ]

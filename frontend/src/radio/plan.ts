@@ -1,8 +1,8 @@
-// What you can follow from here (GET /api/manage/radio/plan, radio/plan.py on the server): what
+// What you can follow from here (GET /api/v1/radio/plan, radio/plan.py on the server): what
 // the last look around found, a plan for the receivers, and what else they and this Mac could
 // carry, each part in the server's own words. The page works nothing out and words nothing of the
 // plan itself: a tick asks the server for the plan of that choice, and Start sends it back
-// (POST /api/manage/radio/plan). Here: the answer read, the rows of the sheet as the first plan
+// (POST /api/v1/radio/plan). Here: the answer read, the rows of the sheet as the first plan
 // sorts them (they stay where they are while ticks change), and what a row says now.
 import type { KindOffer } from "../lib/kinds";
 import { type Rules, UNLISTED } from "./offers";
@@ -293,7 +293,7 @@ export function rowOf(
 }
 
 /** The ticks as a query: `none` for nothing chosen, since an empty `finds` asks for the proposal. */
-export const findsQuery = (ids: readonly string[]) => (ids.length ? ids.join(",") : "none");
+export const findsQuery = (ids: readonly string[]) => (ids.length ? [...ids] : ["none"]);
 
 /** Start as it stands: the server's words while something would be followed; else why not, in
  * sight beside it. */

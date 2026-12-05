@@ -41,7 +41,7 @@ from wavescribe.store import Store
 
 pytestmark = pytest.mark.usefixtures("sky")  # the stand-in rtl_sdr, from test_radio_keeper
 
-URL = "/api/manage/radio/marks"
+URL = "/api/v1/radio/marks"
 DAY = 86_400.0
 
 
@@ -151,7 +151,7 @@ def test_a_station_that_leaves_is_a_ghost_and_forgetting_it_hides_it_until_it_is
         assert status == 404 and "999999" in err["error"]
         # On the air again (the stand-in starts its world afresh where the receiver moves):
         # back, and shown again.
-        status, _ = r.call("POST", "/api/manage/receivers/a/move", {"center_mhz": 92.1})
+        status, _ = r.call("POST", "/api/v1/receivers/a/move", {"center_mhz": 92.1})
         assert status == 200
         until(lambda: (at(marks(r), 92.9) or {}).get("state") == "here")
         assert at(marks(r), 92.9)["id"] == hill["id"]
@@ -192,7 +192,7 @@ def test_each_mark_climbs_its_ladder_and_ignoring_one_only_stops_new(
         assert (status, got) == (200, {"id": hill["id"], "ignored": False})
         status, v, _ = call(r, "GET", "/radio/marks?lo=90&hi=95", control)
         assert status == 200 and all("ladder" in m for m in v["marks"])
-        heard = r.call("GET", "/api/manage/radio")[1]["heard"]
+        heard = r.call("GET", "/api/v1/radio")[1]["heard"]
         assert all(h["ladder"]["rungs"][0]["n"] == 1 for h in heard)
     finally:
         r.close()

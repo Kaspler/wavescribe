@@ -32,7 +32,7 @@ def test_a_narrow_channel_with_nothing_found_there_is_named_to_the_hertz(node: R
     status, data, _ = call(node, "POST", "/radio/found/check", control, body=body)
     assert status == 404 and data["code"] == "not_found" and NARROW in data["error"], data
     # The page's own routes, the only way to theirs, say it alike.
-    status, data = node.call("DELETE", f"/api/manage/radio/found/{NARROW_HZ}")
+    status, data = node.call("DELETE", f"/api/v1/radio/found/{NARROW_HZ}")
     assert status == 404 and NARROW in data["error"], data
-    status, data = node.call("POST", "/api/manage/radio/found/check", body)
+    status, data = node.call("POST", "/api/v1/radio/found/check", body)
     assert status == 404 and NARROW in data["error"], data

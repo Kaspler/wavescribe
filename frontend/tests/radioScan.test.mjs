@@ -225,14 +225,14 @@ const V1_SCAN = "/api/v1/radio/ear/scan";
 async function acted(script, f, playing = false) {
   let m = { ...EAR0, missing: false };
   const asked = [];
-  const call = async (method, path, body) => {
+  const call = async (method, path, { body } = {}) => {
     asked.push([method, path, body]);
     const r = script[`${method} ${path}`];
     if (r instanceof Error) throw r;
     return r;
   };
   // Hear whoever talks as its own request, by its /api/v1 path
-  const client = earClient(call, (body) => call("POST", V1_SCAN, body));
+  const client = earClient(call, (body) => call("POST", V1_SCAN, { body }));
   const p = stand(playing);
   await f(
     earActions(client, p, (e) => {
@@ -353,7 +353,10 @@ test("a refusal is the band's: the tick asked for, or where a receiver could go;
 test("Stay ends the going round on the channel it is on; Skip and Don't skip ask for one channel", async () => {
   const single = { ...SCAN, scan: null, skipped: null };
   const r = await acted(
-    { "DELETE /ear/scan": { ear: single }, "POST /ear/scan/lockout": { ear: SCAN } },
+    {
+      [`DELETE ${V1_SCAN}`]: { ear: single },
+      [`POST ${V1_SCAN}/lockout`]: { ear: SCAN },
+    },
     async (a) => {
       await a.skip(446.08125, true);
       await a.skip(446.08125, false);
@@ -361,9 +364,9 @@ test("Stay ends the going round on the channel it is on; Skip and Don't skip ask
     },
   );
   assert.deepEqual(r.asked, [
-    ["POST", "/ear/scan/lockout", { mhz: 446.08125, on: true }],
-    ["POST", "/ear/scan/lockout", { mhz: 446.08125, on: false }],
-    ["DELETE", "/ear/scan", undefined],
+    ["POST", `${V1_SCAN}/lockout`, { mhz: 446.08125, on: true }],
+    ["POST", `${V1_SCAN}/lockout`, { mhz: 446.08125, on: false }],
+    ["DELETE", V1_SCAN, undefined],
   ]);
   assert.equal(r.m.ear.scan, null);
   assert.equal(r.m.ear.mhz, 446.03125);
@@ -475,7 +478,10 @@ test("a band to watch, and who watches what, for Caught", () => {
   const p = src("radio/BandActs.tsx");
   // started and stopped in the band's view, with the panel Find had
   assert.match(p, /<WatchBand\s+band=\{b\}/);
-  assert.match(p, /post\(`\/stations\/\$\{encodeURIComponent\(watched\.id\)\}\/stop`\)/);
+  assert.match(
+    p,
+    /v1\("POST", "\/api\/v1\/stations\/\{id\}\/stop", \{ params: \{ id: watched\.id \} \}\)/,
+  );
 });
 
 // What each kind of radio keeps as the server ships it; the person can change every one.
@@ -603,12 +609,7 @@ test("where the kind of radio asks first, Watch waits for the same tick as Hear 
   assert.doesNotMatch(p, /setOk\(true\)/);
   // the panel goes by it and doesn't ask again; another kind the server names is asked there
   assert.match(p, /acked=\{p\.acked\}/);
-  assert.match(
-    w,
-    /const outside = acked !== undefined && ackFor === band\.privacy,\s+ticked = outside \? acked : ack;/,
-  );
   assert.match(w, /\{ackFor && !outside && says && \(/);
-  assert.match(w, /acknowledge: ackFor/);
   // shown again for another band, the tick is asked again
   assert.match(src("radio/Panel.tsx"), /<BandActs\s+key=\{b\.id\}/);
 });

@@ -54,12 +54,12 @@ def test_a_fault_of_its_own_is_a_logged_500_with_a_plain_sentence(
     with caplog.at_level(logging.INFO):
         status, data, _ = call(node, "GET", "/status", token(node, "read"))
         wait_for(lambda: audited(caplog, "GET /api/v1/status 500"))
-        page = node.call("GET", "/api/manage/status")  # the page's own router answers alike
+        page = node.call("GET", "/api/v1/health")  # the page's own router answers alike
         rest = node.call("GET", "/api/hello")  # and so does the server for the rest
     assert status == 500 and data["code"] == "internal", data
     assert "ghost" not in data["error"] and type(error).__name__ not in data["error"]
     assert page == rest == (500, data)
-    for route in ("/api/v1/status", "/api/manage/status", "/api/hello"):
+    for route in ("/api/v1/status", "/api/v1/health", "/api/hello"):
         [record] = failed(caplog, route)
         assert record.levelno == logging.ERROR and record.exc_info[1] is error
 

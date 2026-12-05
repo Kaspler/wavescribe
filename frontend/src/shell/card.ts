@@ -3,7 +3,7 @@
 // Plain functions of the station, so they can be tested without a page.
 
 /** What the card is told of a station: the reading page's fields, and on the Wavescribe machine
- * the fields the stations view adds (GET /api/manage/stations). Every field may be missing. */
+ * the fields the stations view adds (GET /api/v1/stations). Every field may be missing. */
 import type { KindNames } from "../lib/kinds";
 export interface CardStation {
   id: string;

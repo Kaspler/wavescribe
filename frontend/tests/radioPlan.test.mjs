@@ -322,8 +322,8 @@ test("Start in the server's words; else why not, beside it; none ticked asks wit
     hint: "Tick at least one.",
   });
   assert.equal(startOf(none, 1).hint, "None of those ticked has a receiver now: each says why.");
-  assert.equal(findsQuery(["a1", "a3"]), "a1,a3");
-  assert.equal(findsQuery([]), "none", "an empty finds would ask for the proposal");
+  assert.deepEqual(findsQuery(["a1", "a3"]), ["a1", "a3"]);
+  assert.deepEqual(findsQuery([]), ["none"], "an empty finds would ask for the proposal");
 });
 
 test("kinds that ask first: each ticked kind once, in the order ticked, only while listening to it isn't confirmed", () => {

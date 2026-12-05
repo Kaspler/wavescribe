@@ -61,7 +61,7 @@ def node(tmp_path: Path, monkeypatch: pytest.MonkeyPatch):
 
 
 def radio(r: Running) -> dict:
-    status, view = r.call("GET", "/api/manage/radio")
+    status, view = r.call("GET", "/api/v1/radio")
     assert status == 200, view
     return view
 

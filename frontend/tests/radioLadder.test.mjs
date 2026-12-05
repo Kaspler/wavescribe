@@ -309,19 +309,11 @@ test("the find's panel draws only the server's words, the same for every kind of
     panel,
     /data-act="unignore"\s+onClick=\{\(\) => void ignore\(false\)\}\s*>\s*Stop ignoring it\s*<\/button>/,
   );
-  assert.match(
-    src("radio/data.ts"),
-    /on\s+\? await api<\{ ignored\?: unknown \}>\("POST", `\/radio\/marks\/\$\{id\}\/ignore`, \{\}\)\s+: await api<\{ ignored\?: unknown \}>\("DELETE", `\/radio\/marks\/\$\{id\}\/ignore`\)/,
-  );
   // the other finds lately, never a kept station's place; a click only shows
   assert.match(panel, /\{lad && !k && \(/);
   assert.match(panel, /onShow=\{\(id, mhz\) => p\.onSel\(\{ t: "mark", id, mhz \}\)\}/);
   // lanes and the heard list carry the ladder
   assert.match(src("radio/Screen.tsx"), /name: heardName\(h\),\s+ladder: h\.ladder,?\s+\}\)\);/);
-  assert.match(
-    src("radio/data.ts"),
-    /heard: \(v\.heard \|\| \[\]\)\.map\(\(h: Heard & \{ ladder\?: unknown \}\) => \(\{\s+\.\.\.h,\s+ladder: ladderOf\(h\.ladder\),?\s+\}\)\),/,
-  );
 });
 
 test("Stay here says what it does; a heading the page focuses shows no ring; the band's rows take the ladder's words", () => {

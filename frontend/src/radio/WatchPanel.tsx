@@ -11,13 +11,14 @@ import { S } from "../lib/live";
 import { waitsForTerms } from "../lib/waitsForTerms";
 import { ActButton, Button, toast, useTold } from "../components/ui";
 import { addedToast } from "../manage/added";
-import { type Any, ApiError, post } from "../lib/http";
+import { type Any, ApiError, v1 } from "../lib/http";
 import { andWords } from "../lib/words";
 import { type Band, bandName } from "../manage/bands";
 import { windowWords } from "../manage/catches";
 import { Refusal } from "../manage/Refusal";
-import { type Refused, refused } from "../manage/refusals";
+import { type Refused, refused, shownRefusal } from "../manage/refusals";
 import { rxName } from "../manage/Receivers";
+import { addWatch, watchTick } from "./addWatch";
 import { ListenTick } from "./need";
 
 let known: Promise<boolean> | null = null;
@@ -66,6 +67,14 @@ interface Want {
   dev: string;
   spec: string | [number, number];
 }
+
+/** A watch kept already, started again; `retune` says yes to moving its receiver. */
+const startAgain = (id: string, retune: boolean) =>
+  v1("POST", "/api/v1/stations/{id}/start", { params: { id }, body: { retune } });
+
+/** A watch switched off on the page, switched on again. */
+const switchOn = (id: string) =>
+  v1("POST", "/api/v1/stations/{id}", { params: { id }, body: { disabled: null } });
 
 /** The second action on a band whose channels talk now and then: watch it with a receiver.
  * Asks for the confirmation the kind of radio needs (unless it was asked outside the panel:
@@ -122,8 +131,7 @@ export function WatchBand({
   const [ackFor, setAckFor] = useState<string | null>(needsAck || acked ? band.privacy : null);
   const [says, setSays] = useState<string | null>(null);
   // the band's own kind, ticked outside; another kind the server names is asked here
-  const outside = acked !== undefined && ackFor === band.privacy,
-    ticked = outside ? acked : ack;
+  const { outside, ticked, kind: tickedKind } = watchTick(ackFor, band.privacy, acked, ack);
   const [trouble, setTrouble] = useState<Refused | null>(null);
   // A watch of this window switched off on the page, whose start was refused for it, and how it
   // was to start: "Switch it on" switches it on and starts it so.
@@ -159,17 +167,10 @@ export function WatchBand({
     try {
       if (dev === device && byHand) await letGo(dev);
       // Started again, it moves the receiver as a new watch does, asking the same question first.
-      if (mine) again = await post(`/stations/${mine.id}/start`, { retune: confirmed });
+      if (mine) again = await startAgain(mine.id, confirmed);
       else {
-        made = await post("/stations", {
-          name: typeof spec === "string" ? name : `${name} ${spec[0]}–${spec[1]}`,
-          device: dev,
-          watch: spec,
-          language: "auto",
-          start: true,
-          retune: confirmed,
-          ...(ackFor && ticked ? { acknowledge: ackFor } : {}),
-        });
+        const named = typeof spec === "string" ? name : `${name} ${spec[0]}–${spec[1]}`;
+        made = await addWatch(named, { dev, spec }, confirmed, tickedKind);
       }
     } catch (e) {
       // waiting for the terms of use: their own panel asks; the panel stays as it was
@@ -201,6 +202,7 @@ export function WatchBand({
   const other = free || others[0] || null;
   const width = +(band.stop_mhz - band.start_mhz).toFixed(1);
   const busy = byHand || holders.length > 0;
+  const go = byHand ? "Let it go and watch" : "Start watching";
   const unconfirmed = !!ackFor && !ticked && (outside || !!says);
   // never greyed out for the tick: pressed without it, a button points at it (outside, or here)
   // and says what it needs; it never ticks it
@@ -271,14 +273,14 @@ export function WatchBand({
             </ActButton>
           </Refusal>
         ) : (
-          <Refusal raw={trouble.text}>
+          <Refusal {...shownRefusal(trouble, go)}>
             {off && (
               <ActButton
                 size="sm"
                 variant="secondary"
                 icon="power"
                 run={async () => {
-                  await post(`/stations/${off.id}`, { disabled: null });
+                  await switchOn(off.id);
                   await start(off.want);
                 }}
               >
@@ -310,7 +312,7 @@ export function WatchBand({
                 icon="antenna"
                 run={watch({ dev: device, spec: band.id })}
               >
-                {byHand ? "Let it go and watch" : "Start watching"}
+                {go}
               </ActButton>
             )}
             {free && busy && (

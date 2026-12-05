@@ -1,15 +1,16 @@
 # SPDX-License-Identifier: Apache-2.0
 """The part of JSON Schema the API's route table is written in, and a checker for it.
 
-Request bodies are checked against their schema before a route runs; the tests check the
-answers against theirs. Only these keywords are used, so the checker is small and needs no
-library: ``type`` (one or a list), ``enum``, ``const``, ``properties``, ``required``,
-``additionalProperties`` (true, false or a schema), ``items``, ``minItems``, ``maxItems``,
-``minLength``, ``maxLength``, ``pattern``, ``minimum`` and ``maximum``; null is a ``type``.
-``description``, ``example``, ``format``, ``title`` and ``default`` are carried into the API
-description and not checked; so is ``writeOnly``, which marks a secret (a key) that no answer
-holds, no agent tool takes and ``wavescribe api`` reads only from standard input. A keyword the
-checker doesn't know fails loudly (``KNOWN``), so a schema never says more than is checked.
+Request bodies are checked against their schema before a route runs; the tests check the answers
+against theirs. Only these keywords are used, so the checker is small and needs no library: ``type``
+(one or a list), ``enum``, ``const``, ``properties``, ``required``, ``additionalProperties`` (true,
+false or a schema), ``items``, ``minItems``, ``maxItems``, ``minLength``, ``maxLength``,
+``pattern``, ``minimum`` and ``maximum``; null is a ``type``. ``description``, ``example``,
+``format``, ``title`` and ``default`` are carried into the API description and not checked (a value
+of the wrong type is told the ``example``); so is ``writeOnly``, which marks a secret (a key) that
+no answer holds, no agent tool takes and ``wavescribe api`` reads only from standard input. A
+keyword the checker doesn't know fails loudly (``KNOWN``), so a schema never says more than is
+checked.
 """
 
 from __future__ import annotations
@@ -73,7 +74,8 @@ def validate(value: Any, schema: dict[str, Any], where: str = "") -> list[str]:
     if kinds is not None:
         kinds = [kinds] if isinstance(kinds, str) else list(kinds)
         if not any(_is(value, k) for k in kinds):
-            return [f"{name} must be {' or '.join(kinds)}"]
+            shown = f", e.g. {json.dumps(schema['example'])}" if "example" in schema else ""
+            return [f"{name} must be {' or '.join(kinds)}{shown}"]
     if "const" in schema and value != schema["const"]:
         return [f"{name} must be {json.dumps(schema['const'])}"]
     if "enum" in schema and value not in schema["enum"]:

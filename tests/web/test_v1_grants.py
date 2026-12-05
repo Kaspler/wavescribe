@@ -1,7 +1,7 @@
 # SPDX-License-Identifier: Apache-2.0
 """``/api/v1`` without a token: the page on this machine is given what the person may do there,
-where the control centre answers it, and nowhere else; and whoever reads along where the page's
-reads need no token is given those reads, as another machine is given them."""
+and nowhere else; and whoever reads along where the page's reads need no token is given those
+reads, as another machine is given them."""
 
 from __future__ import annotations
 
@@ -57,7 +57,7 @@ def test_the_page_on_this_machine_is_the_person_there_without_a_token(
 ) -> None:
     """With the page's header, from this machine and not through a proxy, a request with no
     token is given admin and everything kept, is never held back as a token's requests are,
-    and leaves an audit line that names it."""
+    and leaves an audit line that names it for what it does (its reads leave none)."""
     caplog.set_level("INFO", logger="wavescribe.api.audit")
     status, me, _ = call(node, "GET", "/", headers=PAGE)
     assert status == 200 and me["here"] is True, me
@@ -69,9 +69,11 @@ def test_the_page_on_this_machine_is_the_person_there_without_a_token(
     }
     assert me["grants"] == ["admin", "control", "read"]
     assert call(node, "GET", "/tokens", headers=PAGE)[0] == 200  # an admin route
+    take = {"take": "ask"}
+    assert call(node, "POST", "/radio/ear/take", body=take, headers=PAGE)[0] == 200
     wait_for(  # written as the answer goes
         lambda: audited(
-            caplog, "GET /api/v1/tokens 200", "token=page", "scope=admin", "from=loopback"
+            caplog, "POST /api/v1/radio/ear/take 200", "token=page", "scope=admin", "from=loopback"
         )
     )
     statuses = {call(node, "GET", "/", headers=PAGE)[0] for _ in range(40)}  # past a burst
@@ -133,7 +135,7 @@ def test_the_control_key_makes_a_proxied_request_from_here_the_page_s_as_on_the_
     node: Running, caplog: pytest.LogCaptureFixture
 ) -> None:
     """Behind a proxy, a command on this machine that sends the control key with the page's
-    header has the page's rights, as the control centre gives it them: admin, everything kept.
+    header has the page's rights: admin, everything kept.
     Not with another key, not without the header, not from another machine; the key is in no
     log line."""
     caplog.set_level("INFO")
@@ -144,8 +146,6 @@ def test_the_control_key_makes_a_proxied_request_from_here_the_page_s_as_on_the_
     status, me, _ = call(node, "GET", "/", headers=keyed)
     assert status == 200 and me["token"]["id"] == "page" and me["here"] is True, me
     assert call(node, "GET", "/tokens", headers=keyed)[0] == 200
-    assert node.call("GET", "/api/manage/status", headers={KEY_HEADER: key})[0] == 200
-    assert node.call("GET", "/api/manage/status")[0] == 403  # without the key, nor there
     for headers in ({**PAGE, KEY_HEADER: "k" * 42 + "j"}, {KEY_HEADER: key}, PAGE):
         status, refused, _ = call(node, "GET", "/tokens", headers=headers)
         assert (status, refused["code"]) == (401, "token_required"), headers

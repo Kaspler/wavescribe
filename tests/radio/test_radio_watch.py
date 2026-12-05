@@ -235,9 +235,9 @@ def test_a_change_of_region_keeps_a_watchs_class_by_its_strictest_channel(
             "device": "w",
             "watch": [432.0, 434.0],
             "language": "en",
-            "acknowledge": True,
         }
-        status, st = r.call("POST", "/api/manage/stations", body)
+        assert r.call("POST", "/api/v1/radio/confirmations/private/listen")[0] == 200
+        status, st = r.call("POST", "/api/v1/stations", body)
         assert status == 200 and st["privacy"] == "private"
         # ITU Region 1 has the 433 MHz devices band too: nothing to keep stricter than it is.
         assert r.call("POST", "/api/v1/radio/region", {"region": "1"})[0] == 200

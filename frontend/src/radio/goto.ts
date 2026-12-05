@@ -10,6 +10,10 @@ import type { Reach } from "../lib/reach";
 export type Offer = { mhz: number; words: string | null };
 export type GoTo = { mhz: number; offer?: Offer } | { error: string; offer?: Offer };
 
+/** A field written in kHz (the listening bar's below 30 MHz): what the receivers there reach,
+ * which tells a bare number's kHz from its MHz. */
+export type UnitHint = { unit: "kHz"; reaches: readonly Reach[] };
+
 /** A band as Go to reads it: where it is, and, where no receiver here reaches it, the server's
  * sentence for why. */
 export interface GoToBand {
@@ -35,11 +39,13 @@ const UNITS: Record<string, [number, string]> = {
  * reach it; else why not. Null for nothing typed. With no receiver known, any frequency is taken.
  * A bare number stays MHz: where its digits as kHz name a medium wave or shortwave broadcast
  * channel (`bands`), or where it is out of reach as MHz but not as kHz, the kHz is offered.
- * Below what the receivers reach in a band none reaches, the server's sentence (`reach_note`). */
+ * Below what the receivers reach in a band none reaches, the server's sentence (`reach_note`).
+ * In a field written in kHz (`hint`), a bare number is read by inKhzField. */
 export function goTo(
   text: string,
   reaches: readonly Reach[],
   bands: readonly GoToBand[] = [],
+  hint: UnitHint | null = null,
 ): GoTo | null {
   // spaces between groups of three digits ("145 500 kHz") are a thousands mark
   const t = text
@@ -53,9 +59,9 @@ export function goTo(
     return { error: `${quoted(text)} isn't a frequency. Type one such as 101.5 or 145500 kHz.` };
   const num = m[1].replace(",", "."),
     [k, unit] = UNITS[m[2] === "k" ? "khz" : (m[2] ?? "mhz")];
+  if (hint && !m[2]) return inKhzField(+num, hint);
   const mhz = Math.round(Number(num) * k * 1e6) / 1e6;
-  const ranges = merged(reaches);
-  const inReach = (f: number) => !ranges.length || ranges.some(([a, b]) => f >= a && f <= b);
+  const { ranges, inReach } = reachTogether(reaches);
   // the same digits as kHz, for a bare number only
   const asKhz = m[2] ? null : Math.round(Number(num) * 1000) / 1e6;
   if (inReach(mhz)) {
@@ -94,6 +100,19 @@ export function goTo(
   };
 }
 
+/** A bare number `n` typed in a field written in kHz: the kHz where the hint's receivers reach
+ * it, else the MHz where they reach that (94.1 typed at 6040 kHz is 94.1 MHz); in reach neither
+ * way, both said. With no receiver known, the kHz. */
+function inKhzField(n: number, hint: UnitHint): GoTo {
+  const khz = Math.round(n * 1000) / 1e6,
+    mhz = Math.round(n * 1e6) / 1e6;
+  const { ranges, inReach } = reachTogether(hint.reaches);
+  if (inReach(khz)) return { mhz: khz };
+  if (inReach(mhz)) return { mhz };
+  const who = hint.reaches.length === 1 ? "the receiver reaches" : "the receivers reach";
+  return { error: `Neither ${n} kHz nor ${n} MHz is in reach: ${who} ${spans(ranges)} MHz.` };
+}
+
 /** The narrowest band of `bands` holding `mhz` whose id `ok` takes; null for none. */
 function bandOf(
   bands: readonly GoToBand[],
@@ -109,6 +128,14 @@ function bandOf(
 
 /** "medium wave" or "shortwave", as the offer names a broadcast band below 30 MHz. */
 const familyOf = (id: string) => (SW_IDS.includes(id) ? "shortwave" : "medium wave");
+
+/** What the receivers reach together, and whether a frequency is in it: with none known, any
+ * frequency is. */
+function reachTogether(reaches: readonly Reach[]) {
+  const ranges = merged(reaches);
+  const inReach = (f: number) => !ranges.length || ranges.some(([a, b]) => f >= a && f <= b);
+  return { ranges, inReach };
+}
 
 /** The receivers' reaches as one, sorted, overlaps joined. */
 function merged(reaches: readonly Reach[]): [number, number][] {

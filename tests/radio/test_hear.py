@@ -296,7 +296,7 @@ def test_nothing_of_it_is_kept_and_it_is_no_station(node: Running) -> None:
     assert tid not in node.app.hub._taps  # its audio never goes through a station's
     status, state = node.call("GET", "/api/state")
     assert tid not in {s["id"] for s in state["stations"]}
-    for path in ("/api/manage/stations", "/feed/v1/stations", "/feed/v1/node"):
+    for path in ("/api/v1/stations", "/feed/v1/stations", "/feed/v1/node"):
         status, got = node.call("GET", path)
         assert status == 200 and tid not in json.dumps(got) and ADDRESS not in json.dumps(got)
 
@@ -321,7 +321,7 @@ def test_keeping_the_address_it_plays_is_not_in_its_way(node: Running) -> None:
         assert listener.read()
         status, added = node.call(
             "POST",
-            "/api/manage/stations",
+            "/api/v1/stations",
             {
                 "name": "Radio Example",
                 "stream": ADDRESS,

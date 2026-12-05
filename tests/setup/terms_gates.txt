@@ -1,0 +1,61 @@
+# Every write route under /stations, /receivers and /radio, with what it waits for in the terms
+# of use (its route's `gate`), or `-` and why it waits for nothing (test_terms_acts.py). Chosen by
+# hand, never regenerated: a route added without a row here fails, as does one whose gate isn't
+# its row's. A gated one also has its row in the act table (terms_act_matrix.txt).
+POST /stations | - | saved only; a start asked with it waits where every start does (409 terms)
+POST /stations/{id} | - | what is saved changes; a station running carries on
+POST /stations/{id}/confirm | - | a confirmation of a kind of radio: what it lets run was set to run before
+DELETE /stations/{id} | - | stops and forgets
+POST /stations/{id}/start | station |
+POST /stations/{id}/stop | - | stops
+POST /stations/{id}/translate-later | assistant |
+POST /radio/plan | station |
+POST /receivers | - | saved only; a receiver opens for what runs on it
+POST /receivers/{id} | - | only a new centre or sample rate is a new start, and that waits in the route as a gate would (a gain, ppm or antenna only adjusts what runs)
+DELETE /receivers/{id} | - | stops and forgets
+POST /receivers/{id}/move | receiver |
+DELETE /receivers/{id}/loan | - | sends a receiver back: what ran there before carries on
+POST /receivers/{id}/loan/keep | receiver |
+POST /receivers/{id}/undo | receiver |
+POST /receivers/{id}/monitor | - | only turning it on opens one, and that waits in the route as a gate would (turning it off must still go)
+POST /receivers/{id}/set-aside | - | set aside stops; taken back, what was set to run there carries on
+POST /receivers/{id}/role | - | what a receiver is for, saved; nothing opens
+POST /radio/scan | receiver |
+DELETE /radio/scan | - | stops
+POST /radio/look | receiver |
+DELETE /radio/look | - | stops
+POST /radio/look_around | - | where to look, saved; nothing opens
+POST /radio/confirmations/{kind}/{act} | - | a confirmation of a kind of radio: what it lets run was set to run before
+DELETE /radio/confirmations/{kind}/{act} | - | takes a confirmation back: stops
+POST /radio/tune | station |
+POST /radio/ear | receiver |
+POST /radio/ear/keep | receiver |
+POST /radio/ear/take | - | a setting; nothing opens
+DELETE /radio/ear | - | stops
+POST /radio/ear/scan | receiver |
+DELETE /radio/ear/scan | - | stops
+POST /radio/ear/scan/lockout | - | a channel skipped in a scan already running
+DELETE /radio/marks/{id} | - | kept on this machine; no receiver
+POST /radio/marks/{id}/ignore | - | kept on this machine; no receiver
+DELETE /radio/marks/{id}/ignore | - | kept on this machine; no receiver
+POST /radio/notes/{freq} | - | kept on this machine; no receiver
+POST /radio/found | - | kept on this machine; no receiver
+DELETE /radio/found/{id} | - | kept on this machine; no receiver
+POST /radio/found/check | receiver |
+POST /radio/heard/{freq} | - | kept on this machine; no receiver
+DELETE /radio/heard/{freq} | - | kept on this machine; no receiver
+DELETE /radio/heard | - | kept on this machine; no receiver
+POST /radio/antennas | - | kept on this machine; no receiver
+POST /radio/antennas/{id} | - | kept on this machine; no receiver
+DELETE /radio/antennas/{id} | - | kept on this machine; no receiver
+POST /radio/policy/{cls} | - | a setting; nothing opens
+DELETE /radio/policy | - | a setting; nothing opens
+POST /radio/region | - | a setting; nothing opens
+POST /radio/receivers/{id}/check | receiver |
+DELETE /radio/receivers/{id}/check | - | stops
+POST /radio/hand/{id} | receiver |
+DELETE /radio/hand/{id} | - | stops
+POST /radio/hand/{id}/scan | receiver |
+DELETE /radio/hand/{id}/scan | - | stops
+POST /radio/hand/{id}/lockout | - | a channel skipped in a scan already running
+POST /radio/hand/{id}/station | station |

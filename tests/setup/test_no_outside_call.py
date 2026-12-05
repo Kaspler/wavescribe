@@ -30,14 +30,10 @@ PAGE = (
     "/api/guides",
     "/api/history",
 )
-MANAGE = (
-    "/status",
-    "/stations",
-    "/radio",
-    "/radio/plan",
-)
 # What the page reads from /api/v1 (as the page on this machine, with no token).
 V1 = (
+    "/radio",
+    "/radio/plan",
     "/radio/confirmations",
     "/digest/schedule",
     "/utterances/days",
@@ -87,9 +83,6 @@ def test_a_fresh_install_reaches_nothing_outside_this_mac(
     try:
         for path in PAGE:
             status, _ = r.call("GET", path)
-            assert status < 500, path
-        for path in MANAGE:
-            status, _ = r.call("GET", f"/api/manage{path}")
             assert status < 500, path
         for path in V1:
             status, _ = r.call("GET", f"/api/v1{path}")

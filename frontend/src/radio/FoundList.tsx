@@ -9,7 +9,7 @@ import { Button, Check, Select, toast } from "../components/ui";
 import { S } from "../lib/live";
 import { whenLabel } from "../lib/time";
 import { type Band, bandLabel } from "../manage/bands";
-import { foundCalls } from "./data";
+import { foundCalls } from "./found";
 import { type FoundList as Found, foundBands, foundName, type FoundRow, foundState } from "./found";
 import { usePoll } from "../lib/poll";
 import { quiet } from "./offers";

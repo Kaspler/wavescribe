@@ -185,16 +185,16 @@ def test_until_accepted_nothing_receives_downloads_processes_or_sends(
         app = r.app
         assert running(app) == set()  # serve itself started; "a" waits for the terms
         refused = (
-            ("POST", "/api/manage/stations/b/start", {}),  # writes
-            ("POST", "/api/manage/stations/b/start", {"listen_only": True}),  # plays
+            ("POST", "/api/v1/stations/b/start", {}),  # writes
+            ("POST", "/api/v1/stations/b/start", {"listen_only": True}),  # plays
             ("POST", "/api/v1/stations/b/start", None),  # the page's
             ("POST", "/api/v1/stations/b/start", {"listen_only": True}),  # Hear it on the page
             ("POST", "/api/v1/hear", {"url": "http://example.org/a", "name": "A"}),
-            ("POST", "/api/manage/radio/scan", {}),  # receivers
-            ("POST", "/api/manage/receivers/rx/move", {"center_mhz": 100}),
+            ("POST", "/api/v1/radio/scan", {"device": "rx", "band": "fm"}),  # receivers
+            ("POST", "/api/v1/receivers/rx/move", {"center_mhz": 100}),
             ("POST", "/api/v1/receivers/rx/monitor", {"on": True}),
             ("POST", "/api/v1/radio/receivers/rx/check", {}),
-            ("POST", "/api/manage/radio/look", {}),
+            ("POST", "/api/v1/radio/look", {}),
             ("POST", "/api/v1/radio/hand/rx/scan", {"freqs_mhz": [446.1]}),
             ("POST", "/api/v1/models/m/fetch", {}),  # downloads
             ("POST", "/api/v1/setup/downloads", {}),
@@ -223,7 +223,7 @@ def test_until_accepted_nothing_receives_downloads_processes_or_sends(
             "/api/guides/terms",
             "/api/v1/setup",
             "/api/v1/terms",
-            "/api/manage/stations",
+            "/api/v1/stations",
             "/healthz",
             "/feed/v1/utterances",
         ):
@@ -244,39 +244,6 @@ def test_until_accepted_nothing_receives_downloads_processes_or_sends(
         )
     finally:
         r.close()
-
-
-def test_a_refusal_reaches_the_page_with_its_code_whatever_route_it_passes(monkeypatch) -> None:
-    """The page words a refusal by its code: the sentence, which may give the Terminal's advice,
-    is never all a page request gets, whichever refusal it is."""
-    import re
-
-    from wavescribe.radio.watch import WatchError
-    from wavescribe.refusal import Refusal
-    from wavescribe.web import api
-
-    class Elsewhere(Refusal):
-        """A refusal no answer of the API names."""
-
-    raised: list[Exception] = []
-
-    def refusing(app, m, q, b):
-        raise raised[-1]
-
-    route = ("GET", re.compile("^/api/manage/refusing$"), refusing)
-    monkeypatch.setattr(api, "ROUTES", [*api.ROUTES, route])
-    for e, status, fields in (
-        (terms.TermsNeeded("Accept the terms first.", "terms"), 409, {"code": "terms"}),
-        (Elsewhere("Accept the terms first.", "terms"), 409, {"code": "terms"}),
-        (
-            WatchError("Too wide.", "too_wide", slice_mhz=[1, 2]),
-            400,
-            {"code": "too_wide", "slice_mhz": [1, 2]},
-        ),
-    ):
-        raised.append(e)
-        answer = api.dispatch(None, "GET", "/api/manage/refusing", {}, None)  # type: ignore[arg-type]
-        assert answer == (status, {"error": str(e), **fields}), type(e)
 
 
 def _gated(*names: str) -> str | None:
@@ -565,7 +532,7 @@ def test_before_any_acceptance_nothing_goes_online_or_listens(
             ("POST", "/api/v1/playlist", {"url": "http://example.org/a.m3u"}),
             ("POST", "/api/v1/probe", {"url": "http://example.org/a"}),
             ("POST", "/api/v1/remote/probe", {"url": "http://example.org"}),
-            ("POST", "/api/manage/ear", {"mhz": 156.8}),
+            ("POST", "/api/v1/radio/ear", {"mhz": 156.8}),
             ("POST", "/api/v1/radio/ear/scan", {"freqs_mhz": [446.00625]}),
             ("POST", "/api/v1/rules/suggest", {"terms": ["fire"], "languages": ["en"]}),
         )
@@ -594,7 +561,7 @@ def test_before_any_acceptance_nothing_goes_online_or_listens(
         for start in (app.radio.start_scan, app.radio.start_look):  # however it is asked
             with pytest.raises(terms.TermsNeeded):
                 start({})
-        status, out = r.call("GET", "/api/manage/radio/receivers/rx/waterfall")
+        status, out = r.call("GET", "/api/v1/receivers/rx/waterfall")
         assert status == 200 and not out["viewing"] and out["rows"] == []  # nothing opened
         # What another Wavescribe pushes waits at the sender.
         monkeypatch.setattr(feed, "grant", lambda h, q, scope: feed.Grant("t1"))
@@ -614,5 +581,27 @@ def test_before_any_acceptance_nothing_goes_online_or_listens(
         )
         assert terms.terms_needed("receiver", carrying_on=True) is None
         assert terms.terms_needed("receiver") is not None  # new starts on the page still ask
+    finally:
+        r.close()
+
+
+def test_after_a_change_a_waterfall_asked_for_opens_no_idle_receiver(
+    docs: Path, gate, tmp_path: Path, monkeypatch
+) -> None:
+    """A waterfall polled is a new start on an idle receiver: under a changed text it opens
+    none, as turning on its spectrum doesn't, until the new text is accepted."""
+    from wavescribe.sources import sdr
+
+    def opened(*_a, **_k):
+        raise AssertionError("a receiver opened before the changed terms were accepted")
+
+    monkeypatch.setattr(sdr, "shared_device", opened)
+    receiver = {"id": "rx", "serial": "SIM00001", "center_mhz": 100.0, "gain_db": 30}
+    r = Running(make_app(tmp_path, stations={**BASE, "device": [receiver]}))
+    try:
+        older = {"version": "0", "sha256": "old", "accepted_at": 1, "via": "page"}
+        r.app.settings.update(lambda d: d.setdefault("setup", {}).update(terms=older))
+        status, out = r.call("GET", "/api/v1/receivers/rx/waterfall")
+        assert status == 200 and not out["viewing"] and out["rows"] == []
     finally:
         r.close()

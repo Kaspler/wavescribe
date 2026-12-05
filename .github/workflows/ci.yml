@@ -114,6 +114,22 @@ jobs:
       - name: The shell scripts pass ShellCheck
         run: python3 scripts/check.py shellcheck
 
+  shell-format:
+    # The style is macos/Shell/.swift-format's, lines of 100 at most; `swift format format -i`
+    # over the same files applies it. swift-format's rules change between Xcode releases, so
+    # the check runs with the Xcode the shell was formatted with (XCODE in scripts/check.py,
+    # found in /Applications by its version). GitHub's image for that Xcode's major release
+    # carries each of its minor releases; macos-latest carries an older one. A runner without
+    # it lists the Xcodes it has and skips the check with a warning.
+    runs-on: xcode-27
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: The Mac app's shell is formatted as its .swift-format says
+        run: python3 scripts/check.py shell-format
+
   shell:
     # The Mac app's shell (macos/Shell), built as macos/scripts/build-app.sh builds it.
     runs-on: macos-latest
@@ -122,13 +138,6 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-      # The style is macos/Shell/.swift-format's, lines of 100 at most; `swift format format -i`
-      # over the same files applies it. swift-format's rules change between Xcode releases, so
-      # the check runs with the Xcode the shell was formatted with (XCODE in scripts/check.py,
-      # found in /Applications by its version); a runner without it lists the Xcodes it has and
-      # skips the check with a warning.
-      - name: The Mac app's shell is formatted as its .swift-format says
-        run: python3 scripts/check.py shell-format
       - name: The Mac app's shell builds and passes its tests
         run: python3 scripts/check.py shell
 

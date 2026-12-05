@@ -3,15 +3,7 @@
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { test } from "node:test";
-import {
-  foundApi,
-  foundBands,
-  foundListOf,
-  foundName,
-  foundPath,
-  foundRowOf,
-  foundState,
-} from "../src/radio/found.ts";
+import { foundBands, foundListOf, foundName, foundRowOf, foundState } from "../src/radio/found.ts";
 import { scanJobOf } from "../src/radio/look.ts";
 import { scanLane, scanShare } from "../src/radio/sweep.ts";
 import { rxMenuItems } from "../src/radio/rxitems.ts";
@@ -59,8 +51,6 @@ test("Found's answer is read newest first as sent; a row it can't read is left o
   assert.equal(foundListOf({}), null);
   assert.equal(foundRowOf({ id: 1, freq_hz: 1, state: "odd" }).state, "seen");
   assert.deepEqual(foundBands(l.rows), ["2m", "fm"]);
-  assert.equal(foundPath("2m"), "/radio/found?limit=200&offset=0&band=2m");
-  assert.equal(foundPath(), "/radio/found?limit=200&offset=0");
 });
 
 test("each row's state as a label, and its name: the one given, else its words", () => {
@@ -96,28 +86,42 @@ test("each row's state as a label, and its name: the one given, else its words",
   assert.equal(foundName(foundRowOf(row({}))), null);
 });
 
-test("Found's calls: Save with a name if given, Forget by id, Check again with the ids", async () => {
-  const calls = [];
-  const api = foundApi(async (m, path, body) => {
-    calls.push([m, path, body]);
-    return m === "POST" && path === "/radio/found"
-      ? { saved: row({ state: "saved", saved: { t: 1, name: body.name ?? null } }) }
-      : // the look itself, as the server's POST /radio/found/check gives it
-        { phase: "starting", walk: { places: [145_500_000] } };
+test("Found's calls ask /api/v1: a band's list, Save with a name if given, Forget, Check again", async (t) => {
+  const sent = [];
+  const fetchWas = globalThis.fetch;
+  t.after(() => {
+    globalThis.fetch = fetchWas;
   });
-  const r = await api.save(145.5, "  Club net ");
+  globalThis.fetch = async (url, init) => {
+    const body = init.body ? JSON.parse(init.body) : undefined;
+    sent.push([init.method, url, body]);
+    const answer =
+      init.method === "POST" && url === "/api/v1/radio/found"
+        ? { saved: row({ state: "saved", saved: { t: 1, name: body.name ?? null } }) }
+        : init.method === "GET"
+          ? { found: [row({})], total: 1, offset: 0, limit: 200 }
+          : url.endsWith("/check")
+            ? { look: { phase: "starting", walk: { places: [145_500_000] } } }
+            : { forgot: 145_500_000, what: ["mark"] };
+    return new Response(JSON.stringify(answer), { status: 200 });
+  };
+  const { foundCalls } = await import("../src/radio/found.ts");
+  assert.equal((await foundCalls.list("2m")).rows.length, 1);
+  await foundCalls.list();
+  const r = await foundCalls.save(145.5, "  Club net ");
   assert.equal(r.saved.name, "Club net");
-  await api.save(145.5, "  ");
-  await api.forget(145_500_000);
-  assert.deepEqual(await api.check([145_500_000]), {
-    phase: "starting",
-    walk: { places: [145_500_000] },
-  });
-  assert.deepEqual(calls, [
-    ["POST", "/radio/found", { mhz: 145.5, name: "Club net" }],
-    ["POST", "/radio/found", { mhz: 145.5 }],
-    ["DELETE", "/radio/found/145500000", undefined],
-    ["POST", "/radio/found/check", { ids: [145_500_000] }],
+  await foundCalls.save(145.5, "  ");
+  await foundCalls.forget(145_500_000);
+  await foundCalls.check([145_500_000]);
+  await foundCalls.check([145_500_000], ["b"]);
+  assert.deepEqual(sent, [
+    ["GET", "/api/v1/radio/found?limit=200&offset=0&band=2m", undefined],
+    ["GET", "/api/v1/radio/found?limit=200&offset=0", undefined],
+    ["POST", "/api/v1/radio/found", { mhz: 145.5, name: "Club net" }],
+    ["POST", "/api/v1/radio/found", { mhz: 145.5 }],
+    ["DELETE", "/api/v1/radio/found/145500000", undefined],
+    ["POST", "/api/v1/radio/found/check", { ids: [145_500_000] }],
+    ["POST", "/api/v1/radio/found/check", { ids: [145_500_000], receivers: ["b"] }],
   ]);
 });
 

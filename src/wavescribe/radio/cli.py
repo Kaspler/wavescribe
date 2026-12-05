@@ -670,7 +670,8 @@ def _event_line(e: dict[str, Any]) -> str:
     rx = f"receiver {receiver_name(e['receiver'])}" if e.get("receiver") else ""
     who = e.get("station") or rx
     times = f"{e['count']} times" if e.get("count", 1) > 1 else ""
-    return "  ".join(x for x in (f"{when:<20}", f"{e['kind']:<9}", where, who, times) if x)
+    to = f"to {e['gain_db']:g} dB" if e.get("gain_db") is not None else ""  # gain_lowered
+    return "  ".join(x for x in (f"{when:<20}", f"{e['kind']:<9}", where, who, to, times) if x)
 
 
 @holds("radio tune")

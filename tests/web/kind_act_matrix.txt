@@ -1,0 +1,23 @@
+# Every kind of radio by hear, add, keep and send, with a new home's defaults: offered or
+# not now, then what is said (tests/web/test_kind_act_matrix.py; rewritten only as
+# tests/support/matrix.py says).
+broadcast hear offered
+broadcast add  offered
+broadcast keep offered  Words kept · sound kept
+broadcast send offered
+amateur   hear offered
+amateur   add  offered
+amateur   keep offered  Words kept 7 days
+amateur   send not now  export, under What's kept
+utility   hear not now  after listen
+utility   add  not now  after listen
+utility   keep offered  Words kept 3 days
+utility   send not now  export, under What's kept
+digital   hear offered  Digital radio: it will sound like noise; Wavescribe has no decoder for it.
+digital   add  not now  Wavescribe doesn't decode digital radio: it shows that a signal is there.
+digital   keep offered  Frequency and time of each find kept
+digital   send not now  export, under What's kept
+private   hear not now  after listen
+private   add  not now  after listen
+private   keep not now  Shown live · nothing kept
+private   send not now  export, under What's kept

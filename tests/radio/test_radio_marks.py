@@ -13,6 +13,7 @@ from tests.fake_world import World
 from wavescribe.config import SdrDevice
 from wavescribe.dsp.wfm import iq_from_u8
 from wavescribe.radio import marks as mk
+from wavescribe.radio.bandplan import device_gain
 from wavescribe.radio.ladder import Shape, Sound
 from wavescribe.radio.marks import (
     AM,
@@ -261,6 +262,9 @@ class Dongle:
     def __init__(self, center_hz: int) -> None:
         self.config = SdrDevice("a", "SIM00001", center_hz, 20.0)
         self.load = 0.0
+
+    def gain_now(self) -> tuple[float, str | None]:
+        return device_gain(self.config)  # never stepped down
 
 
 def test_through_a_session_a_station_is_marked_within_a_second_and_looked_at() -> None:

@@ -1,5 +1,5 @@
 # SPDX-License-Identifier: Apache-2.0
-"""One look around over every free receiver (radio/look.py, /api/manage/radio/look), on the
+"""One look around over every free receiver (radio/look.py, /api/v1/radio/look), on the
 stand-in rtl_power: the runs are shared between the free receivers, each swept once; what is
 found shows while it runs; the estimate holds on the fake; stopping it stops all of it; and a
 kept station always wins: a receiver the look holds goes to cover at once, and the look ends
@@ -41,7 +41,7 @@ def test_a_look_shares_its_runs_between_the_free_receivers(
     # FM is on the air as it always is: a sweep of it finds stations (``look.hears``).
     on = "98.0:150:25,98.6:150:25,99.2:150:25,145.5:8:20,435.0:8:20"
     monkeypatch.setenv("FAKE_POWER_SIGNALS", on)
-    view = two.call("GET", "/api/manage/radio")[1]
+    view = two.call("GET", "/api/v1/radio")[1]
     assert view["look_around"]["free"] == ["x", "y"]
     assert view["look_around"]["estimate_kind"] == "at_most"  # FM to name, and none heard yet
     groups = {g["id"]: g for g in view["groups"]}
@@ -62,10 +62,10 @@ def test_a_look_shares_its_runs_between_the_free_receivers(
     assert len(firsts) == len(plan) == 4
     assert {d for d, *_ in starts(tmp_path)} == {"SN0042", "SN0043"}
     # What it found is heard, and marked; with FM heard, the estimate counts what was heard.
-    heard_now = {e["mhz"] for e in two.call("GET", "/api/manage/radio")[1]["heard"]}
+    heard_now = {e["mhz"] for e in two.call("GET", "/api/v1/radio")[1]["heard"]}
     assert heard_now == {98.0, 98.6, 99.2, 145.5, 435.0}
-    assert len(two.call("GET", "/api/manage/radio/marks")[1]["marks"]) == 5
-    la = two.call("GET", "/api/manage/radio")[1]["look_around"]
+    assert len(two.call("GET", "/api/v1/radio/marks")[1]["marks"]) == 5
+    la = two.call("GET", "/api/v1/radio")[1]["look_around"]
     assert la["estimate_s"] > 0 and la["estimate_kind"] == "about"
 
 
@@ -141,7 +141,7 @@ def test_fm_handed_on_from_a_receiver_set_aside_still_counts_its_naming(
     assert two.call("POST", LOOK, {"rds": True})[0] == 200
     try:
         wait_for(lambda: fm_left(two)[0] == [("x", "sweeping")], 30)
-        status, out = two.call("POST", "/api/manage/receivers/x/set-aside", {"on": True})
+        status, out = two.call("POST", "/api/v1/receivers/x/set-aside", {"on": True})
         assert status == 200 and out["stopped"] == ["look"], out
         runs, left_s, kind = fm_left(two)
         assert runs == [("x", "handed_on"), (None, "waiting")]
@@ -174,7 +174,7 @@ def test_the_estimate_is_at_most_until_fm_is_heard(
     nothing to name, about; with no receiver free, none."""
 
     def estimate() -> tuple[float | None, str | None]:
-        la = two.call("GET", "/api/manage/radio")[1]["look_around"]
+        la = two.call("GET", "/api/v1/radio")[1]["look_around"]
         return la["estimate_s"], la["estimate_kind"]
 
     def started(rds: bool) -> dict:
@@ -243,7 +243,7 @@ def test_a_name_from_private_radio_reaches_no_achievement_and_from_fm_it_does(
     monkeypatch.setattr(S, "scan_runs", named)
 
     def reached() -> float | None:
-        out = two.call("GET", "/api/manage/radio/achievements")[1]["achievements"]
+        out = two.call("GET", "/api/v1/radio/achievements")[1]["achievements"]
         return {a["id"]: a["reached_at"] for a in out}["name_off_the_air"]
 
     url = "/api/v1/radio/look_around"
@@ -263,7 +263,7 @@ def test_a_name_from_private_radio_reaches_no_achievement_and_from_fm_it_does(
 
 
 def tuners(r: Running) -> dict[str, str | None]:
-    return {x["id"]: x["tuner"] for x in r.call("GET", "/api/manage/radio")[1]["receivers"]}
+    return {x["id"]: x["tuner"] for x in r.call("GET", "/api/v1/radio")[1]["receivers"]}
 
 
 def walkie_talkies(r: Running, tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> int:
@@ -283,7 +283,7 @@ def test_a_tuner_said_to_a_scan_keeps_a_look_within_it(
     rtl_sdr does. A look then never gives Y CB radio: X sweeps it."""
     walkie_talkies(two, tmp_path, monkeypatch)
     assert tuners(two) == {"x": None, "y": None}
-    scan = "/api/manage/radio/scan"
+    scan = "/api/v1/radio/scan"
     progress = "/api/v1/radio/scan"
     assert two.call("POST", scan, {"device": "y", "band": "2m", "rds": False})[0] == 200
     wait_for(lambda: two.call("GET", progress)[1]["scan"]["phase"] in ("done", "error"), 30)
@@ -623,39 +623,39 @@ def test_one_look_at_a_time_and_stopping_it_stops_all_of_it(
     assert two.call("POST", LOOK, {})[0] == 200
     wait_for(lambda: len(starts(tmp_path)) == 2)
     status, err = two.call("POST", LOOK, {})
-    assert status == 400 and err["code"] == "looking"
+    assert status == 409 and err["code"] == "looking"
     # Its receivers are held: no scan, no move, no hand tuning on them.
     scan = {"device": "x", "band": "fm"}
-    status, err = two.call("POST", "/api/manage/radio/scan", scan)
-    assert status == 400 and err["code"] == "looking"
-    status, err = two.call("POST", "/api/manage/receivers/y/move", {"center_mhz": 100.0})
+    status, err = two.call("POST", "/api/v1/radio/scan", scan)
+    assert status == 409 and err["code"] == "looking"
+    status, err = two.call("POST", "/api/v1/receivers/y/move", {"center_mhz": 100.0})
     assert (status, err["code"], err["holder"]) == (409, "held", "a look around")
     status, err = two.call("POST", "/api/v1/radio/hand/x", {"mhz": 145.5})
     assert status == 409 and err["code"] == "looking"
-    rx = {r["id"]: r for r in two.call("GET", "/api/manage/radio")[1]["receivers"]}
+    rx = {r["id"]: r for r in two.call("GET", "/api/v1/radio")[1]["receivers"]}
     assert rx["x"]["looking"] and rx["y"]["looking"] and rx["x"]["busy_code"] == "scan"
     assert two.app.keeper.held_by("x") == "a look around"
     assert two.call("DELETE", LOOK)[0] == 200
     job = done(two, 20)
     assert (job["phase"], job["error"]) == ("error", "cancelled")
     assert job["receivers"] == [] and two.app.keeper.held_by("x") is None
-    wait_for(lambda: two.call("GET", "/api/manage/radio")[1]["look_around"]["free"] == ["x", "y"])
+    wait_for(lambda: two.call("GET", "/api/v1/radio")[1]["look_around"]["free"] == ["x", "y"])
     assert len(starts(tmp_path)) == 2
 
 
 def test_with_no_receiver_free_a_look_is_refused(two: Running) -> None:
     two.app.pause()
     status, err = two.call("POST", LOOK, {})
-    assert status == 400 and err["code"] == "paused"
+    assert status == 409 and err["code"] == "paused"
     two.app.resume()
     two.call("DELETE", "/api/v1/receivers/x")
     two.call("DELETE", "/api/v1/receivers/y")
     status, err = two.call("POST", LOOK, {})
-    assert status == 400 and err["code"] == "no_receiver"
+    assert status == 409 and err["code"] == "no_receiver"
     # The groups it takes are chosen as /look_around chooses them, and refused alike.
     two.call("POST", "/api/v1/receivers", {"id": "x", "serial": "SN0042", "center_mhz": 445.85})
     status, err = two.call("POST", LOOK, {"groups": ["weather"]})
-    assert status == 400 and err["code"] == "not_offered"
+    assert status == 409 and err["code"] == "not_offered"
 
 
 @pytest.mark.usefixtures("sky")
@@ -750,9 +750,7 @@ def test_a_receiver_with_nothing_left_in_its_reach_is_let_go_at_once(
     monkeypatch.setattr(two.app.keeper, "wake", lambda *a, **k: (wakes.append(1), wake(*a, **k)))
 
     def looking() -> set[str]:
-        return {
-            x["id"] for x in two.call("GET", "/api/manage/radio")[1]["receivers"] if x["looking"]
-        }
+        return {x["id"] for x in two.call("GET", "/api/v1/radio")[1]["receivers"] if x["looking"]}
 
     def held() -> dict[str, dict]:
         """At a moment nothing changes: the receivers the look lists, which are those the radio
@@ -771,7 +769,7 @@ def test_a_receiver_with_nothing_left_in_its_reach_is_let_go_at_once(
     wait_for(lambda: len(wakes) > woken, 5)
     time.sleep(1.0)  # five times the look looks for a free receiver: Y has nothing to do
     assert set(held()) == {"x"}
-    assert two.call("GET", "/api/manage/radio")[1]["look_around"]["free"] == ["y"]
+    assert two.call("GET", "/api/v1/radio")[1]["look_around"]["free"] == ["y"]
     assert svc.give_up("x", ["hill"])
     rows = held()
     assert rows["x"]["phase"] == "letting_go" and rows["x"]["bands"] == []
@@ -858,7 +856,7 @@ def test_a_look_stopped_halfway_keeps_what_it_found_and_lets_its_receivers_go(
     assert {s["freq_hz"] for s in job["signals"]} <= heard
     assert job["receivers"] == [] and two.app.keeper.held_by("x") is None
     assert two.app.keeper.held_by("y") is None
-    wait_for(lambda: two.call("GET", "/api/manage/radio")[1]["look_around"]["free"] == ["x", "y"])
+    wait_for(lambda: two.call("GET", "/api/v1/radio")[1]["look_around"]["free"] == ["x", "y"])
 
 
 def test_with_one_receiver_free_a_look_sweeps_in_the_order_chosen(

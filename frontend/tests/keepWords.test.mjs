@@ -85,7 +85,7 @@ test("the tick's sentence is the server's, as the mark carries it or the server 
   );
   assert.match(
     dialog,
-    /if \(no\.code === "acknowledge"\) \{[\s\S]*?setAsksKind\([^;]*\);\s+setSays\(no\.says \?\? says\);\s+setOk\(false\);\s+setTrouble\(no\.text\);\s+\}/,
+    /if \(no\.code === "acknowledge"\) \{[\s\S]*?setAsksKind\([^;]*\);\s+setSays\(no\.says \?\? says\);\s+setOk\(false\);\s+\}[\s\S]*?setTrouble\(no\);/,
   );
   assert.match(
     dialog,

@@ -3,10 +3,9 @@
 
 Each route is declared once, with ``route``: its method and path, the token scope it needs, a
 name (the API description's operationId, and the name programs call it by), a summary, its
-query parameters, the schema of its body and of its answer, an example answer, the codes it can
-refuse with, and the ``/api/manage`` routes of the page it stands for (``covers``: the parity
-check, ``parity.py``). The API description (``openapi.py``) is made from the table, so it says
-what the routes do.
+query parameters, the schema of its body and of its answer, an example answer and the codes it
+can refuse with. The API description (``openapi.py``) is made from the table, so it says what
+the routes do.
 
 What every request goes through, in order: the route is found (404, 405); a token is checked
 (401 ``token_required`` or ``bad_token``; 403 ``remote_off`` for a control or admin token made
@@ -36,9 +35,11 @@ from urllib.parse import parse_qs, urlsplit
 
 from wavescribe import jsonsafe, refusal
 from wavescribe.admin import AdminError
+from wavescribe.config import FILE_CONFIRM, asks_to_confirm
 from wavescribe.events import to_json
 from wavescribe.log import field_text
 from wavescribe.radio.bandplan import NOT_GIVEN
+from wavescribe.radio.confirmations import says
 from wavescribe.web import feed, unexpected
 from wavescribe.web.server import CONTROL_HEADER, REMOTE_ASK_OFF
 from wavescribe.web.v1 import given
@@ -135,7 +136,6 @@ class Route:
     response: dict[str, Any] = field(default_factory=lambda: {"type": "object"})
     example: Any = None
     refusals: tuple[str, ...] = ()
-    covers: tuple[str, ...] = ()
     tag: str = "general"
     # The bytes its request body may have, where that is more than MAX_BODY: a scan's list of
     # every channel of a band.
@@ -185,6 +185,7 @@ MODULES = (
     "openapi",
     "plan",
     "radio",
+    "closeup",
     "rds",
     "settings",
     "terms",
@@ -419,15 +420,17 @@ def handle(h: Any, method: str) -> None:
             status, data = unexpected.answer(e, method, route)
             _reply(h, status, data)
     finally:
-        _audit(
-            method,
-            f"{PREFIX}{found.path}" if found else "(no route)",
-            status,
-            token_id,
-            scope,
-            "loopback" if h._here() else "other",
-            ",".join(call.acts) if call is not None else "",
-        )
+        acts = ",".join(call.acts) if call is not None else ""
+        if not _pages_read(method, token_id, acts, status):
+            _audit(
+                method,
+                f"{PREFIX}{found.path}" if found else "(no route)",
+                status,
+                token_id,
+                scope,
+                "loopback" if h._here() else "other",
+                acts,
+            )
     if then:
         _after_reply(h, then, method, f"{PREFIX}{found.path}" if found else "(no route)")
 
@@ -452,6 +455,16 @@ def _after_reply(h: Any, steps: list[Callable[[], None]], method: str, route: st
             )
 
 
+def _pages_read(method: str, token_id: str | None, acts: str, status: int) -> bool:
+    """The page's own read answered: what it shows, asked again every second or so while it is
+    open (a close-up, the waterfalls, the lines). It leaves no audit line, or they would bury
+    what was done. It is any GET or HEAD from this machine with the page's header and no token
+    or key (a program there sending that header too), with no ``acts``. What the page does, a
+    read that asks for more than its route, one refused (a status of 400 or more, no route
+    too: a probe leaves a trace), and everything a token or a command sends each leave one."""
+    return token_id == PAGE["id"] and method in ("GET", "HEAD") and not acts and status < 400
+
+
 def _audit(
     method: str,
     path: str,
@@ -461,8 +474,9 @@ def _audit(
     origin: str,
     acts: str,
 ) -> None:
-    """One line per request, in the text log and as fields in the JSON log: the route's path as
-    declared (never the request's), never a query or a body."""
+    """One line per request but the page's own reads (``_pages_read``), in the text log and as
+    fields in the JSON log: the route's path as declared (never the request's), never a query
+    or a body."""
     fields = {
         "method": method,
         "route": path,
@@ -591,9 +605,9 @@ def _token(h: Any, r: Route) -> dict[str, Any] | None:
 
 def _granted(h: Any, r: Route) -> dict[str, Any] | None:
     """What a request with no token is given: the page's rights (``PAGE``: admin, and
-    everything kept) for one from this machine that sends the page's header, where the control
-    centre answers it: both ask ``_is_local`` (web/server.py), not through a proxy, or holding
-    this machine's control key, compared in constant time and never logged; its Host header
+    everything kept) for one from this machine that sends the page's header: ``_is_local``
+    (web/server.py), not through a proxy, or holding this machine's control key, compared in
+    constant time and never logged; its Host header
     names this machine, as every request's must (``_host_ok``). Else, for a route of
     ``READS`` where the page's reads need no token (``feed.reads_open``), a reader's
     (``READER``: read, and what may leave this machine); one that asks the model also needs the
@@ -699,6 +713,27 @@ def confirm_route(kind: str, act: str) -> str:
     return f"POST {PREFIX}/radio/confirmations/{kind}/{act} (an admin token)"
 
 
+def confirming(code: str | None, words: str, extra: dict[str, Any]) -> str:
+    """A refusal waiting for a confirmation (``acknowledge``, ``unconfirmed``) as /api/v1 gives
+    it: ``extra`` gains its ``kind`` (else its ``privacy``), ``act`` (else ``listen``), ``says``
+    and ``confirm``; ``acknowledge``'s words end with that call, never the stations file's
+    ``acknowledge``, which no request here reads. Other refusals keep their words."""
+    kind = extra.get("kind") or extra.get("privacy")
+    if code not in ("acknowledge", "unconfirmed") or not kind:
+        return words
+    act = extra.get("act") or "listen"
+    call = confirm_route(str(kind), str(act))
+    extra.update(kind=kind, act=act, says=extra.get("says") or says(str(kind), str(act)))
+    extra["confirm"] = call
+    if code != "acknowledge":
+        return words
+    for confirm in (FILE_CONFIRM, "Confirm"):
+        if words.endswith(clause := asks_to_confirm(confirm)):
+            words = words[: -len(clause)] + asks_to_confirm("Confirm")
+            break
+    return f"{words.rstrip('.')}; a program confirms it with {call}."
+
+
 def terms_refused(error: str) -> Refused:
     """409 ``terms``: what the request asks waits for the terms of use, with the routes that read
     them and accept them (the person's own decision, an admin token's call)."""
@@ -745,12 +780,10 @@ def _run(r: Route, call: Call) -> Any:
         if e.code == "terms":  # an action inside that waits for the terms of use
             raise terms_refused(str(e)) from None
         extra = out(_fields(e))
-        kind = extra.get("kind") or extra.get("privacy")
-        if e.code in ("acknowledge", "unconfirmed") and kind:  # the call here, not the page's
-            extra["confirm"] = confirm_route(str(kind), str(extra.get("act") or "listen"))
+        told = confirming(e.code, out(str(e)), extra)  # the call here, not the page's
         # Aimed at a kind of radio the token isn't given: its limit, as a scope is (403).
         status = 403 if e.code == NOT_GIVEN else 409
-        raise Refused(status, e.code or "refused", out(str(e)), **extra) from None
+        raise Refused(status, e.code or "refused", told, **extra) from None
     except AdminError as e:  # a sentence written for the person: as written, as on the page
         raise Refused(400, "bad_request", out(str(e))) from None
     except ValueError as e:  # a value the domain's checks turned down, in their words
@@ -777,9 +810,9 @@ def _reply(h: Any, status: int, data: Any, headers: dict[str, str] | None = None
     h.wfile.write(body)
 
 
-def manage(fn: Callable[..., Any]) -> Fn:
-    """A route that does what the page's ``/api/manage`` route ``fn`` does, with the same code:
-    the parts of the path as its match, the query and the checked body."""
+def handled_by(fn: Callable[..., object]) -> Fn:
+    """A route that runs ``fn`` of web/api.py, ``fn(app, match, query, body)``: the parts of the
+    path as its match, the query (each value as text) and the checked body."""
 
     def run(call: Call) -> Any:
         return fn(call.app, call.path, {k: _text(v) for k, v in call.query.items()}, call.body)

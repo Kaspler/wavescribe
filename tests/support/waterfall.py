@@ -5,7 +5,7 @@ from __future__ import annotations
 
 from tests.support.app import Running
 
-URL = "/api/manage/radio/receivers/{}/waterfall"
+URL = "/api/v1/receivers/{}/waterfall"
 
 
 def waterfall(r: Running, rid: str, since: float | None = None) -> dict:

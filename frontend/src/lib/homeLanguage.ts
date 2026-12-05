@@ -313,7 +313,7 @@ export function followSentence(h: Home, follows: boolean, names: string): string
     : `Follows your choice (${yours}). Change it under Settings → Languages.`;
 }
 
-/** One station as Translate into's reach counts it, from GET /api/manage/stations. */
+/** One station as Translate into's reach counts it, from GET /api/v1/stations. */
 export interface ReachStation {
   id: string;
   name?: string;

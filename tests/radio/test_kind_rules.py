@@ -216,14 +216,14 @@ def test_your_own_walkie_talkie_listened_to_kept_sent_out_and_each_taken_back(
 
     try:
         # The default: adding it waits for the person's own tick, and says the sentence.
-        status, err = r.call("POST", "/api/manage/stations", {**WALKIE, "start": True})
-        assert status == 400 and (err["code"], err["act"]) == ("acknowledge", "listen"), err
+        status, err = r.call("POST", "/api/v1/stations", {**WALKIE, "start": True})
+        assert status == 409 and (err["code"], err["act"]) == ("acknowledge", "listen"), err
         assert err["says"] == confirmations.says("private", "listen")
         assert offered(rules(r, "private"))["add"] == (False, "listen")
         # 1. Listening, confirmed on the page: added, its words shown live, kept nowhere.
         status, _ = r.call("POST", "/api/v1/radio/confirmations/private/listen")
         assert status == 200 and offered(rules(r, "private"))["add"] == (True, "listen")
-        status, added = r.call("POST", "/api/manage/stations", {**WALKIE, "start": True})
+        status, added = r.call("POST", "/api/v1/stations", {**WALKIE, "start": True})
         assert status == 200, added
         wait_for(lambda: "walkie" in r.app.running(), 20)
         shown: list[str] = []

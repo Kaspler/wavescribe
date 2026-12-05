@@ -2,7 +2,7 @@
 """A request that failed in a way nobody expected: a programming error (``KeyError``,
 ``AttributeError``, ``TypeError``…), not a refusal. It is answered 500 with a plain sentence and
 the code ``internal``, never as a bad request with Python's text, and its cause goes to the log.
-Both routers (``/api/manage``, ``/api/v1``) and the rest of the server decide it here, alike,
+The router of ``/api/v1`` and the rest of the server decide it here, alike,
 and so does a call to one of the agent tools (agent/mcp.py), answered with the same sentence and
 code.
 

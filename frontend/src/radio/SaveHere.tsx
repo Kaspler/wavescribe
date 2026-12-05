@@ -3,7 +3,7 @@
 // keeps Found (asked once a visit).
 import { useEffect, useState } from "react";
 import { Button, toast } from "../components/ui";
-import { foundCalls } from "./data";
+import { foundCalls } from "./found";
 import { fmtMhz } from "./words";
 
 let can: Promise<boolean> | null = null;

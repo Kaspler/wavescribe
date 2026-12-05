@@ -4,7 +4,7 @@
 // and an achievement shows calmly the moment it is reached. Made-up bands, stations and times only.
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
-import { test } from "node:test";
+import { mock, test } from "node:test";
 import { ACHIEVEMENTS_HOME, NOTE_MS, newlyReached } from "../src/radio/achieved.ts";
 import { SETUP_HASH } from "../src/radio/none.ts";
 import { startDigit } from "../src/radio/goto.ts";
@@ -42,7 +42,7 @@ test("Page Up and Page Down: band by band, to the next band's middle, digital on
   assert.equal(bandTravel(97.75, 1, 2.4, [[24, 120]], BANDS), 118.8);
 });
 
-test("the dial: Page Up and Page Down by band, ⇧↑ ⇧↓ left to what you hear, no window moved for them", () => {
+test("the dial: Page Up and Page Down by band, ⇧ and ⌥ arrows left to what you hear", () => {
   const map = src("radio/Map.tsx"),
     keys = map.slice(
       map.indexOf("const keys = (rx: RadioReceiver)"),
@@ -52,21 +52,51 @@ test("the dial: Page Up and Page Down by band, ⇧↑ ⇧↓ left to what you he
     keys,
     /e\.key === "PageUp" \|\| e\.key === "PageDown"\s+\? bandTravel\(at, e\.key === "PageUp" \? 1 : -1, w, rx\.tunes_mhz, allBands\)\s+: keyTravel\(at, e\.key, w, rx\.tunes_mhz\)/,
   );
-  // Shift with ↑ ↓ comes before any move, and leaves the event to the playing bar
-  const shift = keys.indexOf('if (e.shiftKey && (e.key === "ArrowUp" || e.key === "ArrowDown"))');
+  // Shift or Option with ↑ ↓ comes before any move, and leaves the event to the playing bar
+  const shift = keys.indexOf('if (windowArrow(e) === "bar")');
   assert.ok(shift > 0 && shift < keys.indexOf("p.onTravel("));
   assert.match(
     keys,
     /if \(!p\.ear\) \{\s*e\.preventDefault\(\);\s*toast\(NOTHING_HEARD\);\s*\}\s*return;/,
   );
-  // the bar steps what you hear from anywhere but a field: ↑ ↓ one step, Shift ten; a handle keeps
-  // the plain ones for its window
-  const np = src("components/NowPlaying.tsx");
-  assert.match(
-    np,
-    /keys\.current\(\(k\.key === "ArrowUp" \? 1 : -1\) \* \(k\.shiftKey \? 10 : 1\)\);/,
-  );
-  assert.match(np, /if \(!k\.shiftKey && t\.closest\?\.\("\[role=slider\]"\)\) return;/);
+});
+
+test("the bar's keys: ↓ ↑ a step, ⇧ ten, ⌥ the next signal, Esc or ⌘. stop", async () => {
+  const { barKey } = await import("../src/components/barKeys.ts");
+  const at = (sel) => ({ closest: (s) => (s.split(", ").some((x) => x === sel) ? {} : null) });
+  const k = (key, o = {}) => ({
+    key,
+    shiftKey: false,
+    altKey: false,
+    metaKey: false,
+    ctrlKey: false,
+    defaultPrevented: false,
+    repeat: false,
+    target: at(null),
+    ...o,
+  });
+  const both = { step: true, stop: true };
+  assert.deepEqual(barKey(k("ArrowUp"), both), { act: "step", n: 1 });
+  assert.deepEqual(barKey(k("ArrowDown", { shiftKey: true }), both), { act: "step", n: -10 });
+  assert.deepEqual(barKey(k("ArrowUp", { altKey: true }), both), { act: "jump", dir: 1 });
+  assert.deepEqual(barKey(k("ArrowDown", { altKey: true }), both), { act: "jump", dir: -1 });
+  assert.deepEqual(barKey(k("Escape"), both), { act: "stop" });
+  assert.deepEqual(barKey(k(".", { metaKey: true }), both), { act: "stop" });
+  // a field, a menu or a list keeps its keys; a receiver's handle its plain ones, not Shift's
+  for (const sel of ["input", "select", "[role=listbox]", "[role=dialog]"])
+    assert.equal(barKey(k("ArrowUp", { target: at(sel) }), both), null, sel);
+  assert.equal(barKey(k("Escape", { target: at("input") }), both), null);
+  assert.equal(barKey(k("ArrowUp", { target: at("[role=slider]") }), both), null);
+  assert.deepEqual(barKey(k("ArrowUp", { shiftKey: true, target: at("[role=slider]") }), both), {
+    act: "step",
+    n: 10,
+  });
+  // nothing to step: ↑ ↓ left alone; Control, ⌘ with an arrow and a key already taken too
+  assert.equal(barKey(k("ArrowUp"), { step: false, stop: true }), null);
+  assert.equal(barKey(k("Escape"), { step: true, stop: false }), null);
+  assert.equal(barKey(k("ArrowUp", { ctrlKey: true }), both), null);
+  assert.equal(barKey(k("ArrowUp", { metaKey: true }), both), null);
+  assert.equal(barKey(k("ArrowUp", { defaultPrevented: true }), both), null);
 });
 
 test("a digit 1 to 9 starts Go to, anywhere but a field, a dialog or a menu; 0 stays the whole scale", () => {
@@ -102,7 +132,7 @@ test("a digit 1 to 9 starts Go to, anywhere but a field, a dialog or a menu; 0 s
   );
 });
 
-test("windows and lanes glide in under half a second, eased; at once with reduced motion; the dragged one follows the pointer", () => {
+test("windows and lanes glide in under half a second, eased; at once with reduced motion; the dragged one follows the pointer", async () => {
   assert.equal(glideAt(0, 10, 0), 0);
   assert.equal(glideAt(0, 10, 0.5), 5);
   assert.equal(glideAt(0, 10, 1), 10);
@@ -118,9 +148,12 @@ test("windows and lanes glide in under half a second, eased; at once with reduce
     map,
     /const held = new Set\(drag\.current\?\.moved \? \[drag\.current\.id\] : \[\]\);/,
   );
-  assert.match(
-    map,
-    /const lanes = laid\.map\(\(l\) => \(\{ \.\.\.l, top: tops\[l\.id\] \?\? l\.top \}\)\);/,
+  // each lane is drawn where it glides to
+  const { closeLanes } = await import("../src/radio/closeup.ts");
+  const win = { top: 0, height: 4, mid: 2 };
+  assert.equal(
+    closeLanes([{ id: "a", top: 5, h: 10, win }], { a: 7 }, null, (x) => x, 0, 99)[0].top,
+    7,
   );
 });
 
@@ -254,4 +287,67 @@ test("an achievement the moment it is reached: once, calm, no sound", () => {
     src("radio/Map.tsx"),
     /<div className="rd-ach-at" role="status">\s*\{p\.note\}\s*<\/div>/,
   );
+});
+
+test("holding a step: once, again after half a second, then a third of a second; let go, it stops", async () => {
+  const { HOLD, holding, keyPacer } = await import("../src/components/barKeys.ts");
+  assert.deepEqual(HOLD, { first: 500, every: 333 });
+  mock.timers.enable({ apis: ["setTimeout"] });
+  try {
+    let n = 0;
+    const stop = holding(() => n++);
+    assert.equal(n, 1);
+    mock.timers.tick(499);
+    assert.equal(n, 1);
+    mock.timers.tick(1);
+    assert.equal(n, 2);
+    mock.timers.tick(333);
+    assert.equal(n, 3);
+    stop();
+    mock.timers.tick(2000);
+    assert.equal(n, 3);
+    // a held key goes at the same pace, however fast the keyboard repeats
+    const keys = keyPacer();
+    let k = 0;
+    keys.down("ArrowUp", false, () => k++);
+    for (let t = 0; t < 10; t++) {
+      mock.timers.tick(30);
+      keys.down("ArrowUp", true, () => k++);
+    }
+    assert.equal(k, 1);
+    mock.timers.tick(200);
+    assert.equal(k, 2);
+    keys.up("ArrowUp");
+    mock.timers.tick(2000);
+    assert.equal(k, 2);
+  } finally {
+    mock.timers.reset();
+  }
+});
+
+test("a held arrow steps from where the last step went, and stops when it goes", async () => {
+  const { pressHold } = await import("../src/components/barKeys.ts");
+  mock.timers.enable({ apis: ["setTimeout"] });
+  try {
+    // each render's press steps from the frequency that render had, as the bar's does
+    let at = 100;
+    const sent = [];
+    const pressFrom = (mhz) => () => {
+      sent.push(mhz + 1);
+      at = mhz + 1;
+      latest.current = pressFrom(at); // the next render
+    };
+    const latest = { current: pressFrom(at) };
+    const hold = pressHold(latest);
+    hold.start();
+    mock.timers.tick(500);
+    mock.timers.tick(333);
+    assert.deepEqual(sent, [101, 102, 103]);
+    // gone (the bar unmounted, or the window lost the focus): nothing more is sent
+    hold.stop();
+    mock.timers.tick(5000);
+    assert.deepEqual(sent, [101, 102, 103]);
+  } finally {
+    mock.timers.reset();
+  }
 });

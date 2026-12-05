@@ -169,7 +169,7 @@ def heard(tmp_path: Path) -> Running:
 def test_the_plan_names_what_was_found_and_follows_it_in_one_call(tmp_path: Path) -> None:
     r = heard(tmp_path)
     try:
-        status, v = r.call("GET", "/api/manage/radio/plan")
+        status, v = r.call("GET", "/api/v1/radio/plan")
         assert status == 200, v
         assert v["from"] == "heard" and v["look"] is None
         assert v["found"]["words"].startswith(  # where the list comes from, said here
@@ -193,9 +193,7 @@ def test_the_plan_names_what_was_found_and_follows_it_in_one_call(tmp_path: Path
         assert v["capacity"]["mac"]["measured"] is False and v["capacity"]["mac"]["words"] is None
         assert v["capacity"]["receivers"]["short_by"] == 0 and v["words"] == p["words"]
 
-        status, kept = r.call(
-            "POST", "/api/manage/radio/plan", {"finds": p["now"], "plan": p["id"]}
-        )
+        status, kept = r.call("POST", "/api/v1/radio/plan", {"finds": p["now"], "plan": p["id"]})
         assert status == 200, kept
         assert sorted(m["receiver"] for m in kept["moved"]) == ["a", "b"]
         assert sorted(s["name"] for s in kept["started"]) == [
@@ -207,7 +205,7 @@ def test_the_plan_names_what_was_found_and_follows_it_in_one_call(tmp_path: Path
         made = r.app.config.get(kept["started"][0]["station"])
         assert made.language == "auto" and made.sdr is not None
 
-        again = r.call("GET", "/api/manage/radio/plan")[1]
+        again = r.call("GET", "/api/v1/radio/plan")[1]
         assert again["plan"]["now"] == []
         assert {f["id"] for f in again["found"]["finds"] if f["kept"]} == {
             TALK.id,
@@ -244,7 +242,7 @@ def test_following_refuses_what_asks_first_and_a_plan_the_receivers_changed_unde
 ) -> None:
     r = heard(tmp_path)
     try:
-        status, kept = r.call("POST", "/api/manage/radio/plan", {"finds": ["446031250"]})
+        status, kept = r.call("POST", "/api/v1/radio/plan", {"finds": ["446031250"]})
         assert status == 200 and kept["started"] == [] and kept["moved"] == []
         assert [x["code"] for x in kept["refused"]] == ["acknowledge"]
         assert kept["refused"][0]["error"].endswith(
@@ -252,11 +250,11 @@ def test_following_refuses_what_asks_first_and_a_plan_the_receivers_changed_unde
             "unlisted frequencies where you are."
         )
         status, data = r.call(
-            "POST", "/api/manage/radio/plan", {"finds": [TALK.id], "plan": "not-this-one"}
+            "POST", "/api/v1/radio/plan", {"finds": [TALK.id], "plan": "not-this-one"}
         )
         assert status == 409 and data["code"] == "changed" and data["plan"]["now"] == [TALK.id]
-        status, data = r.call("POST", "/api/manage/radio/plan", {"finds": ["1"]})
-        assert status == 400 and data["code"] == "unknown_find"
+        status, data = r.call("POST", "/api/v1/radio/plan", {"finds": ["1"]})
+        assert status == 409 and data["code"] == "unknown_find"
         assert [s.id for s in r.app.config.stations] == ["s"]  # nothing was kept
     finally:
         r.close()
@@ -266,7 +264,7 @@ def test_nothing_found_is_one_line_with_the_way_forward(tmp_path: Path) -> None:
     r = heard(tmp_path)
     try:
         r.app.radio.catalog.entries = lambda: []  # type: ignore[method-assign]
-        status, v = r.call("GET", "/api/manage/radio/plan")
+        status, v = r.call("GET", "/api/v1/radio/plan")
         assert status == 200 and v["from"] == "heard"
         line = "Nothing found yet: a look around finds what's on the air near you."
         assert v["words"] == v["plan"]["words"] == v["found"]["words"] == line
@@ -279,7 +277,7 @@ def test_nothing_found_is_one_line_with_the_way_forward(tmp_path: Path) -> None:
             "runs": [],
         }
         r.app.radio.look_status = lambda: look  # type: ignore[method-assign]
-        v = r.call("GET", "/api/manage/radio/plan")[1]
+        v = r.call("GET", "/api/v1/radio/plan")[1]
         assert v["words"] == v["found"]["words"] == "Nothing found in the last look around."
     finally:
         r.close()
@@ -315,10 +313,10 @@ def test_a_receiver_that_heard_nothing_in_the_look_is_never_offered_its_finds(
             *free(*a, **k),
             c,
         ]
-        assert r.call("GET", "/api/manage/radio/plan?all=1")[1]["found"]["words"].startswith(
+        assert r.call("GET", "/api/v1/radio/plan?all=1")[1]["found"]["words"].startswith(
             "This is everything heard so far, not only the last look around. Found "
         )
-        status, v = r.call("GET", "/api/manage/radio/plan")
+        status, v = r.call("GET", "/api/v1/radio/plan")
         assert status == 200 and v["from"] == "look", v
         assert v["found"]["words"].startswith("Found ")  # the last look around's, as it says
         p = v["plan"]
@@ -335,13 +333,13 @@ def test_a_receiver_that_heard_nothing_in_the_look_is_never_offered_its_finds(
             "look around: check their antennas."
         )
         # Asked for by hand, NEWS is still not given to B or C.
-        status, v = r.call("GET", f"/api/manage/radio/plan?finds={NEWS.id}")
+        status, v = r.call("GET", f"/api/v1/radio/plan?finds={NEWS.id}")
         assert [w["receiver"] for w in v["plan"]["windows"]] == ["a"]
         # With A busy, nothing here can follow FM: each find says why.
         r.app.radio.free_for_look = lambda *a, **k: [  # type: ignore[method-assign]
             d for d in (*raw, c) if d.id != "a"
         ]
-        status, v = r.call("GET", "/api/manage/radio/plan")
+        status, v = r.call("GET", "/api/v1/radio/plan")
         p = v["plan"]
         assert p["windows"] == [] and p["now"] == []
         why = {x["find"]: (x["reason"], x["words"]) for x in p["not"]}
@@ -363,7 +361,7 @@ def test_none_chosen_plans_nothing_and_the_receivers_left_free_are_named(tmp_pat
     r = heard(tmp_path)
     try:
         for finds in ("none", ","):
-            v = r.call("GET", f"/api/manage/radio/plan?finds={finds}")[1]
+            v = r.call("GET", f"/api/v1/radio/plan?finds={finds}")[1]
             assert v["plan"]["now"] == [] and v["plan"]["windows"] == [], finds
             rx = v["capacity"]["receivers"]
             assert rx["left_free"] == 2 and rx["left_free_words"] == "A and B free"
@@ -371,7 +369,7 @@ def test_none_chosen_plans_nothing_and_the_receivers_left_free_are_named(tmp_pat
                 {"receiver": "a", "name": "A"},
                 {"receiver": "b", "name": "B"},
             ]
-        v = r.call("GET", f"/api/manage/radio/plan?finds={NEWS.id}")[1]
+        v = r.call("GET", f"/api/v1/radio/plan?finds={NEWS.id}")[1]
         [w] = v["plan"]["windows"]
         rx = v["capacity"]["receivers"]
         other = ({"a", "b"} - {w["receiver"]}).pop()
@@ -379,12 +377,12 @@ def test_none_chosen_plans_nothing_and_the_receivers_left_free_are_named(tmp_pat
         assert rx["left_free_receivers"] == [{"receiver": other, "name": other.upper()}]
         assert rx["left_free_words"] == f"{other.upper()} free"
         assert (
-            r.call("GET", "/api/manage/radio/plan")[1]["capacity"]["receivers"]["left_free_words"]
+            r.call("GET", "/api/v1/radio/plan")[1]["capacity"]["receivers"]["left_free_words"]
             is None
         )  # the proposal uses both
         status, v, _ = call(r, "GET", "/radio/plan?finds=none", token(r, "control"))
         assert status == 200 and v["plan"]["now"] == [], v
-        assert r.call("POST", "/api/manage/radio/plan", {"finds": "none"})[1]["code"] == "no_finds"
+        assert r.call("POST", "/api/v1/radio/plan", {"finds": []})[1]["code"] == "no_finds"
     finally:
         r.close()
 
@@ -395,11 +393,11 @@ def test_a_kept_find_takes_the_languages_said_to_be_on_the_air(tmp_path: Path) -
     r = heard(tmp_path)
     try:
         set_on_air(r.app, ["fr-FR"])
-        kept = r.call("POST", "/api/manage/radio/plan", {"finds": [TALK.id]})[1]
+        kept = r.call("POST", "/api/v1/radio/plan", {"finds": [TALK.id]})[1]
         assert r.app.config.get(kept["started"][0]["station"]).language == "fr-FR"
         set_on_air(r.app, ["fr-FR", "de-DE"])
         body = {"finds": [NEWS.id, MUSIC.id], "languages": {MUSIC.id: "it-IT"}}
-        kept = r.call("POST", "/api/manage/radio/plan", body)[1]
+        kept = r.call("POST", "/api/v1/radio/plan", body)[1]
         made = {s["find"]: r.app.config.get(s["station"]) for s in kept["started"]}
         assert made[NEWS.id].language == "auto" and made[NEWS.id].languages == ("fr-FR", "de-DE")
         assert made[MUSIC.id].language == "it-IT"  # its own language wins
@@ -411,7 +409,7 @@ def test_a_station_still_starting_says_so_and_a_waiting_one_says_why(tmp_path: P
     r = heard(tmp_path)
     try:
         r.app.pipeline.add_station = lambda s, asr=None, wait_s=None: None  # type: ignore[method-assign]
-        kept = r.call("POST", "/api/manage/radio/plan", {"finds": [TALK.id]})[1]
+        kept = r.call("POST", "/api/v1/radio/plan", {"finds": [TALK.id]})[1]
         [row] = kept["started"]
         assert row["state"] == "starting" and row["reason"] is None and kept["waiting"] == []
         assert row["words"].startswith("Valley Talk added, starting. Plays without text")
@@ -445,7 +443,7 @@ def test_a_finds_short_words_name_only_what_may_be_named(tmp_path: Path) -> None
         # Named by its RDS; a kind not confirmed is counted, never named, even by your name;
         # nothing heard: nothing to say.
         assert r.app.marks.shorts(rows) == ["Valley Talk", None, None]
-        assert r.call("GET", "/api/manage/radio/look")[1] == {"look": None}
+        assert r.call("GET", "/api/v1/radio/look")[1] == {"look": None}
     finally:
         r.close()
 
@@ -453,11 +451,11 @@ def test_a_finds_short_words_name_only_what_may_be_named(tmp_path: Path) -> None
 def test_where_to_look_is_asked_once_then_said(tmp_path: Path) -> None:
     r = heard(tmp_path)
     try:
-        la = r.call("GET", "/api/manage/radio")[1]["look_around"]
+        la = r.call("GET", "/api/v1/radio")[1]["look_around"]
         assert la["ask"] is True and la["looking_in"].startswith("Looking in: Radio stations")
         status, view = r.call("POST", "/api/v1/radio/look_around", {"groups": ["broadcast"]})
         assert status == 200, view
-        la = r.call("GET", "/api/manage/radio")[1]["look_around"]
+        la = r.call("GET", "/api/v1/radio")[1]["look_around"]
         assert la["ask"] is False and la["looking_in"] == "Looking in: Radio stations"
         assert r.app.settings.get("radio")["look_around"]["groups"] == ["broadcast"]
     finally:
@@ -501,7 +499,7 @@ def test_a_measured_limit_caps_the_plan_and_one_not_measured_higher_caps_nothing
             "how": "test",
         }
         monkeypatch.setattr(r.app, "capacity", lambda: {**base, "write_max": 2})
-        v = r.call("GET", "/api/manage/radio/plan")[1]
+        v = r.call("GET", "/api/v1/radio/plan")[1]
         assert len(v["plan"]["now"]) == 2 and v["capacity"]["mac"]["room"] == 2
         [over] = [n for n in v["plan"]["not"] if n["reason"] == "mac_limit"]
         assert over["find"] not in v["plan"]["now"]
@@ -512,7 +510,7 @@ def test_a_measured_limit_caps_the_plan_and_one_not_measured_higher_caps_nothing
         monkeypatch.setattr(
             r.app, "capacity", lambda: {**base, "write_at_least": 2, "translate_at_least": 1}
         )
-        v = r.call("GET", "/api/manage/radio/plan")[1]
+        v = r.call("GET", "/api/v1/radio/plan")[1]
         assert v["plan"]["now"] == [TALK.id, NEWS.id, MUSIC.id]
         assert v["capacity"]["mac"]["room"] is None
         assert "mac_limit" not in [n["reason"] for n in v["plan"]["not"]]
@@ -594,7 +592,7 @@ def test_a_receiver_kept_for_looking_around_is_never_placed(tmp_path: Path) -> N
     r = heard(tmp_path)
     try:
         assert r.call("POST", "/api/v1/receivers/b/role", {"role": "look"})[0] == 200
-        p = r.call("GET", "/api/manage/radio/plan")[1]["plan"]
+        p = r.call("GET", "/api/v1/radio/plan")[1]["plan"]
         assert [w["receiver"] for w in p["windows"]] == ["a"]
         assert p["now"] == [TALK.id, MUSIC.id] and p["more"] == [[NEWS.id]]
     finally:
@@ -612,20 +610,19 @@ def test_a_kind_that_asks_first_is_listed_once_confirmed_never_proposed_and_kept
         # Looking around in a group that asks first confirms nothing: its finds are only counted.
         body = {"groups": ["broadcast", "walkie-talkies"]}
         assert r.call("POST", "/api/v1/radio/look_around", body)[0] == 200
-        v = r.call("GET", "/api/manage/radio/plan")[1]
+        v = r.call("GET", "/api/v1/radio/plan")[1]
         assert [g["class"] for g in v["found"]["asks_first"]] == ["private"]
         assert walkie not in [f["id"] for f in v["found"]["finds"]]
-        status, kept = r.call("POST", "/api/manage/radio/plan", {"finds": [walkie]})
+        status, kept = r.call("POST", "/api/v1/radio/plan", {"finds": [walkie]})
         assert status == 200 and [x["code"] for x in kept["refused"]] == ["acknowledge"]
         assert kept["refused"][0]["kind"] == "private" and kept["refused"][0]["act"] == "listen"
-        # The person's own tick as they follow it confirms listening to the kind.
-        status, kept = r.call(
-            "POST", "/api/manage/radio/plan", {"finds": [walkie], "acknowledge": ["private"]}
-        )
+        # The person's own tick confirms listening to the kind, by its own call; then it's kept.
+        assert r.call("POST", "/api/v1/radio/confirmations/private/listen")[0] == 200
+        status, kept = r.call("POST", "/api/v1/radio/plan", {"finds": [walkie]})
         assert status == 200 and kept["refused"] == [], kept
         assert len(kept["started"]) + len(kept["waiting"]) == 1
         assert confirmations.CONFIRMED["private"]["listen"].by == "page"
-        v = r.call("GET", "/api/manage/radio/plan?all=1")[1]
+        v = r.call("GET", "/api/v1/radio/plan?all=1")[1]
         assert v["found"]["asks_first"] == []
         [row] = [f for f in v["found"]["finds"] if f["id"] == walkie]
         assert row["asks_first"] is True and walkie not in v["plan"]["now"]
@@ -681,7 +678,7 @@ def test_a_digital_find_is_never_listed_counted_or_proposed_and_adding_it_says_t
             [block], serial="SN0002", start_hz=174e6, stop_hz=240e6, region="cept"
         )
         assert "225648000" in {str(e["freq_hz"]) for e in r.app.radio.catalog.entries()}
-        status, v = r.call("GET", "/api/manage/radio/plan")
+        status, v = r.call("GET", "/api/v1/radio/plan")
         assert status == 200, v
         p = v["plan"]
         assert [f["id"] for f in v["found"]["finds"]] == [f.id for f in FINDS]
@@ -693,7 +690,7 @@ def test_a_digital_find_is_never_listed_counted_or_proposed_and_adding_it_says_t
         )
         assert v["found"]["seen_only"] == [{"class": "digital", "count": 1, "fact": DIGITAL_FACT}]
         assert "225648000" not in {n["find"] for n in p["not"]}
-        status, kept = r.call("POST", "/api/manage/radio/plan", {"finds": ["225648000"]})
+        status, kept = r.call("POST", "/api/v1/radio/plan", {"finds": ["225648000"]})
         assert status == 200 and kept["started"] == [] and kept["moved"] == [], kept
         [no] = kept["refused"]
         assert (no["code"], no["kind"]) == ("fact", "digital")
@@ -766,7 +763,7 @@ def test_every_way_of_proposing_stations_asks_the_same_rule(
     h = tmp_path / "h"
 
     def offered() -> list[tuple[set[str], list[tuple[str, str, int]], set[str]]]:
-        page = r.call("GET", "/api/manage/radio/plan")[1]
+        page = r.call("GET", "/api/v1/radio/plan")[1]
         v1 = call(r, "GET", "/radio/plan", control)[1]
         return [
             (
@@ -792,7 +789,7 @@ def test_every_way_of_proposing_stations_asks_the_same_rule(
             assert f"--add {TALK.id},{NEWS.id},{MUSIC.id}`" in out
             three = {"finds": [dab, walkie, odd]}
             want = {dab: "fact", walkie: "acknowledge", odd: "acknowledge"}
-            assert refused(r.call("POST", "/api/manage/radio/plan", three)[1]) == want
+            assert refused(r.call("POST", "/api/v1/radio/plan", three)[1]) == want
             out = call(r, "POST", "/radio/plan", control, body=three)[1]  # none of them its own
             assert out["code"] == "unknown_find" and set(out["finds"]) == set(three["finds"]), out
             every = token(r, "control", all_kept=True)
@@ -808,7 +805,7 @@ def test_every_way_of_proposing_stations_asks_the_same_rule(
             code, out, _ = run(capsys, h, "radio", "plan")
             assert f"--add {TALK.id},{NEWS.id},{MUSIC.id}`" in out and "225.648" not in out
             # Ticked by the person: added; the digital find still says its fact.
-            status, kept = r.call("POST", "/api/manage/radio/plan", {"finds": [walkie, dab]})
+            status, kept = r.call("POST", "/api/v1/radio/plan", {"finds": [walkie, dab]})
             assert status == 200 and refused(kept) == {dab: "fact"}, kept
             assert [x["find"] for x in kept["started"] + kept["waiting"]] == [walkie]
     finally:

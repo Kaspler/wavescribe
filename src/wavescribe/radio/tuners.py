@@ -63,6 +63,12 @@ def tuner_for(serial: str) -> Tuner | None:
     return bandplan.with_hf(TUNERS[name]) if serial in _hf else TUNERS[name]
 
 
+def said_whole(serial: str) -> bool:
+    """Whether what the dongle says of itself is known whole: which tuner, and whether it has
+    an upconverter (the line after the tuner's: ``note_tuner``)."""
+    return serial in _tuners and serial not in _opening
+
+
 def reach(serial: str) -> Tuner:
     """Where the dongle can be tuned: its tuner once it has said which (``tuner_for``), else
     what an R820T reaches, marked not known (``bandplan.NOT_KNOWN``)."""
