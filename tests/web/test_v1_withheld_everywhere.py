@@ -174,6 +174,8 @@ CHANGES = (
     "DELETE /radio/hand/{id}",
     "POST /notify/{id}/{answer}",
     "POST /notify/test",
+    "POST /inputs/{id}/test",
+    "POST /stations/{id}/microphone",
 )
 # The routes the barred token is refused alike, whatever is there (``refused_alike``).
 ALIKE = (
@@ -314,6 +316,9 @@ REFUSED = {
     # A notification's answer is a program's on this machine, with the page's header: refused.
     f"POST /notify/{{id}}/{{answer}} /notify/{NOTIFICATION}/shown": 403,
     "POST /notify/test /notify/test": 403,
+    "POST /inputs/{id}/test /inputs/line-in/test": 404,  # no sound input is plugged in here
+    # The tuned station is radio, not a microphone: nothing to let out.
+    "POST /stations/{id}/microphone /stations/talkback/microphone": 409,
 }
 # And to the barred token only: the tuned station, of private radio, is none to it (each of
 # its routes answers as for an id no station has), and a tune aimed at private radio is refused
@@ -677,6 +682,16 @@ def test_a_token_given_every_kind_is_told_each_secret_place(
     assert untold == []
 
 
+def asides(w: Withheld, k: Walk) -> None:
+    """The changes that touch no receiver: a notification answered, one tested, a sound input
+    tested and the tuned station's words let out as a microphone's (admin calls)."""
+    k.ask("POST /notify/{id}/{answer}", f"/notify/{NOTIFICATION}/shown")
+    k.ask("POST /notify/test", "/notify/test")
+    k.ask("POST /inputs/{id}/test", "/inputs/line-in/test", tok=k.admin)
+    mic = f"/stations/{w.station}/microphone"
+    k.ask("POST /stations/{id}/microphone", mic, {"leaves": True}, tok=k.admin)
+
+
 def walk(w: Withheld, who: str, admin: str) -> tuple[Walk, int]:
     """The walk; returns it and the log's size when private radio's words stopped being kept
     (before the first route that changes something)."""
@@ -694,8 +709,7 @@ def walk(w: Withheld, who: str, admin: str) -> tuple[Walk, int]:
     quiet = w.log.stat().st_size
     # Hear it's loan kept: c stays where the loan has it, beside what it plays, which goes on.
     k.ask("POST /radio/ear/keep", "/radio/ear/keep")
-    k.ask("POST /notify/{id}/{answer}", f"/notify/{NOTIFICATION}/shown")
-    k.ask("POST /notify/test", "/notify/test")
+    asides(w, k)
     k.gets("Hear it's loan kept")
     # C, which Hear it plays on with no loan now: a station tuned in its window, which it
     # writes; C moved a little, Hear it still in its window, then back.

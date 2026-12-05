@@ -48,6 +48,14 @@ the short version.
   stations.
 - [Stations added from the Terminal](COMMANDS.md#wavescribe-stations-add) to the running
   Wavescribe, by stream address or a ready-made list, and listed: `wavescribe stations`.
+- [A radio of your own](GETTING_STARTED.md#a-radio-of-your-own-experimental), heard through a
+  sound input by cable or held to the microphone (inputs listed as the Mac names them, USB and
+  Bluetooth ones included), the Mac's microphone question asked by the Mac app, its level and
+  its words tested first, kept
+  nowhere; a microphone's sound
+  is never kept or played, and what it writes down stays on this computer until you let it out:
+  Radio's Add a receiver → A radio of your own, `wavescribe inputs`, `stations add --input`,
+  `stations via`, `stations microphone` *(experimental)*.
 - [FM radio](GETTING_STARTED.md#9-use-a-radio-receiver-sdr) through a USB RTL-SDR receiver,
   with no internet.
 - [Several FM stations on one receiver](HARDWARE.md#planning-frequencies) when they sit close

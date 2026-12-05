@@ -9,7 +9,8 @@ raises ``CommandFailed`` with what it said; one that can't be started raises OSE
 What its tools print about the machine (``vm_stat``, ``sysctl``, ``ioreg``,
 ``system_profiler``, ``pmset``, the voices ``say`` has) is read here too, through ``output``
 unless a reader is given (``run``), and parsed where it is used; None when the program is
-missing, fails or hangs. So is a setting of the person's (``defaults``), read and never sent."""
+missing, fails or hangs. So is a setting of the person's (``defaults``), read and never sent,
+and whether the person allowed recording from the microphone, asked without asking them."""
 
 from __future__ import annotations
 
@@ -171,6 +172,38 @@ def global_setting(key: str) -> str:
     except (OSError, subprocess.TimeoutExpired):
         return ""
     return done.stdout
+
+
+# AVAuthorizationStatus: not asked yet, restricted (by a profile), denied, authorised.
+_RECORDING = {0: "ask", 1: "refused", 2: "refused", 3: "allowed"}
+
+
+def microphone_permission() -> str:
+    """Whether this program may record sound ("allowed"), will be asked at its first recording
+    ("ask"), or was refused ("refused"), as AVFoundation says; it asks the person nothing.
+    macOS asks it of the program that started this one (the app, or Terminal), and it covers
+    every sound input, a USB one too. "allowed" where it can't be read."""
+    import ctypes
+    import ctypes.util
+
+    try:
+        objc = ctypes.cdll.LoadLibrary(ctypes.util.find_library("objc") or "libobjc.dylib")
+        avf = ctypes.cdll.LoadLibrary(
+            "/System/Library/Frameworks/AVFoundation.framework/AVFoundation"
+        )
+    except OSError:
+        return "allowed"
+    objc.objc_getClass.restype = ctypes.c_void_p
+    objc.objc_getClass.argtypes = [ctypes.c_char_p]
+    objc.sel_registerName.restype = ctypes.c_void_p
+    objc.sel_registerName.argtypes = [ctypes.c_char_p]
+    send = objc.objc_msgSend
+    send.restype = ctypes.c_long
+    send.argtypes = [ctypes.c_void_p, ctypes.c_void_p, ctypes.c_void_p]
+    device = objc.objc_getClass(b"AVCaptureDevice")
+    audio = ctypes.c_void_p.in_dll(avf, "AVMediaTypeAudio")
+    status = send(device, objc.sel_registerName(b"authorizationStatusForMediaType:"), audio)
+    return _RECORDING.get(status, "allowed")
 
 
 def system_profiler(data_type: str, *, run: Output = output) -> str | None:

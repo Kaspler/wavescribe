@@ -305,7 +305,7 @@ def test_a_receiver_program_is_read_then_killed_reaped_and_heard_to_its_last_wor
     )
     heard: list[str] = []
     owned: list[object] = []
-    with sdr.Capture(
+    with sdr.Program(
         cmd, heard.append, own=lambda p: owned.append(p) or p, name="rtl_fake-stderr-a"
     ) as cap:
         got = b""
@@ -328,8 +328,8 @@ def test_a_receiver_program_that_ends_reads_as_ended_and_keeps_its_last_lines(
     tmp_path: Path,
 ) -> None:
     cmd = _program(tmp_path / "rtl_fake", "for n in range(5): print(f'line {n}', file=sys.stderr)")
-    with sdr.Capture(cmd, keep=2) as cap:
+    with sdr.Program(cmd, keep=2) as cap:
         assert cap.read(5) == b""  # ended, with nothing written
     assert cap.proc.returncode == 0 and list(cap.said) == ["line 3", "line 4"]
     with pytest.raises(OSError):
-        sdr.Capture([str(tmp_path / "not-there")])
+        sdr.Program([str(tmp_path / "not-there")])

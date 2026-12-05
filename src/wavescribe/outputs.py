@@ -41,7 +41,7 @@ import urllib.error
 import urllib.parse
 import urllib.request
 import uuid
-from collections.abc import Callable, Iterable, Mapping
+from collections.abc import Callable, Collection, Iterable, Mapping
 from dataclasses import asdict, dataclass, field, replace
 from typing import TYPE_CHECKING, Any
 
@@ -485,6 +485,17 @@ def _fit(config: OutputConfig, ev: dict[str, Any]) -> dict[str, Any] | None:
             for c in context
         ]
     return {**ev, "translations": translations, "context": context}
+
+
+def _unnamed(ev: dict[str, Any], hidden: Collection[str]) -> dict[str, Any]:
+    """An alert event without the stations ``hidden``, as ``Exports.alert`` leaves an alert
+    heard on one whose words stay here and on another too."""
+    if not hidden:
+        return ev
+    refs = [
+        s for s in ev.get("stations") or [] if not (isinstance(s, dict) and s.get("id") in hidden)
+    ]
+    return {**ev, "stations": refs, "station": refs[0] if refs else None}
 
 
 def _unquoted(ev: dict[str, Any]) -> dict[str, Any]:
@@ -933,8 +944,9 @@ class Outputs:
                 let_go.append(row["delivery_id"])
                 continue
             judged = {"stations": ids, "privacy": row["privacy"]}
-            if row["privacy"] is not None and not leaving.quotes(judged):
-                ev = _unquoted(ev)
+            room = leaving.room.intersection(ids)  # heard in a room too: unnamed, no words
+            if room or (row["privacy"] is not None and not leaving.quotes(judged)):
+                ev = _unnamed(_unquoted(ev), room)
                 self._keep(row["output_id"], ev, waiting, None, row["first_at"])
                 if not waiting.stored:  # the row couldn't be rewritten: it goes
                     self.forget([row["delivery_id"]])

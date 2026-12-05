@@ -118,6 +118,11 @@ until you untick it.
   Network**.
 - **Incoming connections**, with the macOS firewall on, once reading along is turned on.
   Refused, other devices can't connect.
+- **Microphone**, the first time you test a sound input or a station on one starts: the app
+  comes to the front and asks. It covers every sound input, a USB sound card's too. Refused,
+  nothing is recorded from any input; it can be changed in **System Settings → Privacy &
+  Security → Microphone**. Wavescribe run as the background service can't show it: run
+  Wavescribe from the app rather than as a service, and answer it there. *(Not checked on a real Mac yet.)*
 
 ## Where things are
 

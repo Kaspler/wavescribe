@@ -138,17 +138,34 @@ def _confirmed(freq_hz: int, kind: str, band: bandplan.Band | None, region: str)
     )
 
 
+def _may_hear(kind: str) -> bool:
+    """Whether a moment of ``kind`` may still be listened to: its listen confirmation, read
+    now (``ladder.may_probe``)."""
+    return ladder.may_probe(kind) is not None
+
+
+def _words(m: Moment) -> str | None:
+    if m.state == "taken_back":
+        name = kinds.name(m.target.privacy)
+        return f"Not listened to: listening to {name} was taken back. Confirm it to ask again."
+    return WORDS.get(m.state)
+
+
 def told(keeper: MarkKeeper, freq_hz: int, receiver: str | None = None) -> dict[str, Any]:
     """How the moment asked for at ``freq_hz`` stands: ``state`` (``waiting``, ``listening``,
-    ``heard``, ``missed``, or ``none`` where none was asked), ``words``, and once heard
+    ``heard``, ``missed``, ``taken_back`` (its kind's listen confirmation was taken back before
+    it was heard: said at once), or ``none`` where none was asked), ``words``, and once heard
     ``speech``, ``music``, ``sounds_like`` (a guess, said as one), ``telling`` (the language is
     being told still) and ``offer`` (``ladder.offer``)."""
     m: Moment | None = keeper.probes.moment(freq_hz, keeper.now())
+    if m is not None and m.state in ("waiting", "listening") and not _may_hear(m.target.privacy):
+        keeper.probes.taken_back(freq_hz)
+        m = keeper.probes.moment(freq_hz, keeper.now())
     out: dict[str, Any] = {
         "mhz": round(freq_hz / 1e6, 6),
         "receiver": receiver,
         "state": m.state if m is not None else "none",
-        "words": WORDS.get(m.state) if m is not None else None,
+        "words": _words(m) if m is not None else None,
         "speech": None,
         "music": None,
         "sounds_like": None,

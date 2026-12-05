@@ -130,7 +130,7 @@ the token may do, and offers these tools, those the token may use:
 | `list_digests` | read | The summaries kept, made on request or on a schedule, newest first |
 | `list_rds` | read | What each running FM station sends about itself (RDS): name, programme type, traffic flags, radiotext and the rest |
 | `get_health` | control | The machine's health, as the page's Health shows it: memory, power, the store, outputs and models |
-| `add_station` | control | Add a station: an internet stream, or radio on a receiver |
+| `add_station` | control | Add a station: an internet stream, radio on a receiver, or a sound input |
 | `start_station` | control | Start a station |
 | `stop_station` | control | Stop a station |
 | `pause` | control | Pause listening: every station stops until resume; nothing is forgotten |

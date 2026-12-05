@@ -257,15 +257,6 @@ test("a suggested language is never drawn as a chosen one", () => {
   );
 });
 
-test("Keep leads with the use; Priority, an enthusiast's setting, is folded under Details", () => {
-  const src = readFileSync(new URL("../src/shell/KeepDialog.tsx", import.meta.url), "utf8");
-  const fold = src.indexOf('<Fold id="keep-details"');
-  assert.ok(
-    fold > 0 && src.indexOf('id="keep-prio"') > fold,
-    "Transcribe first when busy is inside the Details fold",
-  );
-});
-
 // Keep on what the hand tuner has tuned: a station made wider may be of another kind than the tuned
 // one, and the server refuses it with `acknowledge` while that kind isn't confirmed. The dialog
 // then shows the server's sentence to tick, and the next try carries the tick, as Keep on a

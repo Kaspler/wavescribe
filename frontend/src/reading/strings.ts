@@ -347,6 +347,7 @@ export const T = {
       ? "A USB receiver is plugged in, not in use yet"
       : `${n} USB receivers are plugged in, not in use yet`,
   firstRadioSetUp: "Set up my radio",
+  firstRadioOwn: "No receiver? Plug in a radio you own.",
   allHidden: "Every station is hidden on this device: Edit list shows them again.",
   noneRunning: "No station is running: start one of those stopped.",
   noStationsReader: "No station is running right now.",

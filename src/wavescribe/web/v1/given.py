@@ -40,8 +40,9 @@ from __future__ import annotations
 import base64
 import math
 from collections.abc import Collection, Sequence
-from typing import Any, TypeGuard
+from typing import TYPE_CHECKING, Any, TypeGuard
 
+from wavescribe import sound_input
 from wavescribe.config import out_of_reach_words, station_kind
 from wavescribe.dsp import DEFAULT_CHANNEL_HZ, WFM_CHANNEL_HZ
 from wavescribe.radio import bandplan, offers
@@ -51,6 +52,10 @@ from wavescribe.radio.live import Tuning, band_channel_hz
 from wavescribe.radio.receiver import NO_LEVEL
 from wavescribe.radio.scan import SPECTRUM_POINTS
 from wavescribe.radio.words import A_STATION
+
+if TYPE_CHECKING:
+    from wavescribe.app import App
+    from wavescribe.web.v1.table import Call
 
 Kinds = Collection[str] | None
 # What says the range a scan sweeps: its words too (a run's bands, a range cut to the tuner,
@@ -88,7 +93,7 @@ def classes_of(call: Any) -> frozenset[str] | None:
     """The kinds of radio a request may be given (``Call.exports``): None, every kind, for a
     token that reads all that is kept, used on this machine."""
     leaving = call.exports()
-    return None if leaving is None else leaving.classes
+    return None if leaving is None or call.every_kind() else leaving.classes
 
 
 def aimed(
@@ -180,12 +185,35 @@ def station_aimed(classes: Kinds, body: dict[str, Any], region: str, app: Any = 
         raise refused_at(None, kind)
 
 
-def event_out(app: Any, classes: Kinds, event: dict[str, Any]) -> dict[str, Any] | None:
+def event_out(hidden: dict[str, str], event: dict[str, Any]) -> dict[str, Any] | None:
     """An event of the stream (``/events``) as an answer gives it (``stations_out``): None when
-    it is a hidden station's (its ``station``: an alert first heard on one, as ``GET /alerts``
-    leaves it out whole), otherwise without the hidden stations it lists."""
-    kept = stations_out(hidden_stations(app, classes), [event])
+    it is a ``hidden`` station's (``hidden_of``; its ``station``: an alert first heard on one,
+    as ``GET /alerts`` leaves it out whole), otherwise without the hidden stations it lists."""
+    kept = stations_out(hidden, [event])
     return kept[0] if kept else None
+
+
+def sees_room(call: Call) -> bool:
+    """Whether a request is told of a station on a microphone kept on this machine
+    (``sound_input.stays_here``): the page, or an admin token, on this machine; nothing else
+    knows of it, nor may act on it."""
+    return bool(call.here) and call.may("admin")
+
+
+def kept_here(app: App | None) -> dict[str, str]:
+    """The stations on a microphone kept on this machine, id -> name."""
+    if app is None:
+        return {}
+    return {s.id: s.name for s in app.config.stations if sound_input.stays_here(s)}
+
+
+def hidden_of(call: Call) -> dict[str, str]:
+    """The stations a request is told nothing of (``stations_out``): those of a kind of radio
+    it isn't given (``hidden_stations``), and, unless it sees the room (``sees_room``), those
+    on a microphone kept on this machine: no row, no level, whether it runs, nor its lines."""
+    classes = classes_of(call)
+    hidden = hidden_stations(call.app, classes) if classes is not None else {}
+    return hidden if sees_room(call) else {**hidden, **kept_here(call.app)}
 
 
 def hidden_stations(app: Any, classes: Kinds) -> dict[str, str]:

@@ -420,7 +420,7 @@ def only_b(node: Running, monkeypatch: pytest.MonkeyPatch) -> None:
     from wavescribe.radio.bandplan import Exports
 
     leaving = Exports(stations=frozenset({"b"}), classes=frozenset({"broadcast"}))
-    monkeypatch.setattr(node.app.hub, "exports", lambda: leaving)
+    monkeypatch.setattr(node.app.hub, "exports", lambda room_too=False: leaving)
 
 
 def test_the_lines_and_alerts_are_marked_untrusted_and_page_on(heard: Running) -> None:
@@ -1076,8 +1076,9 @@ def test_a_refusal_waiting_for_a_confirmation_names_the_call_here_whichever_rout
         def fn(call: object, code: str = code) -> None:
             raise Unconfirmed("utility", "keep_more", code=code)
 
-        given_all = SimpleNamespace(exports=lambda: None)  # a token given every kind
-        route = SimpleNamespace(gate=None, fn=fn, settings=())  # a stand-in route
+        # A token given every kind, used here, on a machine with no microphone.
+        given_all = SimpleNamespace(exports=lambda: None, here=True, may=lambda _: True, app=None)
+        route = SimpleNamespace(gate=None, ahead=None, fn=fn, settings=())  # a stand-in route
         with pytest.raises(Refused) as got:
             _run(route, given_all)  # type: ignore[arg-type]
         answer = got.value.body()

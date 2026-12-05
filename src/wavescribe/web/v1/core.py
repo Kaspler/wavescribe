@@ -5,7 +5,8 @@ from __future__ import annotations
 
 from typing import Any
 
-from wavescribe import __version__
+from wavescribe import __version__, sound_input
+from wavescribe.platform import sound
 from wavescribe.radio.bandplan import PRIVACY
 from wavescribe.radio.writer import REASONS
 from wavescribe.settings import OVERRIDE_KEYS
@@ -153,6 +154,10 @@ def _status(call: Call) -> Any:
             "who shows notifications: app, server, or none while the program says they are "
             "turned off; only to this machine"
         ),
+        microphone_question=b(
+            "something waits on the Mac's question about the microphone (a test of the sound, "
+            "a station on an input starting), which the Mac app then asks; only to this machine"
+        ),
     ),
     example={
         "app": "wavescribe",
@@ -169,7 +174,7 @@ def _status(call: Call) -> Any:
 def _hello(call: Call) -> Any:  # allowed: JSON, as each route here answers
     """The ready file's fields and how things stand (web/server.py ``Hub.hello``), as a program
     polls it while it waits for a start: to another machine, without the process, the home, who
-    shows notifications, or why a download failed."""
+    shows notifications, the microphone's question, or why a download failed."""
     return call.hub.hello(call.h.exports(), call.h.server.server_address)
 
 
@@ -268,7 +273,7 @@ def _health(call: Call) -> Any:
     exports = call.exports()
     if exports is not None:
         out["state"], out["problem"] = call.hub.condition(exports)
-    hidden = given.hidden_stations(call.app, given.classes_of(call))
+    hidden = given.hidden_of(call)
     if not hidden:
         return out
     pipeline, rules = out.get("pipeline"), out.get("llm_rules")
@@ -298,7 +303,11 @@ DEFAULTS = obj(
 # same checks.
 STATION_FIELDS: dict[str, dict[str, Any]] = {
     "id": {**ID, "description": "made from the name when not given"},
-    "name": s(maxLength=80),
+    "name": s(
+        "what to call it; needed to add one, but on a sound input, which is called by what it "
+        "is until named (Microphone, Radio by cable)",
+        maxLength=80,
+    ),
     "language": s("BCP-47, or auto"),
     "translate_to": nullable(arr(s(), description="BCP-47 tags; null follows the home's")),
     "alert_languages": arr(s()),
@@ -307,7 +316,28 @@ STATION_FIELDS: dict[str, dict[str, Any]] = {
     "remote": s("another Wavescribe's address, to follow one of its stations through its feed"),
     "remote_station": s("with remote: that station's id over there"),
     "remote_token": s("with remote: a feed token that Wavescribe gave, where it asks for one"),
-    "privacy": s("a remote station's kind of radio, as that Wavescribe says it", enum=PRIVACY),
+    "privacy": s(
+        "a remote station's kind of radio, as that Wavescribe says it; a sound input's, the kind "
+        "of radio it hears (broadcast unless given), which a change corrects: what was kept "
+        "keeps the kind it was kept as, and what leaves goes by the stricter. A kind that asks "
+        "a confirmation to listen to is refused until it is given (acknowledge)",
+        enum=PRIVACY,
+    ),
+    "input": {
+        "type": ["string", "object"],
+        "properties": {
+            "device": s("the input's name, as GET /inputs lists it"),
+            "via": s(
+                "microphone or cable; left out, guessed from the input (a guess: change it "
+                "when it is wrong)",
+                enum=list(sound.VIA),
+            ),
+            "key": s("what the system knows it by, as GET /inputs lists it"),
+        },
+        "description": "a sound input it hears: its name, or {device, via, key}; a change may "
+        "give via alone, the input staying the one it is; one input is one station",
+        "example": {"device": "USB Audio Device", "via": "cable"},
+    },
     "transcribe": b("write down what is said (false: listen only)"),
     "translate": b(),
     "asr_model": nullable(s()),
@@ -373,13 +403,47 @@ VOICE_NOTE = nullable(
         "can't be turned into speech yet, so a garbled hiss, not words"
     )
 )
+# A station on a sound input: what it hears (sound_input.view).
+INPUT = obj(
+    ["device", "via", "level", "level_db", "keeps_sound", "leaves", "state"],
+    device=nullable(
+        s(
+            "the input's name, as this machine lists it; null but to the page and admin tokens "
+            "used on this machine, since it says what is plugged in here"
+        )
+    ),
+    via=s("whether it is the microphone or a cable from a radio", enum=list(sound.VIA)),
+    level=nullable(
+        s(
+            "how loud what comes in is: silent, low, good or loud; null while it doesn't run",
+            enum=list(sound_input.LEVELS),
+        )
+    ),
+    level_db=nullable(n("its loudness in dBFS (0 is the loudest)")),
+    keeps_sound=b("whether its sound may be kept and played: never for a microphone"),
+    leaves=nullable(
+        b(
+            "a microphone: whether what it writes down may leave this machine (off until the "
+            "person turns it on, POST /stations/{id}/microphone); null for a cable, which "
+            "follows its kind of radio"
+        )
+    ),
+    state=nullable(
+        s(
+            "why it hears nothing: unplugged, microphone_ask (the system asks the person whether "
+            "it may record), microphone_unanswered (asked for a while unanswered: it can't be "
+            "shown where this runs) or microphone_refused (they said no); null while it hears",
+            enum=list(sound_input.STATES),
+        )
+    ),
+)
 STATION = obj(
     ["id", "name", "running", "kind"],
     id=ID,
     name=s(),
     language=s(),
     translate_to=arr(s()),
-    kind=s(enum=["stream", "sdr", "remote"]),
+    kind=s(enum=["stream", "sdr", "remote", "input"]),
     running=b(),
     disabled=b(),
     available=b(),
@@ -405,6 +469,7 @@ STATION = obj(
     written_by=nullable(s("the receiver writing it now, by id")),
     waiting=nullable(s("why a station kept on doesn't run now", enum=list(REASONS))),
     waiting_on=nullable(s("the one receiver it waits for, by id: the one waiting_why names")),
+    input=INPUT,
 )
 STATION_EXAMPLE = {
     "id": "news",
@@ -450,19 +515,42 @@ LOAN_KEPT = nullable(
 )
 ADDED = {
     **STATION,
-    "properties": {**STATION["properties"], "receiver": WRITER, "loan_kept": LOAN_KEPT},
+    "properties": {
+        **STATION["properties"],
+        "receiver": WRITER,
+        "loan_kept": LOAN_KEPT,
+        "guess": nullable(
+            s(
+                "a station on a sound input whose via was left out and taken as a microphone for "
+                "being unsure: the sentence that says so, and how to say it is a cable"
+            )
+        ),
+    },
 }
 # What a token that reads only what may leave doesn't get of a station: where its audio comes
 # from (a stream's address can carry a key) and another Wavescribe's access code.
 STAYS_HERE = ("stream", "stream_hls", "remote", "remote_station", "remote_token")
 
 
+NAMELESS = "body.name is required: only a station on a sound input is named by what it is"
+
+
+def told(call: Call, row: dict[str, Any]) -> dict[str, Any]:
+    """A station as this caller is told it: an input's device name only to the page on this
+    machine and admin tokens used on it, since it says what is plugged in here."""
+    inp = row.get("input")
+    if not isinstance(inp, dict) or (call.here and call.may("admin")):
+        return row
+    return {**row, "input": {**inp, "device": None}}
+
+
 def _stations(call: Call) -> list[dict[str, Any]]:
     """The page's station rows: of the kinds of radio the token is given (a token that reads
     all that is kept, used on this machine, is given every kind); to a read token, without
-    where their audio comes from."""
-    hidden = given.hidden_stations(call.app, given.classes_of(call))
-    rows = [r for r in call.app.stations_view() if r["id"] not in hidden]
+    where their audio comes from; but to an admin on this machine, without an input's device
+    name."""
+    hidden = given.hidden_of(call)
+    rows = [told(call, r) for r in call.app.stations_view() if r["id"] not in hidden]
     leaving = None if call.may("control") else call.exports()
     if leaving is None:
         return rows
@@ -539,6 +627,13 @@ def _waits(call: Call, run: Any) -> Any:
     return _confirming(call, run)
 
 
+def _input_here(call: Call) -> None:
+    """A station's sound input is given only on this machine (``inputs_here_only``): its name
+    says what is plugged in here, and a microphone hears the room."""
+    if isinstance(call.body, dict) and call.body.get("input") and not call.here:
+        raise Refused(403, "inputs_here_only", sound_input.INPUT_HERE_SAYS)
+
+
 @route(
     "POST",
     "/stations",
@@ -547,9 +642,9 @@ def _waits(call: Call, run: Any) -> Any:
     scope="control",
     tag="stations",
     status=200,
-    summary="Add a station: an internet stream, or radio on a receiver",
+    summary="Add a station: an internet stream, radio on a receiver, or a sound input",
     body=obj(
-        ["name"],
+        (),
         **STATION_FIELDS,
         start=b("start it now"),
         retune=b("yes to moving its receiver, when the answer asked (code retune)"),
@@ -558,6 +653,8 @@ def _waits(call: Call, run: Any) -> Any:
     example=STATION_EXAMPLE,
     refusals=(
         "acknowledge",
+        "input_taken",
+        "microphone_guessed",
         "language",
         "retune",
         "not_reached",
@@ -565,8 +662,10 @@ def _waits(call: Call, run: Any) -> Any:
         "scope",
         "not_given",
         "stopping",
+        "inputs_here_only",
         *STARTS,
     ),
+    ahead=_input_here,
 )
 def _add(call: Call) -> Any:
     """A kind of radio not confirmed for listening is refused (code ``acknowledge``, with the
@@ -582,9 +681,16 @@ def _add(call: Call) -> Any:
     from wavescribe.web.v1.radio import _classes, _ear_on, _station_open
 
     body, before, kinds = _acknowledged(call), _ear_on(call), _classes(call)
+    if not body.get("name") and not body.get("input"):
+        raise Refused(400, "bad_request", NAMELESS, fields=[NAMELESS])
     given.station_aimed(kinds, body, call.app.radio.region()[0], call.app)  # one it can see
+    unsure = False
+    if body.get("input"):  # its via guessed here, the system asked once
+        heard_in, unsure = sound_input.for_add(body["input"])
+        body = {**body, "input": heard_in}
     out = _waits(call, lambda: api._add_station(call.app, {}, {}, body, kinds=kinds))
-    return _station_open(call, out, before)
+    made = told(call, _station_open(call, out, before))
+    return {**made, "guess": sound_input.unsure_says(made["id"]) if unsure else None}
 
 
 @route(
@@ -597,18 +703,38 @@ def _add(call: Call) -> Any:
     body={**obj(()), "properties": CHANGE_FIELDS},
     response=STATION,
     example=STATION_EXAMPLE,
-    refusals=("not_found", "acknowledge", "scope", "not_given", "stopping"),
+    refusals=(
+        "not_found",
+        "acknowledge",
+        "input_taken",
+        "microphone_guessed",
+        "not_input",
+        "input_device",
+        "scope",
+        "not_given",
+        "stopping",
+        "inputs_here_only",
+    ),
+    ahead=_input_here,
 )
 def _update(call: Call) -> Any:
     """Switching on a station that is off until its kind of radio is confirmed is refused (code
     ``acknowledge``): confirm it (``POST /stations/{id}/confirm``, or the kind's
     ``/radio/confirmations/{kind}/listen``). A change that leaves the station of a kind of
     radio this token isn't given (by a frequency, a watch, a floor or a channel's width) is
-    refused (``not_given``); nothing changes."""
+    refused (``not_given``); nothing changes. A sound input's ``input`` may give ``via`` alone,
+    which changes that alone: anything beside it is refused (``input_device``), as is a station
+    not on a sound input (``not_input``). A change that says it is a microphone undoes an admin's
+    letting it out or counting it as a cable. A ``key`` is kept only where the inputs list it
+    with that name now."""
     _set_up(call)
     body, kinds = _acknowledged(call), given.classes_of(call)
     given.station_aimed(kinds, body, call.app.radio.region()[0])
-    return _waits(call, lambda: api._update_station(call.app, call.path, {}, body, kinds=kinds))
+    sid, who = call.path["id"], str((call.token or {}).get("id", "page"))
+    out, undone = _waits(call, lambda: call.app.change_station(sid, body, kinds=kinds, by=who))
+    if undone:
+        call.acts.append("microphone_kept")  # a microphone again: its switch undone
+    return told(call, out)
 
 
 @route(
@@ -839,4 +965,6 @@ def _pause(call: Call) -> Any:
     refusals=STARTS,
 )
 def _resume(call: Call) -> Any:
-    return call.app.resume()
+    """A station on a microphone kept on this machine starts again only when the page, or an
+    admin token, on this machine resumes; resumed by anyone else, it stays stopped."""
+    return call.app.resume(room=given.sees_room(call))

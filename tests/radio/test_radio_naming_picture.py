@@ -161,7 +161,7 @@ def test_a_dongle_slow_to_open_still_names_its_stations(
     command = sdr_command(tmp_path, monkeypatch)
     first: list[float] = []  # each cluster's first wait
 
-    class SlowOpen(S.Capture):
+    class SlowOpen(S.Program):
         opened = False
 
         def read(self, timeout_s: float) -> bytes | None:
@@ -172,7 +172,7 @@ def test_a_dongle_slow_to_open_still_names_its_stations(
                     return None  # nothing yet: the dongle is still opening
             return super().read(timeout_s)
 
-    monkeypatch.setattr(S, "Capture", SlowOpen)
+    monkeypatch.setattr(S, "Program", SlowOpen)
     found = signals()
     assert S.name_fm("SN0042", found, command=command) == []
     assert [s.rds and s.rds.get("ps") for s in found] == ["VALLEY", "RIVER"]
@@ -186,11 +186,11 @@ def test_naming_that_gets_no_iq_says_so(tmp_path: Path, monkeypatch: pytest.Monk
     logged: list[dict] = []
     monkeypatch.setattr(S, "event", lambda log, name, **f: name == "scan_rds" and logged.append(f))
 
-    class Silent(S.Capture):
+    class Silent(S.Program):
         def read(self, timeout_s: float) -> bytes | None:
             return None
 
-    monkeypatch.setattr(S, "Capture", Silent)
+    monkeypatch.setattr(S, "Program", Silent)
     found = signals()
     said = S.name_fm("SN0042", found, command=command)
     assert [s.rds for s in found] == [None, None]

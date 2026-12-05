@@ -283,7 +283,7 @@ def test_tuning_a_kind_that_asks_first_waits_for_its_own_confirmation_by_an_admi
     assert call(node, "DELETE", "/radio/confirmations/private/listen", control)[0] == 403
     status, data, _ = call(node, "DELETE", "/radio/confirmations/private/listen", admin)
     assert status == 200 and data["withdrawn"] is True, data
-    assert set(data["stopped"]) == {"stations", "ear", "tuned"}  # what it stopped, said
+    assert set(data["stopped"]) == {"stations", "ear", "tuned", "scans", "scans_stopped"}
     status, data, _ = call(node, "POST", "/radio/tune", every, body={**pmr, "mhz": 446.09375})
     assert status == 409 and data["code"] == "acknowledge"
 

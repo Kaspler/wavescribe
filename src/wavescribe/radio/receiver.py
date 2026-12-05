@@ -361,8 +361,9 @@ class ReceiverSession:
         self.on_probe: Callable[[str, probe.Target, probe.Probe | None, float], None] | None = None
         # (receiver id, its target, when): a probe its demodulator wouldn't take, a try of it
         self.on_probe_refused: Callable[[str, probe.Target, float], None] | None = None
-        # (receiver id): whether it is still free; a probe stops as soon as it isn't.
-        self.keep_probing: Callable[[str], bool] | None = None
+        # (receiver id, its target): whether it may go on, the receiver still free and the
+        # target's kind still allowed; a probe stops as soon as it may not.
+        self.keep_probing: Callable[[str, probe.Target], bool] | None = None
         self._probe: probe.Probe | None = None
         self._probe_after = 0.0  # no probe starts before this (the session's clock)
         self._again = False  # a probe ended: the next may start once the gap after it passes
@@ -496,7 +497,7 @@ class ReceiverSession:
     def _listen_now(self, iq: np.ndarray, t_end: float, looked: bool, starting: int | None) -> None:
         p = self._probe
         if p is not None:
-            free = self.keep_probing is None or self.keep_probing(self.device.config.id)
+            free = self.keep_probing is None or self.keep_probing(self.device.config.id, p.target)
             if self.device.load >= probe.LOAD_MAX or not free:
                 self._end_probe(t_end, stopped=True)
             elif p.feed(iq):

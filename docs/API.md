@@ -124,20 +124,23 @@ with its method.
 |---|---|---|
 | `GET /api/v1/` | read | the API's version and the token used |
 | `GET /api/v1/openapi.json` | none | the API's description |
-| `GET /api/v1/hello` | none | where this Wavescribe is and how it stands, for a program that started it or watches it: the [ready file](FEED.md#starting-wavescribe-from-another-program)'s fields with `paused`, `stations`, `listening`, `ready`, `state`, `problem`, `downloads`, `mac_app` and `notifier`; to another machine, without `pid`, `home`, `notifier`, or why a download failed |
+| `GET /api/v1/hello` | none | where this Wavescribe is and how it stands, for a program that started it or watches it: the [ready file](FEED.md#starting-wavescribe-from-another-program)'s fields with `paused`, `stations`, `listening`, `ready`, `state`, `problem`, `downloads`, `mac_app`, `notifier` and `microphone_question` (something waits on the Mac's question about the microphone: a test of the sound, or a station on an input starting, which is when the Mac app asks it); to another machine, without `pid`, `home`, `notifier`, `microphone_question`, or why a download failed |
 | `POST /api/v1/notify/test` | none | a test notification, sounding as a high alert does, shown as a real one would be: `{"shown_by": "app" \| "server" \| "nobody"}`, with `why` while they are turned off, and `logged_only` with `why` where this machine only writes them to the log. Only from this machine with `X-Wavescribe: 1`, not through a proxy unless the request carries this machine's control key (403 `notify_here_only`); 409 `no_notifier` where this run shows no notifications |
 | `POST /api/v1/notify/{id}/{answer}` | none | a program on this machine that took the notifications over says what became of one: `shown`, or `failed` with `{"why": …}` (Wavescribe then posts it itself). It answers `{"shown_by": "app" \| "server"}`. Only from this machine with `X-Wavescribe: 1`, not through a proxy unless the request carries this machine's control key (403 `notify_here_only`); an id never sent is 404 `not_found`; one settled already is 409 `late`, with `shown_by`; 409 `no_notifier` where this run shows no notifications |
 | `GET /api/v1/status` | read | how listening stands: `state` (`listening`, `paused`, `loading`, `problem`), `problem` (the sentence, with what to do: a station down, a model that couldn't be loaded and when it is tried again, receivers waiting, the disk too full to keep what is heard, or a file of yours that couldn't be read as it started), `paused`, `ready`, `stations` (those the token sees), `listening` |
 | `GET /api/v1/health` | control | the machine's health, as the page's Health shows it, with `damaged_files`: each file that couldn't be read as it started (`file`, `name` (the file in words: "the settings file"), `said`, `by_hand`, `copy` where one Wavescribe writes was set aside, and `asks_again`: what starting it afresh asks again, from `setup`, `terms`, `confirmations` and `licences`, empty for the rest); `store_off`, why nothing is kept on this run and how to have it kept (null: it is); and `store.retention.audio_off`, why recording can't be switched on and how to have it (null: it can); in `pipeline`, `dropped_why` (work dropped since the start by stage and why: `full` and `stale` lost to load, the rest not, such as `declined`) and, per station in `lag`, `wait_p50`/`wait_p95` (seconds from the hand-over to be written to its text, the part that grows with load) |
 | `GET /api/v1/stations` | read | the stations of the kinds of radio the token is given ([below](#what-a-token-sees)), each as the page lists it, and `defaults`: what a new one is made from (its `language` where the stations file gives one, the home's `translate_to` and `translate_state`) |
 | `GET /api/v1/stations/{id}` | read | one station |
-| `POST /api/v1/stations` | control | add a station: the fields of a station in stations.toml, each described in `GET /api/v1/openapi.json`, and `start`. Radio on any receiver is always saved: one no receiver hears now waits (`waiting_why`); `receiver` is the receiver writing it (`id`, `center_mhz`, `moved`; `center_mhz` left out for a kind of radio the token may not be given, [below](#what-a-token-sees)), null while it waits or isn't started; on a receiver lent elsewhere whose window hears it, the loan is kept as its place (`loan_kept`) |
+| `POST /api/v1/stations` | control | add a station: the fields of a station in stations.toml, each described in `GET /api/v1/openapi.json`, and `start`. Radio on any receiver is always saved: one no receiver hears now waits (`waiting_why`); `receiver` is the receiver writing it (`id`, `center_mhz`, `moved`; `center_mhz` left out for a kind of radio the token may not be given, [below](#what-a-token-sees)), null while it waits or isn't started; on a receiver lent elsewhere whose window hears it, the loan is kept as its place (`loan_kept`). A station on a sound input ([below](#sound-inputs)) takes `input` and is always saved, plugged in or not; its `via` left out and taken as a microphone for being unsure, `guess` says so (null otherwise); a second station on one input is refused, `input_taken`; one said to be a cable that sounds like a microphone, `microphone_guessed`; a station's `input` is given only on this computer (from elsewhere, `inputs_here_only`), here and in a change |
 | `POST /api/v1/stations/{id}` | control | change a station: the fields given change, and null takes one back (to what stations.toml says, or none); `remote`, `remote_station`, `remote_token` and `mw_khz` change only on a station added here, not one from stations.toml. One that starts again on a new address while its old one still lets go says so (code `stopping`), the change kept, and starts by itself once it has |
 | `DELETE /api/v1/stations/{id}` | control | delete a station added on the page or through the API; what it wrote stays until *How long it's kept* removes it; one from the stations file: 409, `from_file` (edit that file, or switch it off) |
 | `POST /api/v1/stations/{id}/start` | control | start it; `listen_only` for this run only. A radio station that waits once started says why (`running` false, `waiting`, `waiting_why`); one whose receiver a scan, a check or being set aside has is refused with those words (codes `held`, `set_aside`), nothing changed; a receiver lent elsewhere whose window hears it keeps the loan as its place (`loan_kept`), one the station needs otherwise is given back first; a receiver that moved for it says where it is now (`receiver`: `id`, `center_mhz`, `moved`; `center_mhz` left out for a kind of radio the token may not be given, [below](#what-a-token-sees)); a station stopped a moment ago whose source still lets go is refused (code `stopping`) and starts by itself once it has |
 | `POST /api/v1/stations/{id}/stop` | control | stop it |
+| `GET /api/v1/inputs` | admin | this machine's sound inputs, only to the page and admin tokens used on this computer (their names say what is plugged in here; from elsewhere, `inputs_here_only`) ([below](#sound-inputs)): each with its `id`, `key`, `name`, `via` (microphone or cable, a guess), `cable` (who may say it is a cable: `line`, a line input, one already; `yours`, unsure, so the person adding it may; `admin`, it sounds like a microphone, so only `POST /api/v1/stations/{id}/microphone` with `cable`, refused `file_says_microphone` where the stations file says microphone), `transport` and the `station` that hears it; `recording`, whether the system lets this record (`allowed`, `ask`, `refused`), read, never asked; and `says`, what the person is told before choosing, as the server says it: `room` beside a microphone, `cable` before one is counted as a cable |
+| `POST /api/v1/stations/{id}/microphone` | admin | on this computer only (`inputs_here_only`, as listing the inputs): let what a station on a microphone writes down leave this machine (`{"leaves": true}`), or keep it here (`false`, as it is until this is given): the station as it is then, and `warning`, the sentence the person is told when letting it out. Only this call changes it; a station's change refuses it. With `"cable": true` (and `leaves` true), an input that sounds like a microphone counts as a cable: its sound kept and played, its words going by its kind, with `warning` saying so; `leaves` false counts it as a microphone again. A station not heard through a microphone is refused, `not_microphone`; waits for the terms of use |
+| `POST /api/v1/inputs/{id}/test` | admin | on this computer only (`inputs_here_only`, as listing them): listen to an input for 10 seconds and say how loud it is (`level`: `silent`, `low`, `good` or `loud`, `level_db`, `says`) and what was said in it (`heard`, [below](#sound-inputs)); nothing heard is kept. Optional `language` (BCP-47; one that isn't is refused, 400 `bad_language`), else the language of the station on it. One test at a time: another meanwhile is refused, `test_busy`, with nothing recorded, as is one while listening is paused, `paused`. Refused while the system asks the person whether this may record, `microphone_ask`, or after they said no, `microphone_refused`, each with what to do; run as the background service, where the question can't be shown, nothing is recorded while it is unanswered, `microphone_unanswered`; when the input goes away meanwhile, `input_gone`; waits for the terms of use |
 | `POST /api/v1/stations/{id}/confirm` | admin | confirm that you may listen to its kind of radio (`switch_on`; `follow_region`, the kind as shown, for a station a change of region kept as a stricter kind: `region_changed`, 409, where it has no longer that kind to follow); for the kind, as below ([below](#confirming-a-kind-of-radio)) |
-| `POST /api/v1/pause`, `POST /api/v1/resume` | control | pause and resume all listening |
+| `POST /api/v1/pause`, `POST /api/v1/resume` | control | pause and resume all listening; resumed by anyone but the page or an admin token on this computer, a station on a microphone kept here stays stopped |
 | `POST /api/v1/stop` | admin | stop this Wavescribe, as Ctrl-C stops it: it answers `{"stopping": true}` first, then every station, receiver and download stops, what it keeps is closed, and it exits with code 0 (asked again while it stops, it answers the same). With no token, the page on this machine may ([Tokens](#tokens)); `wavescribe stop` asks it so. A background service it stopped starts again at the next login, or with `service install` |
 | `GET /api/v1/utterances` | read | what was said: the last hour, or `since` and `until` (seconds since 1970), or after a line (`since_id`); `stations` and `limit` (at most 10,000; 500 by default) narrow it, and `langs` chooses the translations each line comes with; oldest first. Or a window of one station's lines (`stations=<id>`, code `bad_station` otherwise), one at a time and without `since`, `until` or `since_id`: just before a line (`before_id`; 300 by default), about a line (`around_id`) or about the line said at a moment (`at`, seconds since 1970; 50 by default about a line), at most 300. `stations=caught.air`, on its own, reads Caught on the air: what was caught on the air and isn't added as a station, its newest lines or a window. Each line says where it was heard (`freq_hz`, `label`, `band`, `channel`: null where there is none, as for a stream, and so where the token may not be told it, [below](#the-radios-instruments)) and, always, whether it was caught on the air (`caught`), the rules it matched (`hits`: each rule as saved, its severity, where its words are in `text` and the alert it raised, left out where the token isn't given that alert, so a hit never names one `GET /alerts/{id}` answers 404 for) and whether its sound is kept here (`audio`, whether or not `audio_url` can say where); so do search's |
 | `GET /api/v1/utterances/days?station=…` | read | the days a station has text on, oldest first (`date`, and its `first` and `last` line), as days fall in `tz` (a time zone's name; this machine's when left out; code `bad_tz` for one it doesn't know); at most the latest 3,660, none more than a day ahead of its clock; a station whose lines the token isn't given has none |
@@ -252,7 +255,7 @@ The radio, as the Radio tab and the receivers do:
 | `DELETE /api/v1/radio/marks/{id}` | control | forget a mark until it is on the air again |
 | `POST /api/v1/radio/marks/{id}/ignore` | control | ignore a mark: it stays on the scale and is never called new |
 | `DELETE /api/v1/radio/marks/{id}/ignore` | control | take back ignoring a mark |
-| `POST`, `GET /api/v1/radio/moment` | control | listen to a signal for a moment and say what it is ([Listening for a moment](RADIO.md#listening-for-a-moment)): `POST` with `mhz` asks a receiver whose window takes it in, on already and free or writing stations, to listen at its next chance, with no retune; `GET ?mhz=` says how it goes (`state` `waiting`, `listening`, `heard`, `missed` or `none`, with `words`) and once heard `speech`, `music`, `sounds_like` (a guess, only where a speech model that tells languages apart is loaded already), `telling` (the language still being told) and `offer` (`language` and `words`: "Sounds like French. Add it as a station in French?", or with no guess "Speech heard. Which language is spoken?"). Nothing is added, and no words or sound are kept; what it heard is kept with the find, as a probe's is. Adding it is the station routes' own call. Refused (409) with its sentence and way out: `digital`, `ssb` (single sideband, which heard as AM would be noise taken for speech), `no_sound`, `cant_hear` (the music filter isn't here), `not_covered` (no receiver takes it in now; a look around doesn't go to shortwave yet), `busy` (with `receiver`), `paused` (listening is paused), and an unconfirmed kind's `acknowledge` with the call that confirms it (`kind`, `act`, `says`, `confirm`); first of all `terms`, until the terms of use as they are now are accepted. The kind is the find's own there, the one it is held and shown under, else the place's: a token not given it is refused `not_given` (403) by both, and told nothing |
+| `POST`, `GET /api/v1/radio/moment` | control | listen to a signal for a moment and say what it is ([Listening for a moment](RADIO.md#listening-for-a-moment)): `POST` with `mhz` asks a receiver whose window takes it in, on already and free or writing stations, to listen at its next chance, with no retune; `GET ?mhz=` says how it goes (`state` `waiting`, `listening`, `heard`, `missed`, `taken_back` (listening to its kind was taken back before it was heard: said at once) or `none`, with `words`) and once heard `speech`, `music`, `sounds_like` (a guess, only where a speech model that tells languages apart is loaded already), `telling` (the language still being told) and `offer` (`language` and `words`: "Sounds like French. Add it as a station in French?", or with no guess "Speech heard. Which language is spoken?"). Nothing is added, and no words or sound are kept; what it heard is kept with the find, as a probe's is. Adding it is the station routes' own call. Refused (409) with its sentence and way out: `digital`, `ssb` (single sideband, which heard as AM would be noise taken for speech), `no_sound`, `cant_hear` (the music filter isn't here), `not_covered` (no receiver takes it in now; a look around doesn't go to shortwave yet), `busy` (with `receiver`), `paused` (listening is paused), and an unconfirmed kind's `acknowledge` with the call that confirms it (`kind`, `act`, `says`, `confirm`); first of all `terms`, until the terms of use as they are now are accepted. The kind is the find's own there, the one it is held and shown under, else the place's: a token not given it is refused `not_given` (403) by both, and told nothing |
 | `GET /api/v1/radio/notes`, `POST /api/v1/radio/notes/{freq}` (in Hz) | control | the names, notes and tags given to frequencies; give one |
 | `POST`, `DELETE /api/v1/radio/heard/{freq}` (in Hz), `DELETE /api/v1/radio/heard` | control | name a frequency the scans found; forget one, or all |
 | `GET`, `POST /api/v1/radio/antennas`, `POST`, `DELETE /api/v1/radio/antennas/{id}` | control | the antennas and the kinds there are (`antenna_catalogue`: the catalogue's version), and per antenna and receiver how likely each band is on it (`reach`, `tuned_mhz`, `texts`); add one (`kind`, `name`, `size_cm`, `place`, `chargers_near`, `filtered`, `range_mhz`, `coated_glass`), change one, delete one (one from the stations file: 409, `from_file`); nothing is retuned |
@@ -314,6 +317,81 @@ Each line and alert carries a cursor: the SSE `id` (an EventSource sends it back
 it reconnects), or `cursor` in NDJSON. Reconnect with `since_id=<cursor>` and the lines missed
 in between come first, each once. A quiet stream sends a comment (SSE) or an empty line
 (NDJSON) every 15 s. Revoking the token ends its streams.
+
+### Sound inputs
+
+A station can hear one of this machine's sound inputs (`kind` `input`): a radio plugged in by
+cable, or one held to the microphone. Its `input` names the input as `GET /api/v1/inputs` lists
+it, by its name or as `{"device", "via", "key"}`; `via` left out is guessed, and when unsure
+it is the microphone: only an input named Line In or Line Input (and not a microphone too) is
+a cable without being said. Added that way, unsure, the answer's `guess` says so ("Taken as a
+microphone, so what it hears stays on this Mac; if it's a cable from a radio, say so with
+`stations via ID cable`", the command as typed in this install), null otherwise. A change of
+the station's `input` corrects it, and may give `via` alone (`{"input": {"via": "cable"}}`):
+the input stays the one it is, and anything else beside it is refused, `input_device` (a
+station not on a sound input, `not_input`). A `key` given with an input is kept only where
+`GET /api/v1/inputs` lists it with that name now, else dropped, and the input is found by its
+name. Added with no `name`, it is called by what it
+is (`Microphone`, `Microphone 2`, `Radio by cable`), never by its input's name, which stays on
+this machine: only the page here and admin tokens used on this computer read `input.device`,
+null to any other token (an admin token from another machine too), and the feed names the
+station only. Its `privacy` is the kind of radio it hears,
+broadcast unless given, and a change of it (`POST /api/v1/stations/{id}`) corrects it: what was
+kept keeps the kind it was kept as, and what leaves goes by the stricter of that and the
+station's now. A kind that asks a confirmation to listen to, as private radio does, is refused
+with `acknowledge` until it is confirmed by its own call. Only a station on a sound input takes
+a change of `privacy`.
+
+Testing an input (`POST /api/v1/inputs/{id}/test`) also writes down what was said in the
+seconds it listened to, by a speech model the stations use, through the worker that runs them
+(never a second model beside one loaded for another language), in the `language` given or the
+station's; a test that stopped waiting leaves no work behind for the model. Its `heard` says how that went: `state` is `words` (`words` holds them), `nothing`
+(nothing understood), `no_model` (no speech model for that language is ready), `busy` (the
+speech model was busy, with the stations or still loading) or `no_language` (none given, and no station hears
+it); `language` is the one it was written down in, and `says`, for every state but `words`,
+why there are none and what to do. Nothing of it is kept: the sound stays in memory for the
+call, and the words go to this caller alone, never to the store, the feed, an output, an alert
+or a log line, a microphone's included.
+
+A station on an input is listed with `input`: `device`, `via`, `level` and `level_db` (how loud
+what comes in is while it runs, else null), `keeps_sound` (never for a microphone: its sound is
+neither kept nor played, `/audio/{id}.pcm` refuses it, and only its words go by its kind of
+radio) and `state`: null while it hears, else why not, with the sentence in `reason`, which
+names the input by what it is (the microphone, the sound input), never by its name:
+`unplugged` (it looks again every few seconds, and starts again by itself once the input is
+back, found by its name when its key changed), `microphone_ask` (the system asks the person
+whether this may record), `microphone_unanswered` (the question can't be shown where this
+runs: at once as the background service, which records nothing until it is answered; outside
+the Mac app, after half a minute with no answer) or `microphone_refused`. The page's status and live
+events carry `microphone_on` while a station on a microphone runs (to another machine, only one
+let out).
+
+A microphone hears the room too, so what a station on one writes down stays on this machine
+until the person lets it out (`POST /api/v1/stations/{id}/microphone`; its `input.leaves`
+says which, null for a cable). Until then nothing of it leaves, whatever its kind of radio,
+and nothing below an admin on this machine is told of it: other machines, the feed, live
+events, webhooks, pushes, followers, a model that runs elsewhere, `/metrics` (whose totals
+still count its work) and every token but an admin token used on this machine get none of its
+lines or alerts, its level, whether it runs or its row, and an alert heard on it and on
+another station too leaves without its words and without naming it. Only the page here and an
+admin token used on this machine read it as the page does, and start, stop or change it: to
+anything else each of its routes answers exactly as for an id no station has (`not_found`),
+and a resume from another machine leaves it stopped. What is done on this machine only
+(letting a microphone out or counting it as a cable, the inputs and their test, giving a
+station an input) is refused from elsewhere, `inputs_here_only`, whatever the station.
+Given another input, it stays here again until let out.
+An input whose `via` is left out takes the whole guess: by its name, and as a line input
+where it is listed (asked as the stations load, and as one is added); unsure, it is the
+microphone. One that sounds like a microphone (the machine's own input but its Line In, a
+Bluetooth one, or one named a microphone) counts as one whatever a change through the API
+says: a change or a new station saying `cable` for it is refused, `microphone_guessed`, and
+only the call above with `cable` counts it as a cable (its `input.via` then says `cable`).
+A change that says its input is a microphone undoes that call, the stricter way: counted as a
+cable or let out, it is a microphone kept here again. Said in the stations file, by the
+person's own hand, `via` is taken as it is: `microphone` there wins over an admin's cable each
+time the file is read, and the call above refuses `cable` for it, `file_says_microphone`. An
+alert left waiting for a webhook when the app stopped is judged again as it starts, by the
+same rule.
 
 ## Refusals
 
@@ -609,7 +687,9 @@ is no field of any route here. `DELETE` takes one back, as easily, with no secon
 says what it did: `taking_back`, the sentence the confirmations gave just before, and `count`
 (the stations and watches switched off for `listen`, all it removes for `keep_more`, so 0
 exactly when it removes nothing, 0 for `send_out`); and `stopped`: for `listen` the stations of that kind, now off
-until confirmed again and still listed, and the ear or a hand-tuned receiver on it; for
+until confirmed again and still listed, the ear or a hand-tuned receiver on it (`ear`,
+`tuned`), and the scans that left its channels out (`scans`: the receivers whose scans go on
+with their others; `scans_stopped`: those with none left, which stopped where they are); for
 `keep_more` its sound, how long its text is kept now, and what it removes (`removes`: `lines`,
 `sound`, `catches`, `finds`, `alerts`); for `send_out` that it no longer leaves. Taking back
 `keep_more` undoes what it gave within a minute: the kind's words older than its default days

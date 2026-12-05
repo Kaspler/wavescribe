@@ -72,6 +72,7 @@ def test_the_plist_runs_serve_from_the_project_environment_and_keeps_it_going(
         "PYTHONUNBUFFERED": "1",
         "PATH": "/usr/bin",
         "WAVESCRIBE_HOME": str(tmp_path),
+        "WAVESCRIBE_SERVICE": "1",  # where the Mac can't show its microphone question
     }
     assert plistlib.loads(plistlib.dumps(p)) == p
     no_caffeinate = service.Job(tmp_path, PY, (), {}, keep_awake=False)

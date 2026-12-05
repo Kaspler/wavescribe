@@ -15,7 +15,7 @@ import pytest
 from tests.support.wait import wait_for
 from wavescribe.config import Station, StationsConfig
 from wavescribe.dsp.wfm import AUDIO_RATE
-from wavescribe.radio import probe
+from wavescribe.radio import confirmations, probe
 from wavescribe.radio.marking import MarkKeeper
 from wavescribe.radio.marks import Mark
 from wavescribe.radio.probe import Learnt, Prober, Target
@@ -36,6 +36,13 @@ def scorer(speech: float, music: float) -> Any:
         return np.full(n, speech), np.full(n, music)
 
     return lambda _path: scores
+
+
+def listening_confirmed(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Listening to utility and private radio confirmed, as the gate needs to keep what a
+    probe of them heard (``ladder.may_probe``, read again as it judges)."""
+    given = {"listen": confirmations.Given(1.0, "page")}
+    monkeypatch.setattr(confirmations, "CONFIRMED", {"utility": given, "private": given})
 
 
 def run_probe(

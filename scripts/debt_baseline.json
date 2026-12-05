@@ -3,7 +3,7 @@
     "src/wavescribe/admin.py": 60,
     "src/wavescribe/agent/cli.py": 12,
     "src/wavescribe/agent/client.py": 1,
-    "src/wavescribe/agent/home_cli.py": 20,
+    "src/wavescribe/agent/home_cli.py": 13,
     "src/wavescribe/agent/setup_cli.py": 2,
     "src/wavescribe/agent/terms_cli.py": 8,
     "src/wavescribe/alerts/__init__.py": 6,
@@ -55,7 +55,7 @@
     "src/wavescribe/sources/__init__.py": 4,
     "src/wavescribe/sources/sdr.py": 3,
     "src/wavescribe/sources/stream.py": 1,
-    "src/wavescribe/storage/database.py": 5,
+    "src/wavescribe/storage/database.py": 4,
     "src/wavescribe/store.py": 3,
     "src/wavescribe/system.py": 2,
     "src/wavescribe/terms.py": 2,
@@ -748,5 +748,11 @@
     "frontend/src/radio/setup/model.ts": 1,
     "frontend/src/radio/setup/receivers.ts": 1
   },
-  "one home: which kind of radio is the stricter": {}
+  "one home: which kind of radio is the stricter": {},
+  "one home: programs run for what they write": {
+    "src/wavescribe/downloads.py": 1,
+    "src/wavescribe/mesh.py": 1,
+    "src/wavescribe/platform/mac.py": 1,
+    "src/wavescribe/sources/stream.py": 1
+  }
 }

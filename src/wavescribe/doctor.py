@@ -661,7 +661,7 @@ class Doctor:
         silent = [
             s.id
             for s in config.stations
-            if not (s.remote or s.disabled or s.sdr or s.stream or s.stream_hls)
+            if not (s.remote or s.disabled or s.sdr or s.stream or s.stream_hls or s.input)
         ]
         if silent:
             self.add(

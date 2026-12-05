@@ -5,6 +5,7 @@ Wavescribe may do with what it hears there (its privacy class; docs/RADIO.md).""
 from __future__ import annotations
 
 import logging
+import math
 import os
 import tomllib
 from collections.abc import Collection, Iterable, Mapping, Sequence
@@ -12,7 +13,7 @@ from dataclasses import dataclass, replace
 from functools import cache, cached_property, lru_cache, reduce
 from itertools import pairwise
 from pathlib import Path
-from typing import TYPE_CHECKING, Any
+from typing import TYPE_CHECKING, Any, NamedTuple
 
 from wavescribe.platform import mac
 
@@ -554,6 +555,19 @@ V4 = with_hf(TUNERS["R828D"])
 REACH_HZ = (LOWEST_HZ, max(t.span[1] for t in TUNERS.values()))
 
 
+class SaidFrom(NamedTuple):
+    """Since which rows the store's rows carry the kind their sender said: the highest line
+    (segment) and alert ids at the start that noted it (storage/database.py); a row at or under
+    them was kept before. Ids, not times, as a line's time may be its sender's clock. None
+    noted (``UNNOTED``), for no store's: then all of it reads as kept before."""
+
+    lines: float = math.inf
+    alerts: float = math.inf
+
+
+UNNOTED = SaidFrom()
+
+
 @dataclass(frozen=True)
 class Exports:
     """What may leave this machine as things stand: the stations that are configured and whose
@@ -578,11 +592,19 @@ class Exports:
     # Each station's kind now, as (id, kind) pairs (``Snapshot.class_of``): a station not in it
     # is judged by being in ``stations`` alone, as for a caller that names it itself.
     kinds: frozenset[tuple[str, str]] = frozenset()
-    # Stations of another machine classed digital now. What is kept of them with no class, or
-    # as digital radio's, may be what their sender said was private: it is read so
-    # (``kept_as``). Their lines are not kept now (digital radio gives no words), but their
-    # alerts are, as digital radio's, so an alert raised now on one is read as private too.
+    # Stations of another machine classed digital now. What an earlier version kept of them
+    # with no class, or as digital radio's, may be what their sender said was private: it is
+    # read so (``kept_as``). Only what was kept before ``kinds_said_from``: since then every
+    # line and alert carries the kind its sender said, so what is kept and raised now on one
+    # follows that kind and the station's, as its live lines do.
     unsaid: frozenset[str] = frozenset()
+    # Since which rows the store's rows carry the kind their sender said (``SaidFrom``).
+    kinds_said_from: SaidFrom = UNNOTED
+    # Stations whose words stay on this machine whatever their kind (``sound_input.stays_here``:
+    # a microphone, until the person lets it out). Not in ``stations``, so no line of theirs
+    # leaves; an alert heard only on them stays, and one heard elsewhere too leaves without
+    # words and without naming them.
+    room: frozenset[str] = frozenset()
 
     @cached_property
     def kind_now(self) -> dict[str, str]:
@@ -600,14 +622,35 @@ class Exports:
         recorded (text kept by an earlier version): the station alone decides."""
         return station_id in self.leaving and (privacy is None or privacy in self.classes)
 
-    def kept_as(self, station_id: str, privacy: str | None) -> str | None:
-        """The kind what was kept on ``station_id`` under ``privacy`` counts as when it is read
-        from the store: its own, or private radio's for an ``unsaid`` station's kept with no
-        kind or as digital radio's. Only read so: the store's rows keep their kinds, and so
-        how long they are kept."""
-        if station_id in self.unsaid and privacy in (None, "digital"):
+    def kept_as(
+        self, station_id: str, privacy: str | None, alert_id: int | None = None
+    ) -> str | None:
+        """The kind what an alert ``alert_id`` (None: not known, so before) heard on
+        ``station_id`` under ``privacy`` counts as when it is read from the store: its own, or
+        private radio's for an ``unsaid`` station's kept before ``kinds_said_from`` with no
+        kind or as digital radio's. Only read so: the store's rows keep their kinds, and so how
+        long they are kept. Lines are read so by the store itself (``store._exports_sql``)."""
+        if station_id in self.unsaid and privacy in (None, "digital") and self._before(alert_id):
             return "private"
         return privacy
+
+    def _before(self, alert_id: int | None) -> bool:
+        """Whether alert ``alert_id`` was kept before ``kinds_said_from``."""
+        return alert_id is None or alert_id <= self.kinds_said_from.alerts
+
+    def hides(self, alert: dict) -> frozenset[str]:
+        """The stations an alert heard on a kind that stays here and on broadcast too leaves
+        without (``alert``): each of a kind that stays here now (``hidden``), each whose
+        words stay here whatever its kind (``room``), and an ``unsaid`` one whose part of it
+        reads as such a kind (``kept_as``), as its kinds do."""
+        at, kept = alert.get("id"), list(alert.get("privacy") or ()) or [None]
+        return frozenset(
+            s
+            for s in alert.get("stations") or ()
+            if s in self.hidden
+            or s in self.room
+            or (s in self.unsaid and any(self.kept_as(s, c, at) in self.silent for c in kept))
+        )
 
     def utterance(self, utterance: Mapping) -> bool:
         """Whether an utterance (the page's payload shape, live or stored) may leave."""
@@ -621,7 +664,8 @@ class Exports:
         now."""
         stations = list(alert.get("stations") or ())
         kept: list[str | None] = list(alert.get("privacy") or ()) or [None]
-        was = sorted({k for s in stations or [""] for c in kept if (k := self.kept_as(s, c))})
+        at = alert.get("id")
+        was = sorted({k for s in stations or [""] for c in kept if (k := self.kept_as(s, c, at))})
         known = [s for s in stations if s in self.kind_now]
         if not known:
             return was
@@ -643,6 +687,9 @@ class Exports:
         """Whether an alert stays on this machine altogether: heard only on kinds whose alerts
         don't leave until confirmed (``silent``). Heard on broadcast too, it leaves, without
         words (``quotes``)."""
+        stations = alert.get("stations") or ()
+        if stations and all(s in self.room for s in stations):
+            return True
         classes = self.heard_as(alert)
         return bool(classes) and all(c in self.silent for c in classes)
 
@@ -656,11 +703,13 @@ class Exports:
             return None
         alert = outcomes_only(alert)
         classes = self.heard_as(alert)
-        if any(c in self.silent for c in classes):
+        heard_on = alert.get("stations") or ()
+        if any(c in self.silent for c in classes) or any(s in self.room for s in heard_on):
+            hides = self.hides(alert)
             return {
                 **redact_alert(alert),
                 "privacy": [c for c in classes if c not in self.silent],
-                "stations": [s for s in alert.get("stations") or () if s not in self.hidden],
+                "stations": [s for s in heard_on if s not in hides],
             }
         return alert if self.quotes(alert) else redact_alert(alert)
 
@@ -675,7 +724,7 @@ def given_to(stations: Iterable[Station], kinds: Collection[str]) -> Exports:
     return _now().given_to(stations, kinds)
 
 
-def may_go_online(station: object) -> bool:
+def may_go_online(station: Station) -> bool:
     """``Snapshot.may_go_online`` (radio/policies.py), by the process's tables."""
     return _now().may_go_online(station)
 
@@ -694,6 +743,8 @@ def narrower(a: Exports | None, b: Exports | None) -> Exports | None:
         a.classes & b.classes,
         kinds=a.kinds | b.kinds,
         unsaid=a.unsaid | b.unsaid,
+        kinds_said_from=SaidFrom(*map(max, a.kinds_said_from, b.kinds_said_from)),
+        room=a.room | b.room,
     )
 
 

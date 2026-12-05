@@ -87,7 +87,7 @@ SWEEPS_MAX = 64  # stretches whose latest sweep's out-of-place wide signals are 
 HISTORY_KINDS = ("end", "short", "noted")
 LINES_S = 10.0  # a kept station's latest line is read again at most this often
 NEAR_WIDE_HZ, NEAR_NARROW_HZ = 50_000, 6_000  # a kept station this close is on the find
-FREE_S = 5.0  # the receivers free, the kept places and the kinds a probe may hear: this fresh
+FREE_S = 5.0  # the receivers free and the kept places: this fresh
 # Receivers busy with this that a probe may still use: its find's channel comes from the window
 # they hold anyway, with no retune (``busy`` codes, radio/service.py).
 PROBE_ON = ("writing", "covering")
@@ -145,6 +145,19 @@ def too_weak_words(listens: int) -> str:
 UNHEARD = ("data_bursts", "flat_block")  # shapes a probe has nothing to listen to in
 
 
+def _may_now() -> dict[str, str | None]:
+    """What a probe may take from each kind of radio, read now (``ladder.may_probe``: the
+    listen confirmations in effect), so taking one back stops the next probe at once; a kind
+    whose ladder can't be read gives nothing."""
+    may: dict[str, str | None] = {}
+    for cls in bandplan.POLICIES:
+        try:
+            may[cls] = ladder.may_probe(cls)
+        except Exception:  # noqa: BLE001 - a kind whose ladder can't be read is left unknown
+            may[cls] = None
+    return may
+
+
 def restored(store: Store | None, region: str, now: float | None = None) -> Marks:
     """The marks kept in ``store``, without those their class no longer keeps."""
     marks = Marks.restore(store.marks() if store is not None else [], region=region)
@@ -174,11 +187,11 @@ class MarkKeeper:
         # ``IDENTIFY_WAIT_S``.
         self._identifying: float | None = None
         # What a probe is chosen from on a dongle's thread, refreshed off it (``_refresh``):
-        # the receivers free, the kept stations' places, the kinds that may be heard, and
-        # whether speech and music can be told apart here.
+        # the receivers free, the kept stations' places, and whether speech and music can be
+        # told apart here. The kinds that may be heard are read as it chooses (``_may_now``):
+        # a listen confirmation taken back stops the next probe at once.
         self._free: frozenset[str] = frozenset()  # free, or writing stations (``PROBE_ON``)
         self._kept_at: tuple[int, ...] = ()
-        self._may: dict[str, str | None] = {}
         self._can_hear = False
         self._refresher: threading.Thread | None = None
         self._saver: threading.Thread | None = None
@@ -208,8 +221,11 @@ class MarkKeeper:
 
     # -- listening for a moment (radio/probe.py) ---------------------------------------------
 
-    def _still_free(self, receiver: str) -> bool:  # free, or writing stations (``PROBE_ON``)
-        return receiver in self._free
+    def _still_free(self, receiver: str, target: Target) -> bool:
+        """Whether a running probe goes on: its receiver free, or writing stations
+        (``PROBE_ON``), and its kind still one a probe may hear (``_may_now``): a listen
+        confirmation taken back stops it at its next block, and what it heard isn't kept."""
+        return receiver in self._free and _may_now().get(target.privacy) is not None
 
     def _choose(
         self, receiver: str, t: float, lo_hz: float, hi_hz: float, starting: int | None
@@ -220,10 +236,11 @@ class MarkKeeper:
         is heard (``dsp.in_band``: broadcast FM farther than a narrow channel)."""
         if receiver not in self._free:
             return None
+        may = _may_now()  # once a choice: what may be heard as it chooses
         centre, rate = (lo_hz + hi_hz) / 2, int(hi_hz - lo_hz)
         for asked in self.probes.asked_in(lo_hz, hi_hz, self._clock()):  # the person's, first
             # As it may be heard now: a kind's listening confirmation taken back meanwhile.
-            again = self._target(asked.freq_hz, asked.fm, self._mark_at(asked))
+            again = self._target(asked.freq_hz, asked.fm, self._mark_at(asked), may)
             if again is not None and in_band(asked.freq_hz, centre, rate, asked.mode):
                 self.probes.started(receiver, again)  # of the kind it is now
                 return again
@@ -239,7 +256,7 @@ class MarkKeeper:
                 (starting is not None and abs(m.freq_hz - starting) <= near) or m.steady
             ):
                 continue  # a narrow channel: as a transmission starts, or one on the air all along
-            target = self._target(m.freq_hz, wide, m)
+            target = self._target(m.freq_hz, wide, m, may)
             if target is None or any(abs(k - m.freq_hz) <= near for k in self._kept_at):
                 continue
             if not in_band(target.freq_hz, centre, rate, target.mode):
@@ -285,8 +302,7 @@ class MarkKeeper:
         m = min(near, key=lambda x: abs(x.freq_hz - freq_hz), default=None)
         band = bandplan.lookup(freq_hz, self.marks.region)
         is_wide = m.kind == WIDE if m is not None else band is not None and band.mode == "wfm"
-        may = {cls: ladder.may_probe(cls) for cls in bandplan.POLICIES}
-        target = self._target(freq_hz, is_wide, m, may, self.probes.can_hear())
+        target = self._target(freq_hz, is_wide, m, can_hear=self.probes.can_hear())
         mode = target.mode if target is not None else "wfm" if is_wide else "am"
         covering = [
             rid
@@ -308,8 +324,9 @@ class MarkKeeper:
         no sound in it, a band whose voice is single sideband (heard as AM it is noise, taken
         for speech: ``bandplan.SSB_NOTE``), a wide signal outside broadcast FM, or a narrow one
         where speech and music can't be told apart here. ``may`` and ``can_hear``: as an
-        answer read them (the dongles' threads take ``_refresh``'s)."""
-        may = self._may if may is None else may
+        answer read them (the dongles' threads take ``_refresh``'s); ``may``, unless given, is
+        read now (``_may_now``)."""
+        may = _may_now() if may is None else may
         can_hear = self._can_hear if can_hear is None else can_hear
         cls = (
             m.privacy
@@ -418,8 +435,8 @@ class MarkKeeper:
         """What a probe is chosen from, read off the dongles' threads: the receivers free now
         (``RadioService.free_for_look``: none while listening is paused) and those a walk or a
         look there carries (``RadioService.looked_with``: they write nothing), the kept
-        stations' places, which kinds of radio a probe may hear (``ladder.may_probe``), and
-        whether the gate's model is here."""
+        stations' places, and whether the gate's model is here. Which kinds of radio a probe
+        may hear is read as it chooses (``_may_now``), never kept here."""
         from wavescribe.radio.keeper import kept_of
 
         radio = getattr(self.app, "_radio", None)
@@ -443,14 +460,7 @@ class MarkKeeper:
             k = kept_of(s, True)
             if k is not None and not k.whole:
                 kept.extend(k.freqs)
-        may = {}
-        for cls in bandplan.POLICIES:
-            try:
-                may[cls] = ladder.may_probe(cls)
-            except Exception:  # noqa: BLE001 - a kind whose ladder can't be read is left unknown, not a failed refresh
-                may[cls] = None
         self._kept_at = tuple(int(f) for f in kept)
-        self._may = may
         self._can_hear = self.probes.can_hear()
         self._free = free if free is not None else frozenset()
 
@@ -844,12 +854,7 @@ class MarkKeeper:
             sounds = app.pipeline.sounds()
         except Exception:  # noqa: BLE001 - an app without a pipeline (tests, a stopped serve)
             running, sounds = set(), {}
-        may = {}
-        for cls in bandplan.POLICIES:
-            try:
-                may[cls] = ladder.may_probe(cls)
-            except Exception:  # noqa: BLE001 - a kind whose ladder can't be read is left unknown, not a failed refresh
-                may[cls] = None
+        may = _may_now()
         radio = getattr(app, "_radio", None)
         try:  # why each receiver isn't free, as of now (the probes' own list is 5 s old)
             busy = radio.busy() if radio is not None else None

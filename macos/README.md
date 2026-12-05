@@ -141,7 +141,8 @@ Python, ffmpeg and the third-party notices. Every library and program in it is s
 then the app. Needs Xcode. The shell's decisions that need no window are in
 `Shell/Sources/ShellLogic`, and `swift test` in `Shell/` tests them. Among them are the menu-bar
 item, its mark and its menu in each state of the server (`StatusItem`), and the main menu
-(`MainMenu`): the app only draws them. So are the text size steps, a download's name, the
+(`MainMenu`): the app only draws them. So are when the microphone's question is asked
+(`MicrophoneQuestion`), the text size steps, a download's name, the
 Applications check and the details copied for a report. The Swift follows `Shell/.swift-format`
 (lines of 100 at most), which CI checks with `swift format lint --strict` from Xcode 27.1, the
 Xcode it was formatted with, on GitHub's `xcode-27` runner; a runner without that Xcode skips
@@ -296,13 +297,20 @@ the check with a warning, and the nightly run fails it.
   - *Notifications*: whether Wavescribe may show notifications, the first time its server runs.
     Refused, none are shown; alerts still show in the menu and on the page.
   - *Incoming connections*, with the macOS firewall on, once reading along is turned on (above).
+  - *Microphone*: asked by the app (`Microphone`, deciding in `MicrophoneQuestion`) when the
+    server's hello says something waits on it (`microphone_question`: a test of the sound, or
+    a station on an input starting), once a run, with the usage line in `Info.plist`. Asking
+    opens no input. Outside the background service the server's capture starts while macOS
+    asks, since starting is what makes it ask, and macOS is expected to give it no sound until
+    a yes (not checked on a real Mac yet). Refused, nothing is recorded.
 - **For development:** `WAVESCRIBE_APP_SERVER=<program>` makes the app's command, and so its
   server, run another program in place of the app's Python, with the same arguments and
   environment less any inherited `PYTHON*` and `VIRTUAL_ENV`, such as a clone's
   `.venv/bin/wavescribe`, and `-SkipApplicationsCheck YES` after the
   executable's path skips the Applications check. `-AskForNotifications NO` never asks macOS
   about notifications, and `-ClaimNotifications YES` takes them over without its permission, so
-  each one fails and the server shows it.
+  each one fails and the server shows it. `-AskForMicrophone NO` never asks macOS about the
+  microphone.
 - **Signature:** ad hoc. There is no Developer ID signature and the app is not notarised, so
   macOS asks before the first open (below). The hardened runtime is off.
 - **Version:** a release, built from a checkout at its version's tag with nothing changed,

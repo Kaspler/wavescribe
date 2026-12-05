@@ -567,7 +567,7 @@ def test_radio_rds_opens_at_the_gain_every_command_runs_at(
     monkeypatch.setattr(radio_cli, "resolve_receiver", lambda *_a: RX)  # at 30 dB
     monkeypatch.setattr("shutil.which", lambda _n: "/bin/rtl_sdr")
     monkeypatch.setattr("wavescribe.terms.terms_needed", lambda *_a: None)
-    monkeypatch.setattr(sdr, "Capture", capture)
+    monkeypatch.setattr(sdr, "rtl_tool", capture)
     for argv in (["27.185"], ["6.07"], ["6.07", "--gain", "20"], ["98.0"]):
         if argv[0] == "6.07" and not sdr.tuner_found(RX.serial)[0]:
             for said in ("Found Rafael Micro R828D tuner", "RTL-SDR Blog V4 Detected"):

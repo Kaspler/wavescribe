@@ -23,8 +23,10 @@ MOMENT = obj(
     receiver=nullable(s("the receiver whose window it is heard through, as the ask found it")),
     state=s(
         "waiting (for the receiver's next chance, within seconds), listening, heard, missed "
-        "(not heard within two minutes: ask again), or none (nothing asked there)",
-        enum=["waiting", "listening", "heard", "missed", "none"],
+        "(not heard within two minutes: ask again), taken_back (listening to its kind was "
+        "taken back before it was heard: confirm it to ask again), or none (nothing asked "
+        "there)",
+        enum=["waiting", "listening", "heard", "missed", "taken_back", "none"],
     ),
     words=nullable(s("how it stands, or what it heard, in the person's words")),
     speech=nullable(b("once heard: whether someone spoke")),

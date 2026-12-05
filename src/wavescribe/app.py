@@ -26,10 +26,16 @@ from types import SimpleNamespace
 from typing import TYPE_CHECKING, Any
 from urllib.parse import urlsplit
 
-from wavescribe import build, damaged, mesh
+from wavescribe import build, damaged, mesh, sound_input
 from wavescribe.asr.recheck import wanted as recheck_wanted
 from wavescribe.clock import Clock, ZoneFollower
-from wavescribe.config import ConfigError, Station, StationsConfig, transcribed_languages
+from wavescribe.config import (
+    ConfigError,
+    Station,
+    StationsConfig,
+    source_kind,
+    transcribed_languages,
+)
 from wavescribe.events import NODE_ID
 from wavescribe.home import DATA_DIR
 from wavescribe.httpclient import same_place
@@ -328,7 +334,7 @@ class App:
         self._spell_retention()  # the general retention's 0s, written "never" and "keep"
         self.config, self.config_errors = self._effective(settings.snapshot())
         self.keeper.guard()  # the dongle layer knows what is set aside before anything opens
-        self._pin_acknowledgements()
+        self._loaded()
         apply_radio_policies(base, settings.snapshot(), self.policies)
         for waiting in self.policies.now().lines():  # what the person is told on the page too
             log.warning("radio: %s", waiting["line"])
@@ -858,7 +864,7 @@ class App:
                 reason = SWITCHED_OFF if by_page else UNCONFIRMED
             elif s.out_of_reach:  # its receiver is tuned where it doesn't hear it
                 reason = s.out_of_reach
-            elif not (s.remote or s.sdr or s.stream or s.stream_hls):
+            elif not (s.remote or s.sdr or s.stream or s.stream_hls or s.input):
                 reason = NO_SOURCE
             if reason:
                 self.unavailable[s.id] = reason
@@ -941,6 +947,12 @@ class App:
 
                 self._ear = Ear(self)
             return self._ear
+
+    @property
+    def input_test(self) -> threading.Lock:
+        """One test of a sound input at a time on this app (web/v1/inputs.py): its sound and
+        its words are in memory for that call alone."""
+        return self._part("_input_test", threading.Lock)
 
     @property
     def trials(self) -> Any:
@@ -1102,9 +1114,8 @@ class App:
                     "mt_model": self._translator_id(s),
                     "mt_choice": s.mt_model,
                     "language_name": _lang_name(s.language),
-                    "kind": "remote" if s.remote else "sdr" if s.sdr else "stream",
-                    # Its https address plays whatever its certificate: allowed knowingly, here
-                    # only.
+                    "kind": source_kind(s),
+                    # Its https address plays whatever its certificate: allowed knowingly here.
                     "accept_invalid_certificate": s.accept_invalid_certificate,
                     # Radio: the receiver it was given ("any": whichever hears it), what pins it,
                     # whether it is kept on, the receiver writing it, or why a kept one waits
@@ -1130,9 +1141,20 @@ class App:
                     "waiting_on": waits_on.get(s.id)
                     if s.id in self.keeper.on and s.id not in running
                     else None,
+                    **self._input_view(s),
                 }
             )
         return out
+
+    def _input_view(self, s: Station) -> dict[str, Any]:
+        """A station on a sound input: its ``input`` (sound_input.view), and while it hears
+        nothing, why, as its ``reason``."""
+        if s.input is None:
+            return {}
+        live = self.pipeline.status()["stations"].get(s.id, {})
+        view = sound_input.view(s.input, live.get("input"), let_out=s.microphone_out)
+        why = live.get("error") or live.get("warning")
+        return {"input": view, **({"reason": why} if view["state"] else {})}
 
     def defaults_view(self) -> dict[str, Any]:
         """What an add form fills a new station from: the stations file's language (None when
@@ -1200,6 +1222,10 @@ class App:
             for k, v in raw.items()
             if v not in (None, "", []) or (k == "translate_to" and v == [])
         }
+        if "input" in raw:  # via left out: as the whole guess has it, where it is listed
+            raw["input"] = sound_input.said_or_guessed(sound_input.keyed(raw["input"]))
+        if "name" not in raw and "input" in raw:  # by what it is: its device's stays here
+            raw["name"] = self._input_name(raw["input"])
         raw.setdefault("id", self._free_id(slug(str(raw.get("name") or raw.get("id") or ""))))
         sid = str(raw["id"])
         if any(s.id == sid for s in self.config.stations):
@@ -1211,27 +1237,29 @@ class App:
     def update_station(
         self, sid: str, changes: dict[str, Any], *, kinds: Collection[str] | None = None
     ) -> dict[str, Any]:
+        """Change a station from the page (``change_station``): the station as it is now."""
+        return self.change_station(sid, changes, kinds=kinds)[0]
+
+    def change_station(
+        self,
+        sid: str,
+        changes: dict[str, Any],
+        *,
+        kinds: Collection[str] | None = None,
+        by: str = "page",
+    ) -> tuple[dict[str, Any], bool]:
         """Change a station: page stations are edited in place, stations.toml ones get an
         override (``[overrides.<id>]``) and the file stays as it is. ``kinds``: the kinds of
         radio the caller may be given (None: every kind); a change that leaves the station of
         another kind, as it would be made, is refused (``not_given``) and nothing is saved.
         ``acknowledge`` is refused: a tick names no kind, so a kind of radio is confirmed by its
         own call (``confirm_listen``, the radio's ``confirm``), never by a station's change. A
-        saved one (an earlier version's) is still read, and kept for its kind at the start."""
+        saved one (an earlier version's) is still read, and kept for its kind at the start.
+        ``by``: who changes it (a token's id, or the page), as a microphone's switch undone by
+        the change is logged; the answer says so beside the station as it is now."""
         self.config.get(sid)
-        if "acknowledge" in changes:
-            raise ChangeError(
-                "A station's change confirms no kind of radio: confirm the kind by itself, then "
-                "change the station. Nothing was changed."
-            )
         page = any(s.get("id") == sid for s in self.settings.get("station") or [])
-        unknown = (
-            set(changes)
-            - OVERRIDE_KEYS
-            - ({"remote", "remote_station", "remote_token", "mw_khz"} if page else set())
-        )
-        if unknown:
-            raise ChangeError(f"can't change {', '.join(sorted(unknown))} here")
+        self._check_changeable(sid, changes, page)
         if page and "remote" in changes and "remote_token" not in changes:
             stored = next(s for s in self.settings.get("station") or [] if s.get("id") == sid)
             if not same_place(stored.get("remote"), changes["remote"]):
@@ -1239,8 +1267,11 @@ class App:
                 changes = {**changes, "remote_token": None}
         if changes.get("name"):
             self._check_name_free(str(changes["name"]), sid)
+        changes, undone = self._input_kept(sid, changes)
 
         def mutate(d: dict[str, Any]) -> None:
+            if undone:  # a microphone again: an admin's let-out or cable is undone
+                d.get("microphone_out", {}).pop(sid, None)
             if page:
                 entry = next(s for s in d["station"] if s.get("id") == sid)
                 for k, v in changes.items():
@@ -1271,6 +1302,8 @@ class App:
             raise ChangeError(heard.unconfirmed, "acknowledge", privacy=heard.privacy)
         self._check_models(mutate, sid, changes)
         self.settings.update(mutate)
+        if undone:
+            event(log, "microphone_out", station=sid, out=False, cable=False, by=by)
         if "accept_invalid_certificate" in changes:  # a station opened to what it can't check
             event(
                 log,
@@ -1280,7 +1313,25 @@ class App:
                 allowed=bool(changes["accept_invalid_certificate"]),
             )
         self._reload()
-        return next(v for v in self.stations_view() if v["id"] == sid)
+        return next(v for v in self.stations_view() if v["id"] == sid), undone
+
+    def _check_changeable(self, sid: str, changes: dict[str, Any], page: bool) -> None:
+        """Refuse a change of what a station's change can't change: ``acknowledge`` (a tick
+        names no kind), a field a station of its source doesn't take."""
+        if "acknowledge" in changes:
+            raise ChangeError(
+                "A station's change confirms no kind of radio: confirm the kind by itself, then "
+                "change the station. Nothing was changed."
+            )
+        unknown = (
+            set(changes)
+            - OVERRIDE_KEYS
+            - ({"remote", "remote_station", "remote_token", "mw_khz"} if page else set())
+        )
+        if "privacy" in changes and self.config.get(sid).input is None:
+            unknown.add("privacy")  # the band's on radio heard here; the sender's on a remote
+        if unknown:
+            raise ChangeError(f"can't change {', '.join(sorted(unknown))} here")
 
     def _drop_unchanged(self, d: dict[str, Any], sid: str, keys: Iterable[str]) -> None:
         """Forget the overrides among ``keys`` that leave the station as stations.toml has it
@@ -1347,6 +1398,7 @@ class App:
             d["station"] = [s for s in d.get("station", []) if s.get("id") != sid]
             d.get("overrides", {}).pop(sid, None)
             d.get("remote_privacy", {}).pop(sid, None)
+            d.get("microphone_out", {}).pop(sid, None)
             d.get("pushed_by", {}).pop(sid, None)
             run = d.get("run", {})
             run["stations"] = [s for s in run.get("stations", []) if s != sid]
@@ -1354,6 +1406,69 @@ class App:
         self.settings.update(mutate)
         self.pipeline.forget_station(sid)
         self._reload()
+
+    def _forget_gone_switches(self) -> None:
+        """A microphone let out whose station is gone as the settings load (removed from the
+        stations file by hand) is forgotten, so a new station of that id on that input starts
+        kept here; so is one an admin counted as a cable whose station the stations file itself
+        says is a microphone (a hand edit that says so counts, the stricter way)."""
+        there = {s.id for s in self.config.stations} | set(self.config_errors)
+        opened = self.settings.data.get("microphone_out") or {}
+        gone = [
+            sid
+            for sid, entry in opened.items()
+            if sid not in there
+            or (isinstance(entry, dict) and entry.get("cable") and self._file_says_microphone(sid))
+        ]
+        if not gone:
+            return
+
+        def mutate(d: dict[str, Any]) -> None:
+            for sid in gone:
+                d.get("microphone_out", {}).pop(sid, None)
+
+        self.settings.update(mutate)
+        self.config, self.config_errors = self._effective(self.settings.snapshot())
+        event(log, "microphone_out_forgotten", stations=gone)
+
+    def _file_says_microphone(self, sid: str) -> bool:
+        """Whether the stations file itself says station ``sid`` is heard through a microphone
+        (``via = "microphone"``): the file wins each time it is read, over an admin's cable."""
+        said = next((s.input for s in self.base.stations if s.id == sid), None)
+        return said is not None and said.via_given and said.via == "microphone"
+
+    def let_microphone_out(
+        self, sid: str, out: bool, by: str, *, cable: bool = False
+    ) -> dict[str, Any]:
+        """Let what a station on a microphone writes down leave this machine (``out``), or keep
+        it here again, as the person chose by this call alone: kept in [microphone_out] with
+        its input, when and by whom, never with the station, so no other change sets it. With
+        ``cable``, an input that sounds like a microphone counts as a cable from then on."""
+        station = self.config.get(sid)
+        heard_in = station.input
+        if heard_in is not None and heard_in.cable_given:  # counted as a cable: may go back
+            heard_in = replace(heard_in, cable_given=False)
+        if heard_in is None or not heard_in.microphone:
+            raise ChangeError(
+                f"{station.name} isn't heard through a microphone: what it writes down leaves as "
+                "its kind of radio does. Nothing was changed.",
+                "not_microphone",
+            )
+        if cable and self._file_says_microphone(sid):  # dropped as soon as the file is read
+            raise ChangeError(sound_input.FILE_SAYS, "file_says_microphone")
+
+        def mutate(d: dict[str, Any]) -> None:
+            opened = d.setdefault("microphone_out", {})
+            if out:
+                given = {"device": heard_in.device, "at": time.time(), "by": by}
+                opened[sid] = given | ({"cable": True} if cable else {})
+            else:
+                opened.pop(sid, None)
+
+        self.settings.update(mutate)
+        event(log, "microphone_out", station=sid, out=out, cable=cable, by=by)
+        self._reload()
+        return next(v for v in self.stations_view() if v["id"] == sid)
 
     def start_station(self, sid: str, *, listen_only: bool = False) -> None:  # noqa: C901 - each way a start goes (terms, unavailable, paused, held, remote, a receiver's keeper) in turn
         """Start a station in its saved mode, or with ``listen_only`` just for this run: it
@@ -1550,15 +1665,20 @@ class App:
         self.hub.publish("status", self.hub.status())
         return self.pause_view()
 
-    def resume(self) -> dict[str, Any]:
+    def resume(self, *, room: bool = True) -> dict[str, Any]:
         """Start again what pause stopped, with the page's changes made meanwhile (POST
-        /api/v1/resume). Resuming when not paused changes nothing."""
+        /api/v1/resume). Resuming when not paused changes nothing. Without ``room`` (resumed
+        from another machine, or below admin), a station on a microphone kept here stays
+        stopped."""
         with self._pause_lock:
             if self.paused_since is not None:
                 t0 = time.monotonic()
                 with self._held_lock:
                     held = self._held
                     self.paused_since, self._held = None, {}
+                if not room:
+                    kept = {s.id for s in self.config.stations if sound_input.stays_here(s)}
+                    held = {**held, "stations": [s for s in held["stations"] if s not in kept]}
                 self.pipeline.keep_models = False
                 self._take_up(held)
                 event(
@@ -1682,6 +1802,76 @@ class App:
                 f"there is already a station called {name.strip()!r}: give this one another name"
             )
 
+    def _input_kept(self, sid: str, changes: dict[str, Any]) -> tuple[dict[str, Any], bool]:
+        """``changes`` with its ``input`` as it is saved, and whether that undoes an admin's
+        let-out or cable (``_undoes_let_out``)."""
+        out = self._input_as_saved(sid, changes)
+        return out, self._undoes_let_out(sid, out)
+
+    def _input_as_saved(self, sid: str, changes: dict[str, Any]) -> dict[str, Any]:
+        """``changes`` with its ``input`` as it is saved: one that gives ``via`` alone made whole
+        from the station's input, by its name and key (how its via is said after it was
+        guessed), with nothing else beside it (``input_device``); a whole one with its key kept
+        only where it names that input (``sound_input.keyed``)."""
+        given = changes.get("input")
+        if given is None:
+            return changes
+        if not isinstance(given, dict) or "device" in given:
+            return {**changes, "input": sound_input.keyed(given)}
+        now = self.config.get(sid).input
+        if now is None:
+            raise ChangeError(
+                "Only a station on a sound input is heard by cable or microphone. Nothing was "
+                "changed.",
+                "not_input",
+            )
+        if set(given) != {"via"}:
+            raise ChangeError(
+                "A change of a station's input names its device, or gives via alone. Nothing was "
+                "changed.",
+                "input_device",
+            )
+        return {**changes, "input": {**now.table(), "via": given["via"]}}
+
+    def _undoes_let_out(self, sid: str, changes: dict[str, Any]) -> bool:
+        """Whether a change makes a station's input a microphone while [microphone_out] has it
+        let out or counted as a cable by an admin: then that is undone, the stricter way, so
+        what it hears is a microphone's again (its sound not kept, its words here until let
+        out)."""
+        if "input" not in changes or sid not in (self.settings.get("microphone_out") or {}):
+            return False
+        try:
+            return sound_input.parse(changes["input"]).microphone
+        except ValueError:
+            return False
+
+    def _check_input(self, config: StationsConfig, station: Station, prev: Station | None) -> None:
+        """A station's input as a change gives it: one input is one station, and one said to
+        be a cable that sounds like a microphone is refused (``microphone_guessed``): only an
+        admin's own call counts it as a cable."""
+        heard_in = station.input
+        if heard_in is None:
+            return
+        if other := sound_input.taken_by(config.stations, station.id, heard_in.device):
+            raise ChangeError(sound_input.taken_says(other), "input_taken")
+        changed = prev is None or prev.input is None or prev.input.table() != heard_in.table()
+        if changed and sound_input.sounds_like_microphone(heard_in):
+            raise ChangeError(sound_input.GUESSED_SAYS, "microphone_guessed")
+
+    def _input_name(self, given: object) -> str | None:
+        """A name for a new station on the input ``given``, by what it is (``Microphone``,
+        ``Microphone 2``…), never its device's name; None for an input that can't be read,
+        which the station's checks refuse."""
+        try:
+            base = sound_input.default_name(sound_input.parse(given))
+        except ValueError:
+            return None
+        taken = {s.name.strip().casefold() for s in self.config.stations}
+        name, n = base, 2
+        while name.casefold() in taken:
+            name, n = f"{base} {n}", n + 1
+        return name
+
     def _free_id(self, base: str) -> str:
         from wavescribe.config import EAR_ID
 
@@ -1745,6 +1935,13 @@ class App:
         if confirmations.asks(kind, "listen") and not self.policies.now().confirmed(kind, "listen"):
             self.policies.record(self.settings.update, kind, "listen", by)
 
+    def _loaded(self) -> None:
+        """What the page settings hold of stations, as each load of them leaves it: their
+        confirmations kept by kind, and the switch of a microphone whose station is gone
+        forgotten."""
+        self._pin_acknowledgements()
+        self._forget_gone_switches()
+
     def _pin_acknowledgements(self) -> None:
         """A reception confirmation saved on a page station or override (``acknowledge``: true,
         sent that way, or the classes an earlier version kept there) is kept for its kind
@@ -1795,6 +1992,7 @@ class App:
             raise ChangeError(next(iter(bad.values())))
         station = config.get(sid)
         prev = next((s for s in self.config.stations if s.id == sid), None)
+        self._check_input(config, station, prev)
         moved = prev is None or not prev.out_of_reach or prev.sdr != station.sdr
         if reach and station.out_of_reach and moved and not station.disabled:
             raise ChangeError(station.out_of_reach, "out_of_reach")
@@ -1956,7 +2154,7 @@ class App:
         with self._lock:
             old = {s.id: s for s in self.config.stations}
             self.config, self.config_errors = self._effective(self.settings.snapshot())
-            self._pin_acknowledgements()
+            self._loaded()
             apply_radio_policies(self.base, self.settings.snapshot(), self.policies)
             new = {s.id: s for s in self.config.stations}
             running = self.running()

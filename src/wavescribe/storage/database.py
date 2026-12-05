@@ -16,6 +16,7 @@ import time
 from collections.abc import Callable, Iterator
 from pathlib import Path
 
+from wavescribe import __version__
 from wavescribe.log import event
 from wavescribe.storage.schema import _SCHEMA, SCHEMA_VERSION, _upgrade
 from wavescribe.storage.space import disk_full, disk_gone, free_bytes
@@ -42,7 +43,7 @@ class Database:
     ) -> None:
         self._failed, self._written = failed, written
         self.lock = threading.RLock()
-        self.db = _open(Path(path), free_space)
+        self.db, self.kinds_said_from = _open(Path(path), free_space)
         # Searches read through a connection of their own. In WAL mode it reads while the main
         # one writes, so a slow scan (a word too short for the index, a wide time range) holds
         # up other searches, never the utterance that is being stored.
@@ -121,6 +122,10 @@ def copy_name(path: Path, version: int) -> Path:
 # A copy being written is written to all along; one untouched this long was left by a run that
 # was killed while it copied (``_keep_copy``).
 PART_STALE_S = 60.0
+# How far ahead of this machine's clock a line from another machine may be kept
+# (``remote.SENDER_CLOCK_DRIFT_S``, held equal by a test): a start noted as a time by an earlier
+# version is read as the rows kept by then, a line's time allowed this much (``_ids_by``).
+SENDER_AHEAD_S = 600.0
 
 
 def _remove_left_parts(path: Path) -> None:
@@ -218,8 +223,11 @@ def _keep_copy(
     return copy
 
 
-def _open(path: Path, free_space: Callable[[Path], int | None]) -> sqlite3.Connection:
-    """The store's connection, brought up to date: a folder it can't use, or an upgrade that
+def _open(
+    path: Path, free_space: Callable[[Path], int | None]
+) -> tuple[sqlite3.Connection, tuple[int, int]]:
+    """The store's connection, brought up to date, and since which rows its rows carry the kind
+    their sender said (``_kinds_said_from``): a folder it can't use, or an upgrade that
     fails, is said in a plain sentence (``home.FolderUnusable``, ``UpgradeFailed``) and the
     store is left as it was; one a newer version wrote is refused (``NewerData``). An older
     store is copied as it is before anything in it changes (``_keep_copy``); without the copy
@@ -251,8 +259,9 @@ def _open(path: Path, free_space: Callable[[Path], int | None]) -> sqlite3.Conne
         db.executescript(_SCHEMA)
         if version < SCHEMA_VERSION:
             _upgrade(db, version)
+        said_from = _kinds_said_from(db)  # first: it reads who opened the store last
         _note_written_by(db)
-        return db
+        return db, said_from
     except sqlite3.Error as e:
         if db is not None:
             with contextlib.suppress(sqlite3.Error):
@@ -277,8 +286,6 @@ def _open(path: Path, free_space: Callable[[Path], int | None]) -> sqlite3.Conne
 def _note_written_by(db: sqlite3.Connection) -> None:
     """Note this version as the last to open the store, so an older one can say which to use.
     On a full disk it isn't noted: the store still opens, and the first write says so."""
-    from wavescribe import __version__
-
     if _written_by(db) == __version__:
         return
     try:
@@ -288,6 +295,81 @@ def _note_written_by(db: sqlite3.Connection) -> None:
     except sqlite3.OperationalError as e:
         if not disk_full(e):
             raise
+
+
+def _kinds_said_from(db: sqlite3.Connection) -> tuple[int, int]:
+    """Since which rows each row kept here carries the kind its sender said
+    (``Exports.kinds_said_from``): the highest line and alert ids at the last start of a
+    version that keeps it so after one that doesn't, noted in the meta, a marker and never a
+    change to any row. Ids, not times: a line from another machine is kept with its sender's
+    time, which may run ahead of ours, and this machine's clock may have been wrong at that
+    start; an id only grows as rows are added. One given again after the newest rows were
+    deleted is at or under the marker, so it reads as kept before: the stricter.
+
+    Each version that keeps it so notes itself beside it (``kinds_said_by``); the last version
+    to open the store (``written_by``, read before this one is noted) being another means an
+    older one may have written since, so it moves to now. On a full disk it isn't noted, and
+    now is taken: what is there already is older. A start an earlier version of this one noted
+    as a time (``kinds_said_from``) is read once as the rows kept by then (``_ids_by``); beside
+    ids a version like this one noted before it, the later of the two, each, so the stricter."""
+    now = _highest(db)
+    rows = db.execute(
+        "SELECT key, value FROM meta WHERE key IN"
+        " ('kinds_said_from', 'kinds_said_lines', 'kinds_said_alerts', 'kinds_said_by')"
+    ).fetchall()
+    meta = {str(k): str(v) for k, v in rows}
+    lines, alerts = meta.get("kinds_said_lines"), meta.get("kinds_said_alerts")
+    at, by = meta.get("kinds_said_from"), meta.get("kinds_said_by")
+    if by != _written_by(db):
+        said = now
+    elif lines is not None and alerts is not None:
+        said = (int(lines), int(alerts))
+        if at is None and by == __version__:
+            return said
+        if at is not None:  # a version that notes a time opened it since: the later of both
+            by_then = _ids_by(db, float(at))
+            said = (max(said[0], by_then[0]), max(said[1], by_then[1]))
+    elif at is not None:
+        said = _ids_by(db, float(at))
+    else:
+        said = now
+    try:
+        db.executemany(
+            "INSERT OR REPLACE INTO meta (key, value) VALUES (?, ?)",
+            [
+                ("kinds_said_lines", str(said[0])),
+                ("kinds_said_alerts", str(said[1])),
+                ("kinds_said_by", __version__),
+            ],
+        )
+        db.execute("DELETE FROM meta WHERE key = 'kinds_said_from'")
+    except sqlite3.OperationalError as e:
+        if not disk_full(e):
+            raise
+        return now
+    return said
+
+
+def _highest(db: sqlite3.Connection) -> tuple[int, int]:
+    """The highest line and alert ids kept now (0 for none)."""
+    row = db.execute(
+        "SELECT (SELECT COALESCE(MAX(id), 0) FROM segments),"
+        " (SELECT COALESCE(MAX(id), 0) FROM alerts)"
+    ).fetchone()
+    return int(row[0]), int(row[1])
+
+
+def _ids_by(db: sqlite3.Connection, at: float) -> tuple[int, int]:
+    """The highest line and alert ids kept by ``at``, a start an earlier version noted as a
+    time. A line's time may be its sender's, up to ``SENDER_AHEAD_S`` ahead, so a line up to
+    that far after counts as kept by then; an alert's is this machine's own. In doubt a row
+    reads as kept before, which reads it the stricter."""
+    row = db.execute(
+        "SELECT (SELECT COALESCE(MAX(id), 0) FROM segments WHERE t_start <= ?),"
+        " (SELECT COALESCE(MAX(id), 0) FROM alerts WHERE first_at <= ?)",
+        (at + SENDER_AHEAD_S, at),
+    ).fetchone()
+    return int(row[0]), int(row[1])
 
 
 class StoreDamaged(RuntimeError):

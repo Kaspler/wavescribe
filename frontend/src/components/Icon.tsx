@@ -10,6 +10,7 @@ import {
   Bell,
   BellOff,
   Box,
+  Cable,
   Check,
   ChevronDown,
   ChevronLeft,
@@ -31,6 +32,7 @@ import {
   History,
   Info,
   Medal,
+  Mic,
   CircleQuestionMark,
   Keyboard,
   Languages,
@@ -125,6 +127,8 @@ const I = {
   laptop: Laptop,
   network: Network,
   terminal: SquareTerminal,
+  cable: Cable,
+  mic: Mic,
 } satisfies Record<string, LucideIcon>;
 
 export type IconName = keyof typeof I;

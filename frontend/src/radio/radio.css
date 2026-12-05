@@ -137,8 +137,29 @@
 .rd-found-g h3[tabindex="-1"]:focus-visible {
   outline: none;
 }
+/* a radio of your own, last in Add a receiver */
+.rd-add-own {
+  display: grid;
+  justify-items: start;
+  gap: 4px;
+  margin-top: 12px;
+  padding-top: 12px;
+  border-top: 1px solid var(--rule);
+}
 .rd-addpop .m-actions {
   margin-top: var(--s3);
+}
+/* a radio of your own: its chip after the receivers, its row under it (OwnChips.tsx) */
+.rd-ownchip svg {
+  color: var(--ink-3);
+}
+.rd-ownpop {
+  width: min(420px, calc(100vw - 32px));
+}
+.own-row-h {
+  margin: 0 0 2px;
+  font-size: var(--t-md);
+  font-weight: 650;
 }
 .rd-mi .t {
   display: flex;

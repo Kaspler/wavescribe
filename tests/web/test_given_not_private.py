@@ -322,6 +322,8 @@ def test_a_change_of_kind_never_deletes_what_was_kept(tmp_path: Path) -> None:
         for sid, (_, kind) in KEPT.items():
             db.execute("UPDATE segments SET privacy = ? WHERE station_id = ?", (kind, sid))
             db.execute("UPDATE alerts SET privacy = ? WHERE stations = ?", (kind, sid))
+        # An earlier version kept them: it opened the store last (it notes no start of its own).
+        db.execute("UPDATE meta SET value = '0.1.0a2' WHERE key = 'written_by'")
         before = db.execute("SELECT station_id, privacy FROM segments ORDER BY id").fetchall()
         assert len(before) == len(KEPT)
 

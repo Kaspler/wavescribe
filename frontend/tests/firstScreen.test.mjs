@@ -4,6 +4,7 @@
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { test } from "node:test";
+import { inside, page, render, text } from "./render.mjs";
 import { asksForModels } from "../src/lib/models.ts";
 import { isReading, parse } from "../src/lib/router.ts";
 import { CHOICES, firstScreen, pluggedIn } from "../src/reading/firstChoices.ts";
@@ -67,6 +68,14 @@ test("it asks one question and words every choice", () => {
   assert.match(T.firstRadioWhat, /USB radio receiver/, "the radio choice says what it needs");
   assert.equal(T.firstRadioSet(["A"]), "Receiver A is set up");
   assert.equal(T.firstRadioSet(["A", "B", "C"]), "Receivers A, B and C are set up");
+});
+
+test("under the Radio door, a radio of your own: one line, a button that opens Radio's own form, no door of its own", async () => {
+  assert.equal(T.firstRadioOwn, "No receiver? Plug in a radio you own.");
+  const { FirstScreen } = await page("reading/FirstScreen.tsx");
+  const html = render(FirstScreen);
+  assert.equal(inside(html, "a", "first-door").length, CHOICES.length, "still two doors");
+  assert.deepEqual(inside(html, "button").map(text), [T.firstRadioOwn]);
 });
 
 test("the models banner asks for nothing with no station, or with stations only listened to", () => {

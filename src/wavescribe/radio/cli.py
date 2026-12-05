@@ -506,7 +506,7 @@ def cmd_rds(args: argparse.Namespace) -> int:
     from wavescribe.dsp.rds import RdsDecoder
     from wavescribe.dsp.wfm import WfmDemodulator, iq_from_u8
     from wavescribe.radio.scan import ScanError
-    from wavescribe.sources.sdr import Capture, claimed, device_arg, ppm_args
+    from wavescribe.sources.sdr import claimed, device_arg, ppm_args, rtl_tool
 
     config = _config(args)
     rx = resolve_receiver(args.receiver, config)
@@ -523,7 +523,7 @@ def cmd_rds(args: argparse.Namespace) -> int:
     if (refusal := terms.terms_needed("receiver")) is not None:
         raise ScanError(str(refusal))
     # What rtl_sdr says is the only account of a dongle that gave nothing.
-    with Capture(
+    with rtl_tool(
         [
             "rtl_sdr",
             "-d",
@@ -1255,6 +1255,10 @@ def _confirm(args: argparse.Namespace, client: Any) -> int:
     ended += ["the hand tuner"] if stopped.get("tuned") else []
     if act == "listen":
         print(f"Stopped: {', '.join(ended)}." if ended else "Nothing of it was playing.")
+        for rid in stopped.get("scans") or []:
+            print(f"The scan on receiver {receiver_name(rid)} goes on without its channels.")
+        for rid in stopped.get("scans_stopped") or []:
+            print(f"The scan on receiver {receiver_name(rid)} had only its channels: it stopped.")
     if answer.get("taking_back"):
         print(answer["taking_back"])
     return 0

@@ -9,6 +9,7 @@ DELETE /stations/{id} | - | stops and forgets
 POST /stations/{id}/start | station |
 POST /stations/{id}/stop | - | stops
 POST /stations/{id}/translate-later | assistant |
+POST /stations/{id}/microphone | send |
 POST /radio/plan | station |
 POST /receivers | - | saved only; a receiver opens for what runs on it
 POST /receivers/{id} | - | only a new centre or sample rate is a new start, and that waits in the route as a gate would (a gain, ppm or antenna only adjusts what runs)

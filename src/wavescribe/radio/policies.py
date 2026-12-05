@@ -18,11 +18,12 @@ from __future__ import annotations
 
 import math
 from collections.abc import Collection, Iterable, Mapping
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from typing import TYPE_CHECKING, Any
 
+from wavescribe import sound_input
 from wavescribe.radio import bandplan, confirmations
-from wavescribe.radio.bandplan import Exports, Policy
+from wavescribe.radio.bandplan import UNNOTED, Exports, Policy, SaidFrom
 from wavescribe.radio.confirmations import Given, Mutate
 
 if TYPE_CHECKING:
@@ -37,6 +38,9 @@ class Snapshot:
     chosen: Mapping[str, Policy]  # as the person chose them (empty until a change was made)
     given: Mapping[str, Mapping[str, Given]]  # kind -> act -> when and by whom
     held_text: Mapping[str, float | None]  # kind -> the text days held from an earlier version
+    # Since which rows what the store keeps carries the kind its sender said (``Exports``):
+    # never, for a snapshot of no store's.
+    kinds_said_from: SaidFrom = UNNOTED
 
     # -- what is kept, and where it is said --------------------------------------------------
 
@@ -121,16 +125,41 @@ class Snapshot:
 
     # -- what leaves this machine ------------------------------------------------------------
 
-    def exports(self, stations: Iterable[Station]) -> Exports:
+    def exports(self, stations: Iterable[Station], *, room_too: bool = False) -> Exports:
         """What may leave this machine, with these stations configured: the policies in effect
-        and the ``send_out`` confirmations, both of this snapshot."""
+        and the ``send_out`` confirmations, both of this snapshot. A station whose words stay
+        here (``sound_input.stays_here``) is left out, but with ``room_too``: for an admin
+        token on this machine, which is given what the page is."""
         stations = list(stations)
         classes = frozenset(cls for cls, policy in self.policies.items() if policy.export)
         silent = frozenset(c for c in confirmations.NOT_PUBLIC if not self.confirmed(c, "send_out"))
         hidden = frozenset(s.id for s in stations if s.privacy in silent)
-        exporting = frozenset(s.id for s in stations if self.exportable(s))
+        room = frozenset() if room_too else self._room(stations)
+        exporting = frozenset(s.id for s in stations if self.exportable(s)) - room
         return Exports(
-            exporting, classes, silent, hidden, self._kinds(stations), self._unsaid(stations)
+            exporting,
+            classes,
+            silent,
+            hidden,
+            self._kinds(stations),
+            self._unsaid(stations),
+            self.kinds_said_from,
+            room=room,
+        )
+
+    def kept_but_room(self, stations: Iterable[Station]) -> Exports:
+        """Everything kept, of every kind, but what the stations whose words stay here
+        (``sound_input.stays_here``) wrote down: for a token below admin that reads all that is
+        kept, used on this machine."""
+        stations = list(stations)
+        room = self._room(stations)
+        return Exports(
+            frozenset(s.id for s in stations) - room,
+            frozenset(self.policies) | {"broadcast"},
+            kinds=self._kinds(stations),
+            unsaid=self._unsaid(stations),
+            kinds_said_from=self.kinds_said_from,
+            room=room,
         )
 
     def online(self, cls: str, policy: Policy) -> bool:
@@ -139,8 +168,13 @@ class Snapshot:
         ``send_out`` confirmation (asked here too, not only through the clamp)."""
         return policy.online and self.confirmed(cls, "send_out")
 
-    def may_go_online(self, station: object) -> bool:
-        """Whether what ``station`` says may go to a model online (``Policy.online``)."""
+    def may_go_online(self, station: Station) -> bool:
+        """Whether what ``station`` says may go to a model online (``Policy.online``): the one
+        check every job that sends what was heard to a model elsewhere goes through (rule and
+        alert checks, Ask, digests). Never a station whose words stay on this machine
+        (``sound_input.stays_here``: a microphone, until the person lets it out)."""
+        if sound_input.stays_here(station):
+            return False
         p = self.policy_of(station)
         return p is None or self.online(self.class_of(station), p)
 
@@ -150,8 +184,16 @@ class Snapshot:
         (``send_out``)."""
         stations = list(stations)
         classes = frozenset(cls for cls, p in self.policies.items() if self.online(cls, p))
+        room = self._room(stations)
         online = frozenset(s.id for s in stations if self.may_go_online(s))
-        return Exports(online, classes, kinds=self._kinds(stations), unsaid=self._unsaid(stations))
+        return Exports(
+            online,
+            classes,
+            kinds=self._kinds(stations),
+            unsaid=self._unsaid(stations),
+            kinds_said_from=self.kinds_said_from,
+            room=room,
+        )
 
     def given_to(self, stations: Iterable[Station], kinds: Collection[str]) -> Exports:
         """What a caller given the kinds of radio ``kinds`` may be given of what these stations
@@ -162,11 +204,16 @@ class Snapshot:
             frozenset(kinds),
             kinds=self._kinds(stations),
             unsaid=self._unsaid(stations),
+            kinds_said_from=self.kinds_said_from,
         )
 
     def _kinds(self, stations: Iterable[Station]) -> frozenset[tuple[str, str]]:
         """Each station's kind now, as ``Exports.kinds`` takes them."""
         return frozenset((s.id, self.class_of(s)) for s in stations)
+
+    def _room(self, stations: Iterable[Station]) -> frozenset[str]:
+        """The stations whose words stay on this machine (``Exports.room``)."""
+        return frozenset(s.id for s in stations if sound_input.stays_here(s))
 
     def _unsaid(self, stations: Iterable[Station]) -> frozenset[str]:
         """The stations of another machine classed digital now (``Exports.unsaid``)."""
@@ -269,9 +316,17 @@ class Policies:
     """The policies and confirmations an app goes by: read as a whole (``now``), changed whole
     (``put_in_effect``, ``record``, ``withdraw``, ``drop_held``)."""
 
+    # Since which rows what its store keeps carries the kind its sender said: set by the store
+    # as it opens (``Store``), never for policies of no store's.
+    kinds_said_from: SaidFrom = UNNOTED
+
     def now(self) -> Snapshot:
-        """The policies and confirmations now, whole: what a reader asks for what it does."""
-        return confirmations.snapshot()
+        """The policies and confirmations now, whole: what a reader asks for what it does,
+        with since which rows its store's rows carry the kind their sender said."""
+        now = confirmations.snapshot()
+        if self.kinds_said_from == UNNOTED:
+            return now
+        return replace(now, kinds_said_from=self.kinds_said_from)
 
     def put_in_effect(
         self,

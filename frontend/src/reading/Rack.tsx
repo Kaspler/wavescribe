@@ -16,6 +16,8 @@ import { useTopics } from "../lib/store";
 import type { Station } from "../lib/types";
 import { V } from "../lib/view";
 import { Icon } from "../components/Icon";
+import { inputMark } from "../lib/inputs";
+import { InputMark } from "./InputMark";
 import { Lamp, cx } from "../components/ui";
 import { lastTextAgo, spoken } from "./Column";
 import { held, hold, letGo } from "./held";
@@ -183,6 +185,23 @@ function EditList({ done }: { done: () => void }) {
   );
 }
 
+/** A row's peek at its last lines: shown a moment after the pointer or the focus comes, gone
+ * as it leaves. */
+function usePeek() {
+  const [peek, setPeek] = useState(false);
+  const timer = useRef(0);
+  const show = () => {
+    clearTimeout(timer.current);
+    timer.current = window.setTimeout(() => setPeek(true), 380);
+  };
+  const hide = () => {
+    clearTimeout(timer.current);
+    setPeek(false);
+  };
+  useEffect(() => () => clearTimeout(timer.current), []);
+  return { peek, show, hide };
+}
+
 function Channel({
   st,
   n,
@@ -195,22 +214,13 @@ function Channel({
   stale: boolean;
 }) {
   const state = stateOf(st.id);
+  const mark = inputMark(st);
   const level = stale ? 0 : levelOf(st.id);
   const playing = A.playing === st.id;
   // A lit lamp already says "speech"; the word appears only for the states a lamp can't name.
   const word = stale ? T.reconnecting : state.lamp === "speech" ? null : state.label;
   const ref = useRef<HTMLButtonElement>(null);
-  const [peek, setPeek] = useState(false);
-  const timer = useRef(0);
-  const show = () => {
-    clearTimeout(timer.current);
-    timer.current = window.setTimeout(() => setPeek(true), 380);
-  };
-  const hide = () => {
-    clearTimeout(timer.current);
-    setPeek(false);
-  };
-  useEffect(() => () => clearTimeout(timer.current), []);
+  const { peek, show, hide } = usePeek();
   const card = useCardAsk(); // a secondary click on the row opens its card, as its ⋯ does
   return (
     <li
@@ -231,13 +241,14 @@ function Channel({
           read(st.id, e.altKey || e.metaKey || e.shiftKey);
         }}
         aria-keyshortcuts={n <= 9 ? String(n) : undefined}
-        aria-label={`${st.name}, ${spoken(st)}, ${stale ? "unknown" : state.label}${shown ? ", shown" : ""}`}
+        aria-label={`${st.name}${mark ? `, ${mark.name}` : ""}, ${spoken(st)}, ${stale ? "unknown" : state.label}${shown ? ", shown" : ""}`}
       >
         <span className="ch-name">
           <Lamp state={stale ? "off" : state.lamp} onBand />
           <span className="ch-title" dir="auto">
             {st.name}
           </span>
+          <InputMark st={st} />
         </span>
         <span className="ch-sub">
           <span>{spoken(st)}</span>

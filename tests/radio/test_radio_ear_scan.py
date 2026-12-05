@@ -9,8 +9,11 @@ around and the scan never take each other's receiver."""
 from __future__ import annotations
 
 import json
+import threading
 import time
+import types
 from pathlib import Path
+from typing import cast
 
 import pytest
 
@@ -37,7 +40,7 @@ from tests.support.receivers import plug, unplug, usb  # noqa: F401 (fixtures)
 from tests.support.v1 import call, token
 from tests.support.wait import wait_for
 from wavescribe.radio import ear as ears
-from wavescribe.radio import offers
+from wavescribe.radio import live, offers
 from wavescribe.sources import sdr
 
 URL = "/api/v1/radio/ear/scan"  # as the page asks it
@@ -474,3 +477,66 @@ def test_it_waits_for_a_look_around_or_a_scan_that_has_its_receiver(tmp_path: Pa
         r.app.radio.cancel_look()
         r.app.radio.cancel_scan()
         r.close()
+
+
+MARINE, LAND = 156.8, 157.8  # utility and private radio, both in D's window
+D = {"id": "c", "serial": "SIM00003", "center_mhz": 157.3, "gain_db": 20}
+
+
+def test_taking_back_a_kind_mid_scan_never_stops_on_it_again(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Hear whoever talks over a marine channel (utility) and a private one, on the marine
+    one when listening to private radio is taken back: the private channel is left out at
+    once and never stopped on after, though its talker goes on, and the scan goes on with
+    the marine one."""
+    talk = [{**TALKERS[0], "mhz": LAND}, {**TALKERS[1], "mhz": MARINE}]  # MARINE talks first
+    monkeypatch.setenv(
+        "FAKE_RTL_WORLD", json.dumps({"transmitters": [*SKY["transmitters"], *talk]})
+    )
+    r = radio_app(tmp_path, stations(devices=(A, D)), ["valley"])
+    try:
+        wait_for(lambda: r.app.running() == {"valley"})
+        scan(r, freqs_mhz=[MARINE, LAND], hold_s=0.5, acknowledge=True)
+        wait_for(lambda: now(r)["scan"]["holding_mhz"] == MARINE, 20)
+        status, got = r.call("DELETE", "/api/v1/radio/confirmations/private/listen")
+        assert status == 200 and got["stopped"]["ear"] is False
+        assert (got["stopped"]["scans"], got["stopped"]["scans_stopped"]) == (["c"], [])
+        assert now(r)["scan"]["freqs_mhz"] == [MARINE]
+        seen, until = set(), time.monotonic() + 9  # two turns of each talker
+        while time.monotonic() < until:
+            e = now(r)
+            seen.add((e["mhz"], e["scan"]["holding_mhz"]))
+            time.sleep(0.1)
+        assert not any(LAND in s for s in seen) and (MARINE, MARINE) in seen
+        assert now(r)["stopped"] is None
+    finally:
+        r.close()
+
+
+def test_a_kind_taken_back_while_the_receiver_moves_stays_out(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Its receiver moves while the ear scans, and listening to a kind is taken back as the
+    scan is fitted to the new window: the channels left out stay out, the move's fit never
+    puts them back."""
+    near, gone, far = (
+        [446_006_250, 446_056_250, 446_143_750],
+        {446_056_250, 446_143_750},
+        447_000_000,
+    )
+    scan = live.Scan(freqs=[*near, far], mode="nfm", channel_hz=None)
+    dropping: list[threading.Thread] = []
+
+    def holds(_cfg: object, t: live.Tuning) -> bool:
+        if not dropping:  # taken back between reading the channels and writing them
+            dropping.append(threading.Thread(target=scan.drop, args=(gone.__contains__,)))
+            dropping[0].start()
+            dropping[0].join(0.3)
+        return t.freq_hz != far  # the new window no longer holds this one
+
+    monkeypatch.setattr(ears, "holds", holds)
+    receiver = types.SimpleNamespace(device=types.SimpleNamespace(config=None))
+    ears.EarReceiver._refit(cast("ears.EarReceiver", receiver), scan)
+    dropping[0].join(5)
+    assert scan.freqs == near[:1]

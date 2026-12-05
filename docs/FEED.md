@@ -84,10 +84,13 @@ Utterance fields:
   may, so text kept before a station became stricter goes by the stricter class; what an
   earlier version kept of a remote station classed digital, with no class or as digital, goes
   only where private radio may, and an alert kept so stays here as private radio's does.
-  An alert raised now on such a station, whose sender said nothing of its kind or said
-  digital, stays here too unless private radio may be sent out. No line or alert kept here is removed, and the class a line was kept under is not
-  rewritten: how long text is kept stays the class it was heard under's. A delivery of an
-  alert that now stays here, still waiting for a webhook or a push, is let go unsent.
+  That is only for what was kept before this version last started after an earlier one,
+  which the store notes without changing any row, by the lines and alerts kept by then, not
+  by their times, so neither a sender's clock nor this machine's moves one past it: what is kept and raised since carries the
+  class its sender said, so an alert raised now on such a station goes by that and the station's class, as its
+  live lines do. No line or alert kept here is removed, and the class a line was kept under
+  is not rewritten: how long text is kept stays the class it was heard under's. A delivery of
+  an alert that now stays here, still waiting for a webhook or a push, is let go unsent.
 
 ```json
 {
@@ -184,7 +187,7 @@ checks it like a real one and keeps nothing.
 | `GET /feed/v1/stations` | Stations: language, translation languages, running, connected, last heard, lag, and `rds`: what an FM station on a radio receiver sends about itself ([RADIO.md](RADIO.md#what-an-fm-station-sends-about-itself-rds)), null otherwise. |
 | `GET /feed/v1/node` | This machine: `name`, `url`, `id`, `version`, `feed_version`, `stations` (how many it shows you), `translation_languages`, `store` (whether history is kept) and `ask` (whether Ask works). |
 | `GET /healthz` | `{"ok": true}` once models are loaded (503 before). It needs no token. |
-| `GET /api/hello` | Where this Wavescribe is and how it stands: the [ready file](#starting-wavescribe-from-another-program)'s fields with `paused`, `stations` (how many there are: 0 in a new home, which the page meets with its first question), `listening` (how many stations run now), `ready` (as `/healthz`), `state` and `problem` (as in the status event), the model `downloads`, `mac_app` (true when a packaged build started this server, which sets `WAVESCRIBE_APP=1`) and `notifier` (`app` while a program on this machine [shows the notifications](#showing-the-notifications-in-another-program), `none` while it says they are turned off, else `server`). It needs no token and no header; another machine gets it without `pid`, `home` and `notifier`. |
+| `GET /api/hello` | Where this Wavescribe is and how it stands: the [ready file](#starting-wavescribe-from-another-program)'s fields with `paused`, `stations` (how many there are: 0 in a new home, which the page meets with its first question), `listening` (how many stations run now), `ready` (as `/healthz`), `state` and `problem` (as in the status event), the model `downloads`, `mac_app` (true when a packaged build started this server, which sets `WAVESCRIBE_APP=1`), `notifier` (`app` while a program on this machine [shows the notifications](#showing-the-notifications-in-another-program), `none` while it says they are turned off, else `server`) and `microphone_question` (true while something waits on the Mac's question about the microphone: a test of the sound, or a station on an input starting; the Mac app asks it then). It needs no token and no header; another machine gets it without `pid`, `home`, `notifier` and `microphone_question`. |
 | `GET /metrics` | Prometheus text: stations running and connected, utterances, queues, drops, lag, outputs, memory footprint, free disk, power draw. |
 
 **Resuming.** Utterances finish out of order: one whose translation waited behind a busier
@@ -357,7 +360,8 @@ Until the terms of use are accepted ([TERMS.md](TERMS.md)), a read let in by a f
   without words. The feed's words (`/feed/v1/events`, `utterances`, `alerts`, `catches`) are
   what may leave, also when a program on this machine reads them; its station list,
   `/feed/v1/node`, `/metrics` and the status event's `stations` show this machine every
-  station.
+  station. A station on a microphone gives nothing of what it writes down, whatever its kind,
+  until the person lets it out (docs/API.md, sound inputs).
 - **By the machine's name only:** every request must name the machine in its `Host` header
   (`localhost`, `127.0.0.1`, `[::1]`, a `.localhost` name, the machine's own name or an
   address); from other machines a `.local` name and the public URL's host count too. Anything
@@ -991,7 +995,8 @@ left behind by a crash names a pid that no longer runs.
 `paused`, `stations`, `listening`, `ready`, `state`, `problem`, `downloads` and `notifier` as
 they are now (`stations` is 0 in a new home, before the first one is added), and `mac_app`: true
 when a packaged build started this server (it sets `WAVESCRIBE_APP=1`), so that build, not
-`--lan`, decides whether other devices read along.
+`--lan`, decides whether other devices read along; and `microphone_question`, true while
+something waits on the Mac's question about the microphone, which such a program asks then.
 `/feed/v1/events?events=status` sends `paused`, `state`, `problem` and `downloads` every 10 s,
 every 3 s while a model downloads, and at once when listening is paused or resumed, and when a
 download starts, ends or fails.

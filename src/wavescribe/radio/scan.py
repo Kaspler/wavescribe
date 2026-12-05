@@ -33,6 +33,7 @@ import numpy as np
 
 from wavescribe.invocation import typed
 from wavescribe.log import event
+from wavescribe.programs import Program
 from wavescribe.radio import holders
 from wavescribe.radio.bandplan import (
     AUTO,
@@ -60,7 +61,6 @@ from wavescribe.radio.ladder import WIDE_HZ
 from wavescribe.radio.offers import hear_note
 from wavescribe.ready import tool_missing
 from wavescribe.sources.sdr import (
-    Capture,
     claimed,
     device_arg,
     is_set_aside,
@@ -68,6 +68,7 @@ from wavescribe.sources.sdr import (
     note_tuner,
     ppm_args,
     reach,
+    rtl_tool,
     tuner_found,
 )
 
@@ -759,7 +760,7 @@ def _run(
     pending = b""
     heard = time.monotonic()
     # librtlsdr names the tuner as rtl_power opens the dongle.
-    with Capture(cmd, lambda line: note_tuner(serial, line), own=_started) as cap:
+    with Program(cmd, lambda line: note_tuner(serial, line), own=_started) as cap:
         while True:
             if cancel is not None and cancel.is_set():
                 raise Cancelled("scan cancelled")
@@ -999,7 +1000,7 @@ def read_tuner(serial: str, set_aside: bool = False) -> Tuner:
         return reach(serial)
     cmd = ["rtl_sdr", "-d", device_arg(serial), "-f", "100000000", "-s", "1024000"]
     cmd += ["-n", "16384", "-"]
-    with contextlib.suppress(OSError), Capture(cmd, lambda line: note_tuner(serial, line)) as cap:
+    with contextlib.suppress(OSError), rtl_tool(cmd, lambda line: note_tuner(serial, line)) as cap:
         until = time.monotonic() + READ_S
         while time.monotonic() < until and not tuner_found(serial)[0]:
             if cap.read(POLL_S) == b"":  # it ended
@@ -1222,7 +1223,7 @@ def name_fm(
         buf = bytearray()
         got = 0
         # The tuner, as librtlsdr names it opening the dongle.
-        with Capture(cmd, lambda line: note_tuner(serial, line), own=_started) as cap:
+        with Program(cmd, lambda line: note_tuner(serial, line), own=_started) as cap:
             while True:
                 if cancel is not None and cancel.is_set():
                     raise Cancelled("scan cancelled")

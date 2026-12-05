@@ -74,7 +74,8 @@ export type KeepSource =
       detected?: boolean;
     }
   | { follow: KeepFollow }
-  | { mark: KeepMark };
+  | { mark: KeepMark }
+  | { input: Record<string, never> };
 
 /** The station as the server made it: a row of the station list (radio/data.ts KeptStation), whose
  * `receiver` on the air is the receiver writing it now, where it went (`moved`), and null while
@@ -123,6 +124,7 @@ export function whereWords(s: KeepSource, mhz = ""): string {
   if ("trial" in s) return "On the internet";
   if ("address" in s) return ["On the internet", siteOf(s.address)].filter(Boolean).join(" · ");
   if ("follow" in s) return `From another Wavescribe · ${s.follow.node}`;
+  if ("input" in s) return "A radio of your own · through this Mac's sound input";
   return ["On the air", mhz && `${mhz} MHz`, s.mark.band].filter(Boolean).join(" · ");
 }
 
@@ -177,6 +179,7 @@ export function retuneAsk(
  * while they were never chosen, the person's tick for a kind of radio that asks for it, and the
  * receiver that tunes a frequency. Keep's button stays pressable; it says these instead. */
 export const keepMissing = (o: {
+  input?: boolean;
   name: boolean;
   lang: boolean;
   into: boolean;
@@ -185,6 +188,7 @@ export const keepMissing = (o: {
 }): Need[] =>
   (
     [
+      o.input && { id: "keep-input", say: "Choose the input its sound comes in through." },
       o.name && {
         id: "keep-name",
         say: "Give it a name: it's how it's shown on the reading page.",

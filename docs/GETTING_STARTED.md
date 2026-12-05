@@ -377,6 +377,111 @@ rewritten. A file's stations are listed stopped the first time: press **Start**,
 after the command (`uv run wavescribe serve <station id> …`); from then on, those running when
 Wavescribe stops start again.
 
+### A radio of your own *(experimental)*
+
+A radio you have can be a station, heard through one of this computer's sound inputs: a cable
+from its headphone socket into a USB sound card or a line in, or the radio held near the
+microphone. It is new, and so far checked without a real radio, sound card or microphone:
+what follows is what Wavescribe does, and what the system itself shows or asks may differ.
+
+On the page, **Radio → Add a receiver → A radio of your own** (or, on the first screen, **No
+receiver? Plug in a radio you own.** under the Radio door) lists this computer's sound inputs by
+name, each with how it is guessed to come in: a cable or the microphone. Choose one, give the
+kind of radio it hears, its language and what to do with it, then **Test the sound**: it
+listens for 10 seconds and says how loud it is, on the station list's scale, with what to do,
+and the words it heard, in the language chosen in the form, where speech can be written down.
+While listening is paused it tests nothing and says so: resume first.
+**Add as a station** never waits for a test: one not tested since the page was opened says so.
+An input taken as the microphone while unsure offers **This is a cable from a radio**,
+unticked; one that sounds like a microphone is added as one, and then offers an admin, on this
+computer, to count it as a cable, unticked, saying what that means.
+
+Once added, it is a chip on Radio after the receivers, with its lamp: amber when its input is
+unplugged or the computer hasn't been allowed to record. Its row says the kind of radio, how it
+comes in and what is done with it; while it runs, its live level and the last words heard;
+stopped, what a test since the page was opened found, or **Not tested yet**, with **Test the
+sound** (never while its input is unplugged); and
+**Settings** and **Start** or **Stop**.
+
+In its **Settings**, under **Kind of radio**, a microphone has **Let what it writes down leave
+this Mac**: off until an admin, on this computer, turns it on; anywhere else the page says what
+it is and who can change it. An input you may say is a cable offers **This is a cable from a
+radio** there too, and one that sounds like a microphone offers an admin **Count it as a
+cable**, unticked, and once counted, **Count it as a microphone again**. Only an admin, on this
+computer, sees these steps and Test the sound on its row; while its input is unplugged, the
+cable steps wait: plug it in to change them.
+
+From the Terminal, list the inputs, and test one:
+
+```sh
+uv run wavescribe inputs
+uv run wavescribe inputs test usb-audio-device
+```
+
+The test listens for 10 seconds and says how loud it is: nothing is coming in, very quiet (words
+may be missed), good, or too loud (the sound breaks up). It also writes down what was said, in
+the language of the station on that input, or the one you give
+(`uv run wavescribe inputs test usb-audio-device --language es`), so you can tell whether
+the words come through; when nothing was understood, or no speech model for that language is
+ready, it says so and what to do. Nothing it heard is kept: not the sound, not the words. Turn
+the radio's volume until it says good and the words make sense, then add it:
+
+```sh
+uv run wavescribe stations add --input "USB Audio Device" --via cable --name "Kitchen radio" --language es
+```
+
+- **Cable or microphone** is a guess, and when unsure it is the microphone, whose words stay
+  on this computer: only an input named Line In or Line Input counts as a cable without you
+  saying so. A station taken as a microphone that way says so as it is added: "Taken as a
+  microphone, so what it hears stays on this Mac; if it's a cable from a radio, say so with
+  `uv run wavescribe stations via <station id> cable`." Adding from the Terminal or the API,
+  `--via cable` or `--via microphone` says which, and `stations via` says it for a station
+  already added; but one that sounds like a microphone
+  stays one, since it hears the room: an admin counts it as a cable with `uv run wavescribe
+  stations microphone <station id> cable`, and is told what that means. In the stations file,
+  `via = "cable"` is taken as you wrote it.
+- **A microphone's sound is never kept or played**, only its words, so its station has no
+  Hear it: the radio is in the room already. A cable's sound is kept, and played, as any
+  station's is. In Read's station list, a small mark after its name says which it is: a cable
+  or a microphone.
+- **What a microphone writes down stays on this computer.** The microphone hears the room too:
+  what people say near it would go out with the radio. While one listens, the page's header
+  says **Microphone on**, on every page (a phone shows its icon). Its lines and alerts are kept and shown
+  here as its kind of radio's are, but other computers, the feed, webhooks, pushes, a model
+  that runs elsewhere and tokens get nothing of it: not its words, alerts or level, nor that it
+  runs (an admin token used on this computer reads it, as the page does, and only they start,
+  stop or change it), until you let it out: `uv run wavescribe stations microphone <station id> out` (`here` keeps it
+  here again). Given another input, it stays here again until you let it out. A cable's words
+  go where its kind of radio's go.
+- **Plugged in or not**, the station is added. Unplugged, it says so, looks for it again every
+  few seconds, and starts again by itself once the input is back, found by its name.
+- **One input is one station.** Several inputs can each be a station at the same time.
+- **Its name is yours to give** (`--name`). Without one it is called by what it is
+  (Microphone, Radio by cable), never by the input's name: that says what is plugged into your
+  computer, so only the page here and admin tokens used on this computer are told it.
+- **The kind of radio** it hears is broadcast unless `--kind` says otherwise, and
+  `uv run wavescribe stations kind <station id> amateur` corrects it later; what was kept
+  already keeps the kind it was kept as. A kind that asks you to confirm first, as private
+  radio does, asks once for that kind
+  ([What Wavescribe asks you, once per kind](RADIO.md#what-wavescribe-asks-you-once-per-kind)).
+
+On a Mac, macOS decides whether Wavescribe may use the microphone (every sound input counts,
+a USB sound card's too), and asks you once. In the Mac app, the app asks it itself when
+something needs the answer: when you test the sound, or when a station on an input starts for
+the first time. The app comes to the front for it. While the question waits, a station on an
+input says it waits for the Mac's question. After a no, it says how to allow it: System
+Settings → Privacy & Security → Microphone. Started from the Terminal, macOS asks about the
+Terminal instead; when nobody has answered for half a minute, the station says the question
+can't be shown where Wavescribe runs, and to start listening from the Mac app instead.
+
+**As the background service** (`uv run wavescribe service install`), Wavescribe has no window,
+so macOS can't show its question there. Until the question is answered, a station on an input
+records nothing and says so at once, and a test of the sound is refused with the same words:
+run Wavescribe from the Mac app rather than as a service, and answer the question there. What
+macOS shows, whether it lets the service record
+after you answer in the app, and whether a new version asks again haven't been checked on a
+real Mac yet.
+
 ## 5. Read along, listen, translate
 
 - **The station list** (left) shows each station's state with a lamp. **Start** starts a
@@ -1149,9 +1254,10 @@ radio that isn't broadcast is often protected by law:
 Wavescribes. An alert heard on amateur radio leaves with the rule that matched, the time and the
 station, but not the words. Alerts heard on aircraft and ship radio, walkie-talkies or digital
 radio stay on the Mac until you confirm you may send that kind out
-([RADIO.md](RADIO.md#what-wavescribe-does-with-each-kind-of-radio)). An alert on a station
-another Wavescribe gives you, classed digital, whose sender said nothing of its kind or said
-digital, stays until you confirm you may send private radio out.
+([RADIO.md](RADIO.md#what-wavescribe-does-with-each-kind-of-radio)). What an earlier version
+kept of a station another Wavescribe gives you, classed digital, whose sender said nothing of
+its kind or said digital, counts as private radio; an alert raised on it now is digital
+radio's.
 
 For walkie-talkies, CB and anything unlisted, *nothing* includes where and when they were found:
 scans, Look around and the Radio page show them while Wavescribe runs, and they are gone when it

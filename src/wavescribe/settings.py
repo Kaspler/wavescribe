@@ -55,7 +55,7 @@ from dataclasses import replace
 from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
-from wavescribe import damaged
+from wavescribe import damaged, sound_input
 from wavescribe.config import (
     ConfigError,
     SdrDevice,
@@ -105,6 +105,8 @@ OVERRIDE_KEYS = {
     "languages",  # languages: only with language "auto"
     "pin",
     "accept_invalid_certificate",
+    "input",  # a station on a sound input: which, and whether it is the microphone
+    "privacy",  # a station on a sound input: the kind of radio it hears (app.update_station)
 }
 DEVICE_OVERRIDE_KEYS = {"center_mhz", "gain_db", "sample_rate", "ppm", "hf_gain_db"}
 
@@ -374,14 +376,46 @@ def effective_config(
         if station is not None:
             stations.append(station)
             seen.add(station.id)
+    config = replace(
+        base,
+        stations=tuple(_as_given(stations, data)),
+        devices=tuple(devices.values()),
+        radio_region=region,
+    )
+    return config, errors
+
+
+def _as_given(stations: list[Station], data: Mapping[str, Any]) -> list[Station]:
+    """The stations with what the page settings give them after they are built: the kind
+    another machine gave each remote one ([remote_privacy]), an input whose ``via`` was left
+    out as the whole guess has it (``sound_input.guess_all``), and a microphone let out
+    ([microphone_out])."""
+    stations = sound_input.guess_all(stations, lambda s, inp: replace(s, input=inp))
     classes = data.get("remote_privacy", {})
     stations = [
         _remote_class(s, classes[s.id]) if s.remote and s.id in classes else s for s in stations
     ]
-    config = replace(
-        base, stations=tuple(stations), devices=tuple(devices.values()), radio_region=region
+    opened = data.get("microphone_out") or {}
+    return [_let_out_as(s, opened[s.id]) if _let_out(s, opened) else s for s in stations]
+
+
+def _let_out_as(station: Station, entry: Mapping[str, Any]) -> Station:
+    """A station let out, as an admin let it out: a microphone, or counted as a cable."""
+    heard_in = station.input
+    if heard_in is not None and entry.get("cable") is True:
+        heard_in = replace(heard_in, cable_given=True)
+    return replace(station, microphone_out=True, input=heard_in)
+
+
+def _let_out(station: Station, opened: Mapping[str, Any]) -> bool:
+    """Whether a station on a microphone may let its words leave: the person turned it on for
+    this station on this input ([microphone_out], ``App.let_microphone_out``). A station given
+    another input since then is off again."""
+    entry = opened.get(station.id)
+    heard_in = station.input
+    return (
+        isinstance(entry, dict) and heard_in is not None and entry.get("device") == heard_in.device
     )
-    return config, errors
 
 
 def _remote_class(station: Station, said: object) -> Station:
@@ -495,6 +529,9 @@ def station_dict(s: Station) -> dict[str, Any]:  # noqa: C901 - one key for each
             d["threshold_db"] = w.threshold_db
     if s.languages:
         d["languages"] = list(s.languages)
+    if s.input is not None:
+        d["input"] = s.input.table()
+        d["privacy"] = s.privacy
     if s.remote is not None:
         d["remote"] = s.remote
         d["remote_station"] = s.remote_station

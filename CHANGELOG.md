@@ -4,6 +4,77 @@ What changed in Wavescribe, newest first, by theme. The guides say how each part
 
 ## Unreleased
 
+### A radio of your own *(experimental)*
+
+- A station can hear one of the computer's sound inputs: a radio plugged in by cable, or one
+  held to the microphone. `inputs` lists them, `inputs test` listens for 10 seconds and says
+  how loud it is (nothing is coming in, very quiet, good, too loud), and `stations add --input`
+  adds one; the API has the same (`GET /api/v1/inputs`, `POST /api/v1/inputs/{id}/test`, and
+  `input` on a station).
+- In the Mac app, the app asks macOS's question about the microphone itself, when the sound
+  is tested or a station on an input first starts, and comes to the front for it. Run as the
+  background service, which can't show the question, a station on an input records nothing
+  until it is answered and says so, and a test of the sound is refused with the same words:
+  run Wavescribe from the app rather than as a service, and answer the question there. Not yet
+  checked on a real Mac.
+- Testing an input also writes down what was said in it, in the language of the station on it
+  or one given (`inputs test --language`, `heard` in the API's answer), and says when nothing
+  was understood, no speech model is ready or the model is busy. Nothing of it is kept, the
+  words included: they go to whoever asked alone. While listening is paused, no test runs: it
+  says so, and to resume first.
+- The kind of radio a station on an input hears is broadcast unless given, and `stations kind`
+  (a change of the station's `privacy`) corrects it; what was kept keeps the kind it was kept
+  as.
+- Whether an input is a cable or the microphone is a guess, which `--via` (the station's
+  `input.via`) corrects, and `stations via` for a station already added. When unsure it is
+  the microphone, and adding says so: only an input named Line In or Line Input counts as a
+  cable without being told. A microphone's sound is never kept or played, only its words, kept
+  as the station's kind of radio keeps text; while a station on a microphone runs, the status
+  says so.
+- What a station on a microphone writes down stays on this machine until the person lets it
+  out (`stations microphone ID out`, `POST /api/v1/stations/{id}/microphone`, an admin call on
+  this computer): the microphone hears the room too. Until then other machines, the feed,
+  webhooks, pushes, a model that runs elsewhere, the metrics' rows and every token but an admin
+  token used on this computer get nothing of it: not its words or alerts, its level, whether it
+  runs, its row, nor that a microphone is on. Only the page here and that admin token start,
+  stop or change it: to anything else it answers as a station that isn't there, and a resume
+  from another machine leaves it stopped. An input that sounds like a
+  microphone counts as one whatever a change through the API says; only an admin on this
+  computer counts it as a cable (`stations microphone ID cable`). Each listed input says who may
+  count it as a cable (`cable` in `GET /api/v1/inputs`, CABLE in `inputs`): it is one already
+  (a line input), the person adding it (unsure), or only that admin call (it sounds like a
+  microphone); and the list says what the person is told before choosing (`says`: the room a
+  microphone hears, and what counting one as a cable means).
+- An input's name stays on this machine: only the page here and admin tokens used on this
+  computer are told it (`input.device`, the inputs and their test, admin calls made here), and
+  a station's input is given only on this computer. A
+  station added on an input with no name of its own is called by what it is (Microphone, Radio
+  by cable), and why it hears nothing names the input that way too.
+- An input unplugged is said, and its station starts again by itself once it is back, found by
+  its name. One input is one station; several inputs run at once.
+- On a Mac, macOS decides whether a program may record and may ask you; until that is
+  answered, and after a no, a station on an input and a test say so and what to do. A question
+  unanswered for half a minute is said to be one that can't be shown where Wavescribe runs,
+  with where to answer it instead.
+- Capture runs in a program of its own, so whatever happens to it, the station says why and
+  starts it again. Only the Mac's inputs are listed for now.
+- On the page, a radio of your own has a small mark after its name in Read's station list, a
+  cable or a microphone, and a microphone's station has no Hear it: its sound is never played.
+- While a station on a microphone listens, the page's header says "Microphone on", on every
+  page.
+- Radio's Add a receiver offers A radio of your own, and the first screen's Radio door a line
+  to it: the sound inputs by name with how each is guessed to come in, the kind of radio, its
+  language and mode, and Test the sound (the level on the station list's scale, what to do, and
+  the words heard, in the language chosen in the form, where the server gives them). Adding
+  never waits for a test; an input that sounds like a microphone is added as one, and an admin
+  may then count it as a cable.
+- A radio of your own is a chip on Radio after the receivers, with its lamp; its row has the
+  live level and last words while it runs, else a test since the page was opened or "Not tested
+  yet" with Test the sound, then Settings and Start or Stop.
+- A radio of your own's settings have its kind of radio and, under it, a microphone's switch
+  to let what it writes down leave this Mac (off; an admin on this computer only), and the
+  cable choices its input allows, an admin's cable taken back included.
+
 ### Medium wave and shortwave *(experimental)*
 
 - An RTL-SDR Blog V4 or V4L tunes from 0.5 MHz, medium wave and shortwave included, in AM.
@@ -201,6 +272,15 @@ What changed in Wavescribe, newest first, by theme. The guides say how each part
 
 ### Faster and fixed
 
+- Taking back listening to a kind of radio stops listening to it at once. A receiver could
+  still start listening to it for a moment for up to five seconds after, and one listening
+  already, or whose sound was still to be judged, went on and kept what it heard with the
+  find, its language included. A scan by hand or Hear whoever talks over channels of more than
+  one kind, resting on another kind, went on stopping on that kind's channels and playing
+  them: it now leaves them out at once and goes on with its others, or stops where it is when
+  none is left. A moment asked
+  just before now ends at once and says listening to its kind was taken back, instead of
+  saying two minutes later that it wasn't listened to in time.
 - Asking for a moment goes by the find's own kind of radio, the one it is held and shown under,
   where it is stricter than its place's: a token not given that kind is refused, and told
   nothing of what was heard. That kind's confirmation is asked, instead of the place's (which
@@ -226,8 +306,12 @@ What changed in Wavescribe, newest first, by theme. The guides say how each part
   where both the kind it was kept as and its station's kind now may. What an earlier version
   kept of a station of another machine classed digital, with no kind or as digital radio's,
   leaves only where private radio may, since some of it may be what its sender said was
-  private, and an alert kept so stays here as private radio's does; so does an alert raised
-  now on such a station, unless private radio may be sent out. No line or alert kept
+  private, and an alert kept so stays here as private radio's does. That is only for what was
+  kept before this version last started after an earlier one, which the store notes without
+  changing any row, by the lines and alerts kept by then, not by their times, so neither a
+  sender's clock nor this machine's moves one past it: what is kept and raised since carries the kind its sender said, so an alert raised now
+  on such a station goes by that and the station's kind, as its live lines do, and an alert
+  kept before, heard on broadcast too, no longer names the station. No line or alert kept
   here is removed, and the kind a line was kept under is not rewritten: each line is kept as
   long as the kind it was heard as keeps it, whatever its station's kind is now. A delivery
   of an alert that now stays here, still waiting for a webhook or a push, is let go unsent.

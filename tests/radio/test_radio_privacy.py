@@ -256,6 +256,44 @@ def test_an_alert_s_words_leave_only_where_its_kind_and_its_station_s_may() -> N
     assert leaving.quotes({**alert, "privacy": ["private"]})
 
 
+def test_an_unsaid_station_s_alerts_read_as_private_only_from_before() -> None:
+    """A station of another machine classed digital, its sender saying nothing of its kind,
+    with digital radio let out and private radio not: an alert kept on it before the store
+    noted that rows carry their sender's kind reads as private radio's, so it leaves, heard on
+    broadcast too, without naming it; one raised since follows the station's digital, as its
+    live lines do, and names it."""
+    leaving = bandplan.Exports(
+        frozenset({"b", "u"}),
+        frozenset({"broadcast", "digital"}),
+        silent=frozenset({"private"}),
+        kinds=frozenset({("b", "broadcast"), ("u", "digital")}),
+        unsaid=frozenset({"u"}),
+        kinds_said_from=bandplan.SaidFrom(lines=10, alerts=10),
+    )
+    old = {"stations": ["b", "u"], "privacy": ["broadcast", "digital"], "quote": "Corte de água"}
+    old["id"] = 7
+    sent = leaving.alert(old)
+    assert sent is not None and "água" not in str(sent)
+    assert (sent["stations"], sent["privacy"]) == (["b"], ["broadcast", "digital"])
+    alone = {**old, "stations": ["u"], "privacy": ["digital"]}
+    assert leaving.heard_as(alone) == ["private"]
+    assert leaving.heard_as({**alone, "id": 11}) == ["digital"]
+    new = {**old, "id": 11}
+    assert leaving.alert(new) == new
+
+
+def test_an_alert_heard_in_the_room_too_leaves_without_it() -> None:
+    """An alert heard on a microphone kept here (``room``) and on a broadcast station: it
+    leaves, without its words and without naming the microphone. Heard only on the
+    microphone, it stays here."""
+    leaving = bandplan.Exports(frozenset({"a"}), frozenset({"broadcast"}), room=frozenset({"mic"}))
+    both = {**ALERT, "stations": ["a", "mic"], "privacy": ["broadcast"]}
+    shown = leaving.alert(both)
+    assert shown is not None and shown["stations"] == ["a"]
+    assert "Corte" not in str(shown)
+    assert leaving.alert({**both, "stations": ["mic"]}) is None
+
+
 def test_outputs_send_no_words_they_cannot_place() -> None:
     """Nothing says the words of a station that isn't configured may leave, and words heard
     under another class than the station has now are judged by the class they came with."""

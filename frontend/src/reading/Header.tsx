@@ -1,11 +1,13 @@
 // The header, the same on every page: the mark, the three places (Read, Radio, Internet; at the
 // foot on a phone, shell/places.tsx), then the bell with its count, the lamp (its menu has Pause
-// listening and Health), Help (the guides, on every device) and the gear for Settings. While
+// listening and Health), Help (the guides, on every device) and the gear for Settings. While a
+// station on a microphone listens, "Microphone on" stands before the lamp; while
 // what the assistant is sent leaves this Mac, a mark before the lamp says where, in a word. Search, Summary and Aa are Read's own, in its
 // bar under the header (shell/ReadBar.tsx).
 import { useEffect, useRef, useState } from "react";
 import { wanted } from "../lib/auth";
 import { headerLag, headerProblem } from "../lib/behind";
+import { MICROPHONE_ON, MICROPHONE_ON_HINT, microphoneOn } from "../lib/inputs";
 import { RUN_HASH, markOf } from "../lib/jobs";
 import { PAUSED_HEAD, pausedOnly } from "../lib/later";
 import { S } from "../lib/live";
@@ -54,6 +56,7 @@ export function Header({ here }: { here: Place | "settings" | null }) {
             <AlertsToggle inRead={here === "read"} />
           </span>
         )}
+        {!gated && <MicrophoneOn />}
         {!gated && <JobMark />}
         {!gated && <Conn />}
         {!gated && <HelpButton on={help} />}
@@ -212,6 +215,20 @@ function Conn() {
           ))}
         </span>
       )}
+    </span>
+  );
+}
+
+/** "Microphone on", on every page while a station on a microphone listens (the status's
+ * `microphone_on`): ink, not the pointer's orange nor the alerts' red. A phone shows its icon,
+ * its words kept for assistive technology. */
+function MicrophoneOn() {
+  useTopics("status");
+  if (!microphoneOn(S.status)) return null;
+  return (
+    <span className="mic-on" title={MICROPHONE_ON_HINT}>
+      <Icon name="mic" size={14} aria-hidden="true" />
+      <span className="mic-on-t">{MICROPHONE_ON}</span>
     </span>
   );
 }

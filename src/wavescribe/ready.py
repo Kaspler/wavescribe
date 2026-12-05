@@ -31,6 +31,8 @@ from wavescribe.web.ports import loopback_url
 log = logging.getLogger(__name__)
 
 POLL_S = 1.0  # where the system can't say when a process ends: how often to look
+# Set in the background service's environment (service.py): no screen to ask the person on.
+SERVICE_ENV = "WAVESCRIBE_SERVICE"
 
 
 def fields(
@@ -54,6 +56,13 @@ def mac_app() -> bool:
     """Whether the Mac app started this server: it sets ``WAVESCRIBE_APP=1``, and its menu,
     not ``--lan``, is where the page sends people to let other devices read along."""
     return os.environ.get("WAVESCRIBE_APP") == "1"
+
+
+def background_service() -> bool:
+    """Whether this server runs as the background service (``wavescribe service``), which sets
+    ``SERVICE_ENV``: started by the system at login, with no window of its own, so the Mac's
+    questions (the microphone's) can't be shown where it runs."""
+    return os.environ.get(SERVICE_ENV) == "1"
 
 
 def tool_missing(tool: str, package: str = "librtlsdr") -> str:

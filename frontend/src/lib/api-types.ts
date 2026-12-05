@@ -86,6 +86,8 @@ export interface GetHello {
     mac_app?: boolean;
     /** who shows notifications: app, server, or none while the program says they are turned off; only to this machine */
     notifier?: string;
+    /** something waits on the Mac's question about the microphone (a test of the sound, a station on an input starting), which the Mac app then asks; only to this machine */
+    microphone_question?: boolean;
   };
 }
 
@@ -128,7 +130,7 @@ export interface ListStations {
       name: string;
       language?: string;
       translate_to?: string[];
-      kind: "stream" | "sdr" | "remote";
+      kind: "stream" | "sdr" | "remote" | "input";
       running: boolean;
       disabled?: boolean;
       available?: boolean;
@@ -170,6 +172,22 @@ export interface ListStations {
       waiting?: "off" | "confirm" | "no_receiver" | "unplugged" | "held" | "turn" | null;
       /** the one receiver it waits for, by id: the one waiting_why names */
       waiting_on?: string | null;
+      input?: {
+        /** the input's name, as this machine lists it; null but to the page and admin tokens used on this machine, since it says what is plugged in here */
+        device: string | null;
+        /** whether it is the microphone or a cable from a radio */
+        via: "cable" | "microphone";
+        /** how loud what comes in is: silent, low, good or loud; null while it doesn't run */
+        level: "silent" | "low" | "good" | "loud" | null;
+        /** its loudness in dBFS (0 is the loudest) */
+        level_db: number | null;
+        /** whether its sound may be kept and played: never for a microphone */
+        keeps_sound: boolean;
+        /** a microphone: whether what it writes down may leave this machine (off until the person turns it on, POST /stations/{id}/microphone); null for a cable, which follows its kind of radio */
+        leaves: boolean | null;
+        /** why it hears nothing: unplugged, microphone_ask (the system asks the person whether it may record), microphone_unanswered (asked for a while unanswered: it can't be shown where this runs) or microphone_refused (they said no); null while it hears */
+        state: "unplugged" | "microphone_ask" | "microphone_unanswered" | "microphone_refused" | null;
+      };
     }>;
     defaults: {
       /** the language a new station is in, BCP-47; null where none is given */
@@ -182,12 +200,13 @@ export interface ListStations {
   };
 }
 
-/** POST /api/v1/stations (control token): Add a station: an internet stream, or radio on a receiver. Refusal codes: acknowledge, language, retune, not_reached, out_of_band, scope, not_given, stopping, terms */
+/** POST /api/v1/stations (control token): Add a station: an internet stream, radio on a receiver, or a sound input. Refusal codes: acknowledge, input_taken, microphone_guessed, language, retune, not_reached, out_of_band, scope, not_given, stopping, inputs_here_only, terms */
 export interface AddStation {
-  body: {
+  body?: {
     /** made from the name when not given */
     id?: string;
-    name: string;
+    /** what to call it; needed to add one, but on a sound input, which is called by what it is until named (Microphone, Radio by cable) */
+    name?: string;
     /** BCP-47, or auto */
     language?: string;
     /** BCP-47 tags; null follows the home's */
@@ -203,8 +222,17 @@ export interface AddStation {
     remote_station?: string;
     /** with remote: a feed token that Wavescribe gave, where it asks for one */
     remote_token?: string;
-    /** a remote station's kind of radio, as that Wavescribe says it */
+    /** a remote station's kind of radio, as that Wavescribe says it; a sound input's, the kind of radio it hears (broadcast unless given), which a change corrects: what was kept keeps the kind it was kept as, and what leaves goes by the stricter. A kind that asks a confirmation to listen to is refused until it is given (acknowledge) */
     privacy?: "broadcast" | "amateur" | "utility" | "private" | "digital";
+    /** a sound input it hears: its name, or {device, via, key}; a change may give via alone, the input staying the one it is; one input is one station */
+    input?: string | {
+      /** the input's name, as GET /inputs lists it */
+      device?: string;
+      /** microphone or cable; left out, guessed from the input (a guess: change it when it is wrong) */
+      via?: "cable" | "microphone";
+      /** what the system knows it by, as GET /inputs lists it */
+      key?: string;
+    };
     /** write down what is said (false: listen only) */
     transcribe?: boolean;
     translate?: boolean;
@@ -251,7 +279,7 @@ export interface AddStation {
     name: string;
     language?: string;
     translate_to?: string[];
-    kind: "stream" | "sdr" | "remote";
+    kind: "stream" | "sdr" | "remote" | "input";
     running: boolean;
     disabled?: boolean;
     available?: boolean;
@@ -303,6 +331,22 @@ export interface AddStation {
     waiting?: "off" | "confirm" | "no_receiver" | "unplugged" | "held" | "turn" | null;
     /** the one receiver it waits for, by id: the one waiting_why names */
     waiting_on?: string | null;
+    input?: {
+      /** the input's name, as this machine lists it; null but to the page and admin tokens used on this machine, since it says what is plugged in here */
+      device: string | null;
+      /** whether it is the microphone or a cable from a radio */
+      via: "cable" | "microphone";
+      /** how loud what comes in is: silent, low, good or loud; null while it doesn't run */
+      level: "silent" | "low" | "good" | "loud" | null;
+      /** its loudness in dBFS (0 is the loudest) */
+      level_db: number | null;
+      /** whether its sound may be kept and played: never for a microphone */
+      keeps_sound: boolean;
+      /** a microphone: whether what it writes down may leave this machine (off until the person turns it on, POST /stations/{id}/microphone); null for a cable, which follows its kind of radio */
+      leaves: boolean | null;
+      /** why it hears nothing: unplugged, microphone_ask (the system asks the person whether it may record), microphone_unanswered (asked for a while unanswered: it can't be shown where this runs) or microphone_refused (they said no); null while it hears */
+      state: "unplugged" | "microphone_ask" | "microphone_unanswered" | "microphone_refused" | null;
+    };
     /** a receiver lent elsewhere kept as its place */
     loan_kept?: {
       receiver: string;
@@ -311,6 +355,8 @@ export interface AddStation {
       stopped: string[];
       words: string;
     } | null;
+    /** a station on a sound input whose via was left out and taken as a microphone for being unsure: the sentence that says so, and how to say it is a cable */
+    guess?: string | null;
   };
 }
 
@@ -324,7 +370,7 @@ export interface GetStation {
     name: string;
     language?: string;
     translate_to?: string[];
-    kind: "stream" | "sdr" | "remote";
+    kind: "stream" | "sdr" | "remote" | "input";
     running: boolean;
     disabled?: boolean;
     available?: boolean;
@@ -366,15 +412,32 @@ export interface GetStation {
     waiting?: "off" | "confirm" | "no_receiver" | "unplugged" | "held" | "turn" | null;
     /** the one receiver it waits for, by id: the one waiting_why names */
     waiting_on?: string | null;
+    input?: {
+      /** the input's name, as this machine lists it; null but to the page and admin tokens used on this machine, since it says what is plugged in here */
+      device: string | null;
+      /** whether it is the microphone or a cable from a radio */
+      via: "cable" | "microphone";
+      /** how loud what comes in is: silent, low, good or loud; null while it doesn't run */
+      level: "silent" | "low" | "good" | "loud" | null;
+      /** its loudness in dBFS (0 is the loudest) */
+      level_db: number | null;
+      /** whether its sound may be kept and played: never for a microphone */
+      keeps_sound: boolean;
+      /** a microphone: whether what it writes down may leave this machine (off until the person turns it on, POST /stations/{id}/microphone); null for a cable, which follows its kind of radio */
+      leaves: boolean | null;
+      /** why it hears nothing: unplugged, microphone_ask (the system asks the person whether it may record), microphone_unanswered (asked for a while unanswered: it can't be shown where this runs) or microphone_refused (they said no); null while it hears */
+      state: "unplugged" | "microphone_ask" | "microphone_unanswered" | "microphone_refused" | null;
+    };
   };
 }
 
-/** POST /api/v1/stations/{id} (control token): Change a station: what is given changes. Refusal codes: not_found, acknowledge, scope, not_given, stopping */
+/** POST /api/v1/stations/{id} (control token): Change a station: what is given changes. Refusal codes: not_found, acknowledge, input_taken, microphone_guessed, not_input, input_device, scope, not_given, stopping, inputs_here_only */
 export interface UpdateStation {
   params: {
     id: string;
   };
   body?: {
+    /** what to call it; needed to add one, but on a sound input, which is called by what it is until named (Microphone, Radio by cable) */
     name?: string | null;
     /** BCP-47, or auto */
     language?: string | null;
@@ -391,6 +454,17 @@ export interface UpdateStation {
     remote_station?: string | null;
     /** with remote: a feed token that Wavescribe gave, where it asks for one */
     remote_token?: string | null;
+    /** a remote station's kind of radio, as that Wavescribe says it; a sound input's, the kind of radio it hears (broadcast unless given), which a change corrects: what was kept keeps the kind it was kept as, and what leaves goes by the stricter. A kind that asks a confirmation to listen to is refused until it is given (acknowledge) */
+    privacy?: "broadcast" | "amateur" | "utility" | "private" | "digital" | null;
+    /** a sound input it hears: its name, or {device, via, key}; a change may give via alone, the input staying the one it is; one input is one station */
+    input?: string | {
+      /** the input's name, as GET /inputs lists it */
+      device?: string;
+      /** microphone or cable; left out, guessed from the input (a guess: change it when it is wrong) */
+      via?: "cable" | "microphone";
+      /** what the system knows it by, as GET /inputs lists it */
+      key?: string;
+    } | null;
     /** write down what is said (false: listen only) */
     transcribe?: boolean | null;
     translate?: boolean | null;
@@ -429,7 +503,7 @@ export interface UpdateStation {
     name: string;
     language?: string;
     translate_to?: string[];
-    kind: "stream" | "sdr" | "remote";
+    kind: "stream" | "sdr" | "remote" | "input";
     running: boolean;
     disabled?: boolean;
     available?: boolean;
@@ -471,6 +545,22 @@ export interface UpdateStation {
     waiting?: "off" | "confirm" | "no_receiver" | "unplugged" | "held" | "turn" | null;
     /** the one receiver it waits for, by id: the one waiting_why names */
     waiting_on?: string | null;
+    input?: {
+      /** the input's name, as this machine lists it; null but to the page and admin tokens used on this machine, since it says what is plugged in here */
+      device: string | null;
+      /** whether it is the microphone or a cable from a radio */
+      via: "cable" | "microphone";
+      /** how loud what comes in is: silent, low, good or loud; null while it doesn't run */
+      level: "silent" | "low" | "good" | "loud" | null;
+      /** its loudness in dBFS (0 is the loudest) */
+      level_db: number | null;
+      /** whether its sound may be kept and played: never for a microphone */
+      keeps_sound: boolean;
+      /** a microphone: whether what it writes down may leave this machine (off until the person turns it on, POST /stations/{id}/microphone); null for a cable, which follows its kind of radio */
+      leaves: boolean | null;
+      /** why it hears nothing: unplugged, microphone_ask (the system asks the person whether it may record), microphone_unanswered (asked for a while unanswered: it can't be shown where this runs) or microphone_refused (they said no); null while it hears */
+      state: "unplugged" | "microphone_ask" | "microphone_unanswered" | "microphone_refused" | null;
+    };
   };
 }
 
@@ -500,7 +590,7 @@ export interface ConfirmStation {
     name: string;
     language?: string;
     translate_to?: string[];
-    kind: "stream" | "sdr" | "remote";
+    kind: "stream" | "sdr" | "remote" | "input";
     running: boolean;
     disabled?: boolean;
     available?: boolean;
@@ -542,6 +632,22 @@ export interface ConfirmStation {
     waiting?: "off" | "confirm" | "no_receiver" | "unplugged" | "held" | "turn" | null;
     /** the one receiver it waits for, by id: the one waiting_why names */
     waiting_on?: string | null;
+    input?: {
+      /** the input's name, as this machine lists it; null but to the page and admin tokens used on this machine, since it says what is plugged in here */
+      device: string | null;
+      /** whether it is the microphone or a cable from a radio */
+      via: "cable" | "microphone";
+      /** how loud what comes in is: silent, low, good or loud; null while it doesn't run */
+      level: "silent" | "low" | "good" | "loud" | null;
+      /** its loudness in dBFS (0 is the loudest) */
+      level_db: number | null;
+      /** whether its sound may be kept and played: never for a microphone */
+      keeps_sound: boolean;
+      /** a microphone: whether what it writes down may leave this machine (off until the person turns it on, POST /stations/{id}/microphone); null for a cable, which follows its kind of radio */
+      leaves: boolean | null;
+      /** why it hears nothing: unplugged, microphone_ask (the system asks the person whether it may record), microphone_unanswered (asked for a while unanswered: it can't be shown where this runs) or microphone_refused (they said no); null while it hears */
+      state: "unplugged" | "microphone_ask" | "microphone_unanswered" | "microphone_refused" | null;
+    };
   };
 }
 
@@ -1007,6 +1113,89 @@ export interface FollowEvents {
   };
   /** the answer is text/event-stream, not JSON */
   answer: unknown;
+}
+
+/** GET /api/v1/inputs (admin token): This machine's sound inputs, each a microphone or a cable (a guess), and whether the system lets this record; it asks the person nothing. Refusal codes: inputs_here_only */
+export interface ListInputs {
+  answer: {
+    inputs: Array<{
+      /** made from its name, which stays when the system's key changes */
+      id: string;
+      /** what the system knows it by now; it may change when it is plugged back in */
+      key: string;
+      /** as the system shows it */
+      name: string;
+      /** microphone or cable, a guess: a cable only where the system says it is a line input, the microphone otherwise, unsure ones too; a station's input can change it */
+      via: "cable" | "microphone";
+      /** who may say it is a cable: line (a line input, one already), yours (unsure: the person adding it may say so, via cable), admin (it sounds like a microphone: only POST /stations/{id}/microphone with cable, refused file_says_microphone where the stations file says microphone) */
+      cable: "line" | "yours" | "admin";
+      /** how it is connected, where the system says */
+      transport: "builtin" | "usb" | "bluetooth" | "virtual" | null;
+      /** the station that hears it, by id: one input is one station */
+      station: string | null;
+    }>;
+    /** allowed; ask (the system asks the person at the first recording); refused (they said no, and only they can change it, in the system's settings) */
+    recording: "allowed" | "ask" | "refused";
+    /** what the person is told before choosing, as the server says it */
+    says: {
+      /** said beside a microphone: it hears the room too (the warning on letting one out, POST /stations/{id}/microphone) */
+      room: string;
+      /** said before an input that sounds like a microphone is counted as a cable (that call's warning with cable) */
+      cable: string;
+    };
+  };
+}
+
+/** POST /api/v1/inputs/{id}/test (admin token): Test a sound input: listen to it for 10 seconds, say how loud it is and what was said; nothing heard is kept. Refusal codes: not_found, bad_language, test_busy, microphone_ask, microphone_unanswered, microphone_refused, input_gone, inputs_here_only, paused, terms */
+export interface TestInput {
+  params: {
+    id: string;
+  };
+  body?: {
+    /** the language it speaks, as BCP-47, to write down what it heard in (default: the language of the station on it) */
+    language?: string;
+  };
+  answer: {
+    id: string;
+    name: string;
+    via: "cable" | "microphone";
+    /** how loud what came in was */
+    level: "silent" | "low" | "good" | "loud";
+    /** its loudness in dBFS (0 is the loudest); null when nothing came */
+    level_db: number | null;
+    /** the level in a sentence, as the page shows it */
+    says: string;
+    /** how many seconds it listened */
+    heard_s: number;
+    /** what was said in it, written down for this caller alone */
+    heard: {
+      /** words: some were understood; nothing: none (silence, or too unclear); no_model: no speech model for that language is ready; busy: the speech model was busy, with the stations or still loading; no_language: none was given, and no station hears it */
+      state: "words" | "nothing" | "no_model" | "busy" | "no_language";
+      /** the language it was written down in, as BCP-47 */
+      language: string | null;
+      /** what was said, when state is words; kept nowhere */
+      words: string | null;
+      /** why there are no words and what to do, for every state but words */
+      says: string | null;
+    };
+  };
+}
+
+/** POST /api/v1/stations/{id}/microphone (admin token): Let what a station on a microphone writes down leave this machine, or keep it here. Refusal codes: not_found, not_microphone, file_says_microphone, bad_request, inputs_here_only, terms */
+export interface LetMicrophoneOut {
+  params: {
+    id: string;
+  };
+  body: {
+    /** true: its words, lines and alerts go where its kind of radio's go (other machines, the feed, webhooks, pushes, tokens); false: they stay on this machine, as they do until this is turned on */
+    leaves: boolean;
+    /** with leaves true: an input that sounds like a microphone counts as a cable, its sound kept and played and its words going by its kind of radio; leaves false counts it as a microphone again */
+    cable?: boolean;
+  };
+  answer: {
+    station: Record<string, unknown>;
+    warning: string | null;
+  };
 }
 
 /** POST /api/v1/digest (read token): Summarise what stations said over a while (kind digest) or now (kind now). Refusal codes: no_store, no_llm, no_model, not_set_up, remote_ask_off, bad_request, bad_window, bad_until, bad_id, id_in_use, no_language, cancelled, busy, failed, slow_down, here_only, scope, terms */
@@ -3793,8 +3982,8 @@ export interface GetMoment {
       mhz: number;
       /** the receiver whose window it is heard through, as the ask found it */
       receiver: string | null;
-      /** waiting (for the receiver's next chance, within seconds), listening, heard, missed (not heard within two minutes: ask again), or none (nothing asked there) */
-      state: "waiting" | "listening" | "heard" | "missed" | "none";
+      /** waiting (for the receiver's next chance, within seconds), listening, heard, missed (not heard within two minutes: ask again), taken_back (listening to its kind was taken back before it was heard: confirm it to ask again), or none (nothing asked there) */
+      state: "waiting" | "listening" | "heard" | "missed" | "taken_back" | "none";
       /** how it stands, or what it heard, in the person's words */
       words: string | null;
       /** once heard: whether someone spoke */
@@ -3828,8 +4017,8 @@ export interface AskMoment {
       mhz: number;
       /** the receiver whose window it is heard through, as the ask found it */
       receiver: string | null;
-      /** waiting (for the receiver's next chance, within seconds), listening, heard, missed (not heard within two minutes: ask again), or none (nothing asked there) */
-      state: "waiting" | "listening" | "heard" | "missed" | "none";
+      /** waiting (for the receiver's next chance, within seconds), listening, heard, missed (not heard within two minutes: ask again), taken_back (listening to its kind was taken back before it was heard: confirm it to ask again), or none (nothing asked there) */
+      state: "waiting" | "listening" | "heard" | "missed" | "taken_back" | "none";
       /** how it stands, or what it heard, in the person's words */
       words: string | null;
       /** once heard: whether someone spoke */
@@ -4916,6 +5105,9 @@ export interface V1 {
   "/api/v1/alerts/{id}": { GET: GetAlert };
   "/api/v1/ask": { POST: Ask };
   "/api/v1/events": { GET: FollowEvents };
+  "/api/v1/inputs": { GET: ListInputs };
+  "/api/v1/inputs/{id}/test": { POST: TestInput };
+  "/api/v1/stations/{id}/microphone": { POST: LetMicrophoneOut };
   "/api/v1/digest": { POST: MakeDigest };
   "/api/v1/digest/{id}/cancel": { POST: CancelDigest };
   "/api/v1/digests": { GET: ListDigests };

@@ -380,9 +380,10 @@ Some jobs are done in one place, and `scripts/one_home.toml` names each with its
 requests (`lib/http.ts` and `lib/auth.ts`), the API's routes (`@route` in `web/v1/table.py`, and
 `web/api.py`), files written whole (`files.write_atomic`), waits in the parts that keep time
 (`clock.pause`), frequency text in the page (`fmtMhz` in `radio/words.ts`), the page's radio
-confirmations (`confirmKind` and `takeBack` in `lib/confirmations.ts`) and which kind of radio
+confirmations (`confirmKind` and `takeBack` in `lib/confirmations.ts`), which kind of radio
 is the stricter (`stricter_kind` in `radio/bandplan.py`: private radio, though digital comes
-after it in the list of kinds).
+after it in the list of kinds), and a program run for what it writes (`Program` in
+`programs.py`).
 Doing one elsewhere is counted per file, as the older faults are (below): what older code does
 is listed, and a file that starts doing it fails with its lines, why, and how to fix it. A
 helper that becomes the way to do a job adds its entry in the same commit, with a line that
@@ -475,7 +476,7 @@ does the job elsewhere and one that doesn't.
 | Waiting longer after failures in a row | `Backoff(first, most)` in `src/wavescribe/retry.py`: `failed()` gives the wait and doubles it, `worked()` starts short again |
 | A channel's demodulator, by its mode | `make_demod(rate, offset_hz, mode, *, deemphasis_us, channel_hz, squelch_db)` in `src/wavescribe/dsp/channel.py` |
 | Sizes in bytes, and as a person reads them | `GB`, `MB` (decimal: disks and downloads, as Finder counts them), `GIB`, `MIB` (binary: memory) and `size_text(n)` in `src/wavescribe/units.py` |
-| Running a receiver program (`rtl_sdr`, `rtl_power`): started, its stderr read as it comes, killed and reaped at the end | `Capture(command, on_line)` in `src/wavescribe/sources/sdr.py`, used as `with … as cap`: `cap.read(timeout_s)`, `cap.said`, `cap.text` |
+| Running a program for what it writes (`rtl_sdr`, `rtl_power`, a sound input's capture program): started, its stderr read as it comes, killed and reaped at the end | `Program(command, on_line)` in `src/wavescribe/programs.py`, used as `with … as cap`: `cap.read(timeout_s)`, `cap.said`, `cap.text`; `own=` is given the process as it starts (`radio.holders.own` for a receiver's) |
 | Which system this is, and what the person's machine is called in a sentence ("Mac", "computer"); a clock that counts sleep; whether a socket may bind a port's wildcard beside one listening on it | `NAME`, `IS_MAC`, `IS_LINUX`, `MACHINE`, `ELAPSED_CLOCK`, `SHARES_PORTS`, `architecture()`, `processor()`, `macos_version()` in `src/wavescribe/platform/__init__.py` |
 | macOS's own programs: a notification, speech, a sound played, the voices installed; a program kept from idle sleep; a password kept in the Keychain | `notify`, `speak`, `speak_until`, `play`, `voices`, `available()`, `kept_awake(command)`, `can_keep_awake()`, `Keychain(tool).find`/`add`/`delete` in `src/wavescribe/platform/mac.py`; `CommandFailed` with what the program said |
 | What a system program printed, None if it is missing, fails or hangs; what macOS's tools print about the machine, and the person's own settings there | `output(args, timeout)` in `src/wavescribe/platform/__init__.py`; `vm_stat()`, `sysctl(*names)`, `ioreg(*args)`, `usb_devices()`, `pmset(*args)`, `voice_list()`, `system_profiler(data_type)`, `global_setting(key)` in `src/wavescribe/platform/mac.py`, each with `run=` for another reader |
@@ -523,6 +524,9 @@ when an import points up a layer (*Layers and state*), or when:
 - a file breaks one of the counted rules more than `scripts/debt_baseline.json` lists for it,
   or the list is raised, beyond what the commit moves between files, in a commit that changes
   anything else (see below);
+- a text file it changes names a sound device by its product (tests and docs use generic
+  names such as "Built-in Microphone"), or gives the number of an issue kept elsewhere (a B
+  and three digits) where the text should say the thing itself;
 - a line it adds breaks a rule for new code, or it makes a function or a file too big
   (*New code*, above).
 

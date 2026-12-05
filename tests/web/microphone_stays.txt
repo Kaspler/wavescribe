@@ -1,0 +1,35 @@
+# A station on a microphone, broadcast radio's kind, by each way what it writes down could
+# leave this machine (tests/web/test_microphone_stays.py). Chosen by hand, never regenerated
+# (tests/support/matrix.py). The microphone hears the room too: until the person lets it out,
+# by its own call, nothing of it leaves, alerts included, but to an admin token on this machine,
+# which reads what the page reads. Let out, it goes where broadcast radio's words go. An alert
+# an earlier run left waiting for a webhook is judged again as it starts: heard only on the
+# microphone, it is let go unsent; heard on the porch's cable too, it goes without its words and
+# without naming the microphone, as an alert heard on both now reaches the feed. A station added
+# on an input the system can't tell (no line in, nothing said) is taken as a microphone and its
+# answer says so; the desk let out, it still stays. An admin's cable is undone by saying the
+# desk is a microphone again: its sound is no longer kept, and its words stay until let out.
+kept here read token   line withheld
+kept here admin token  line shown
+kept here feed         line withheld
+kept here feed alerts  alert withheld
+kept here live events  line withheld
+kept here push         line withheld
+kept here webhook      nothing sent
+kept here waited alone let go unsent
+kept here waited mixed words withheld, desk unnamed
+kept here mixed feed   words withheld, desk unnamed
+kept here unsure input microphone, guess said, kept here
+kept here cable undone sound not kept, words stay
+let out   read token   line shown
+let out   admin token  line shown
+let out   feed         line shown
+let out   feed alerts  alert shown
+let out   live events  line shown
+let out   push         line sent
+let out   webhook      words quoted
+let out   waited alone words quoted, desk named
+let out   waited mixed words quoted, desk named
+let out   mixed feed   words quoted, desk named
+let out   unsure input microphone, guess said, kept here
+let out   cable undone sound not kept, words stay

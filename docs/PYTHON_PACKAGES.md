@@ -36,7 +36,7 @@ checks.
 | dacite | 1.9.2 | MIT | running; only where `platform_machine == 'arm64' and sys_platform == 'darwin'` | yes |
 | decorator | 5.3.1 | BSD-2-Clause | running; only where `platform_machine == 'arm64' and sys_platform == 'darwin'` | yes |
 | execnet | 2.1.2 | MIT | development | no |
-| filelock | 4.2.10 | MIT | running | yes |
+| filelock | 4.3.3 | MIT | running | yes |
 | flatbuffers | 25.12.19 | Apache 2.0 | running | no |
 | fsspec | 2026.9.0 | BSD-3-Clause | running | no |
 | h11 | 0.16.0 | MIT | running; only where `sys_platform != 'emscripten'` | yes |
@@ -55,7 +55,7 @@ checks.
 | markdown-it-py | 4.2.0 | MIT License | running; only where `platform_machine == 'arm64' and sys_platform == 'darwin'` | no |
 | markupsafe | 3.0.4 | BSD-3-Clause | running; only where `platform_machine == 'arm64' and sys_platform == 'darwin'` | yes |
 | mdurl | 0.1.2 | MIT License | running; only where `platform_machine == 'arm64' and sys_platform == 'darwin'` | no |
-| miniaudio | 1.72 | MIT | running; only where `platform_machine == 'arm64' and sys_platform == 'darwin'` | no |
+| miniaudio | 1.72 | MIT | running; only where `platform_machine == 'arm64' and sys_platform == 'darwin'` | yes |
 | ml-dtypes | 0.7.0 | Apache-2.0 | running | no |
 | mlx | 0.32.4 | MIT | running; only where `platform_machine == 'arm64' and sys_platform == 'darwin'` | yes |
 | mlx-audio | 0.6.5 | MIT | running; only where `platform_machine == 'arm64' and sys_platform == 'darwin'` | yes |

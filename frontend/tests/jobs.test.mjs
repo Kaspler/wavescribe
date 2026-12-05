@@ -406,6 +406,23 @@ test("the header shows the mark before the lamp, in the mark's word, only while 
   assert.equal(RUN_HASH, "#/settings/languages/run");
 });
 
+test("while a station on a microphone listens, the header says so on every page, before the lamp", async (t) => {
+  const { S } = await shared(t);
+  const { Header } = await page("reading/Header.tsx");
+  const { MICROPHONE_ON } = await import("../src/lib/inputs.ts");
+  const said = (here) => inside(render(Header, { here }), "span", "mic-on-t").map(text);
+  S.status = { microphone_on: true };
+  for (const here of ["read", "radio", "internet", "settings"])
+    assert.deepEqual(said(here), [MICROPHONE_ON], here);
+  const spans = elements(render(Header, { here: "radio" }), "span");
+  const at = (name) => spans.findIndex((e) => hasClass(e, name));
+  assert.ok(at("mic-on") >= 0 && at("mic-on") < at("conn"), "it, then the lamp");
+  S.status = { microphone_on: false };
+  assert.deepEqual(said("read"), [], "gone once the last one stops");
+  S.status = {};
+  assert.deepEqual(said("read"), [], "an older server says nothing");
+});
+
 test("an answer says where its model ran, as it was made, and which stations it didn't read", async (t) => {
   const { S } = await shared(t);
   const fetchWas = globalThis.fetch;

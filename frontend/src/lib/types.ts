@@ -2,6 +2,7 @@
 import type { KindNames, KindRules } from "./kinds";
 import type { Brief } from "./jobs";
 import type { Drops, Lag, Load } from "./behind";
+import type { InputBrief, LiveInput } from "./inputs";
 import type { Trial } from "./trials";
 
 export type Severity = "low" | "medium" | "high" | "critical";
@@ -42,6 +43,10 @@ export interface Station {
   /** Where starting it moves its receiver, while it is out of reach; null when no centre hears
    * it, or it isn't out of reach. */
   reach_center_mhz?: number | null;
+  /** A radio of the person's own, heard through a sound input (kind "input"): by cable or by
+   * microphone, and whether its sound is kept and played (never a microphone's). Null for any
+   * other station, absent from an older server. */
+  input?: InputBrief | null;
 }
 
 export interface Hit {
@@ -171,6 +176,8 @@ export interface Live {
   /** While its translation is paused because the machine fell behind: since when, the lines left
    * untranslated since, and the server's sentence (lib/later.ts). */
   translation_paused?: { since: number; lines: number; message: string } | null;
+  /** A radio of your own: its input's live level, and why it hears nothing (lib/inputs.ts). */
+  input?: LiveInput["input"];
 }
 
 export interface Status {
@@ -203,6 +210,8 @@ export interface Status {
   /** Where the assistant runs, in brief (lib/jobs.ts): the header's mark when what it is sent
    * leaves this Mac. Absent from a server without it, null on one without an assistant. */
   jobs?: { assistant?: Brief } | null;
+  /** A station on a microphone runs: the header says so on every page. */
+  microphone_on?: boolean;
 }
 
 export interface PageState {

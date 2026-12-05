@@ -174,7 +174,8 @@ class Learnt:
 class Moment:
     """A moment's listening the person asked for at one place (radio/moment.py): ``state``
     ``waiting`` (for the receiver's next chance), ``listening``, ``heard`` (the gate has judged
-    it; ``Learnt`` says what) or ``missed`` (not heard within ``ASK_S``); ``telling``: a
+    it; ``Learnt`` says what), ``missed`` (not heard within ``ASK_S``) or ``taken_back`` (the
+    listen confirmation of its kind taken back before it was heard); ``telling``: a
     language-telling model has its speech now. Times on the wall clock."""
 
     target: Target
@@ -284,6 +285,14 @@ class Prober:
             if late and m.state in ("waiting", "listening"):
                 return replace(m, state="missed")
             return replace(m, telling=m.telling and not late)
+
+    def taken_back(self, freq_hz: int) -> None:
+        """The moment asked for at ``freq_hz``, not heard yet, ends: listening to its kind
+        was taken back. Confirmed again, it isn't listened to unless asked again."""
+        with self._lock:
+            m = self._moments.get(freq_hz)
+            if m is not None:
+                self._moment_is(m.target, "taken_back", was=("waiting", "listening"))
 
     def _moment_is(self, target: Target, state: str, *, was: tuple[str, ...]) -> None:
         """Under the lock: the moment asked at ``target`` goes to ``state`` from one of
@@ -496,6 +505,8 @@ class Prober:
             got, target, audio = job
             # Of the kind its place is now: a new region may have made it stricter meanwhile.
             target = replace(target, privacy=bandplan.stricter_kind(target.privacy, got.privacy))
+            if self._taken_back(target):
+                continue
             began = time.perf_counter()
             try:
                 if self._scorer is None:
@@ -510,6 +521,8 @@ class Prober:
                     self._moment_is(target, "missed", was=("listening",))
                 continue
             talk, tune = heard_in(speech, music)
+            if self._taken_back(target):  # while the gate scored it (or loaded its model)
+                continue
             with self._lock:
                 got.heard_s += len(audio) / AUDIO_RATE
                 got.speech = got.speech or talk
@@ -544,6 +557,17 @@ class Prober:
                 with self._lock:
                     self._moment_is_telling(target, False)
 
+    def _taken_back(self, target: Target) -> bool:
+        """Whether listening to ``target``'s kind was taken back since its probe ended
+        (``ladder.may_probe``, read now): then nothing it heard is kept, its moment says so, and
+        the log says only that it was dropped, without where."""
+        if ladder.may_probe(target.privacy) is not None:
+            return False
+        with self._lock:
+            self._moment_is(target, "taken_back", was=("listening",))
+        event(log, "probe_dropped", privacy=target.privacy, reason="taken_back")
+        return True
+
     def _tell(self, target: Target, said: tuple[bool, bool, str | None]) -> None:
         if self.on_heard is not None and (said[0] or said[1]):
             try:
@@ -553,10 +577,11 @@ class Prober:
 
     def _identified(self, got: Learnt, target: Target, probs: dict[str, float]) -> None:
         """A language-telling model's answer for a probe's speech: kept where it is surer than
-        the run's earlier answer there, logged with how sure, and told (``on_heard``)."""
+        the run's earlier answer there, logged with how sure, and told (``on_heard``); dropped
+        where listening to its kind was taken back meanwhile."""
         with self._lock:
             self._moment_is_telling(target, False)
-        if not probs:
+        if not probs or ladder.may_probe(target.privacy) is None:
             return
         p = max(probs.values())
         with self._lock:

@@ -12,7 +12,8 @@ import {
   useState,
 } from "react";
 import { createPortal } from "react-dom";
-import { A, playReplay, startAndPlay, toggleAudio } from "../lib/audio";
+import { playsSound } from "../lib/inputs";
+import { A, playReplay, toggleAudio } from "../lib/audio";
 import { columnLag } from "../lib/behind";
 import { CAUGHT, caughtFeed } from "../lib/caught";
 import {
@@ -77,7 +78,8 @@ import { hearNow } from "../shell/card";
 import { NowLine } from "./Summary";
 import { T } from "./strings";
 
-import { ready, whenReady } from "./ready";
+import { ready } from "./ready";
+import { StartHere } from "./StartHere";
 import { topSeverity, utteranceWords, withInaudible } from "./text";
 import { retrying } from "../lib/retry";
 
@@ -219,7 +221,8 @@ function ColumnHead({
   const stale = S.conn !== "live";
   const playing = A.playing === st.id;
   const last = on ? lastTextAgo(st.id) : null;
-  const canListen = on && st.kind !== "remote" && !!S.live[st.id]?.connected && !stale; // remote: text only
+  const plays = playsSound(st); // not another Wavescribe's, nor a microphone's (lib/inputs.ts)
+  const canListen = on && plays && !!S.live[st.id]?.connected && !stale;
   // Why its sound can't be heard, said when Listen is pressed (the card's own words, shell/card.ts).
   const noSound =
     on && !canListen
@@ -261,17 +264,21 @@ function ColumnHead({
         <span className="col-actions">
           {on ? (
             <>
-              <Button
-                size="sm"
-                variant={playing ? "primary" : "ghost"}
-                icon={playing ? "stop" : "speaker"}
-                aria-disabled={!canListen || undefined}
-                title={noSound || undefined}
-                onClick={() => (canListen ? toggleAudio(st.id) : toast(noSound || T.stillStarting))}
-                aria-pressed={playing}
-              >
-                {playing ? T.stopListening : T.listen}
-              </Button>
+              {(plays || playing) && (
+                <Button
+                  size="sm"
+                  variant={playing ? "primary" : "ghost"}
+                  icon={playing ? "stop" : "speaker"}
+                  aria-disabled={!canListen || undefined}
+                  title={noSound || undefined}
+                  onClick={() =>
+                    canListen ? toggleAudio(st.id) : toast(noSound || T.stillStarting)
+                  }
+                  aria-pressed={playing}
+                >
+                  {playing ? T.stopListening : T.listen}
+                </Button>
+              )}
               {st.listen_only_run && S.canControl && (
                 <Button
                   size="sm"
@@ -298,30 +305,7 @@ function ColumnHead({
               </Button>
             )
           ) : S.canControl && st.available && !st.disabled ? (
-            <>
-              {st.kind !== "remote" && (
-                <Button
-                  size="sm"
-                  variant="ghost"
-                  icon="speaker"
-                  aria-disabled={!ready() || undefined}
-                  onClick={whenReady(() => startAndPlay(st.id))}
-                  title={ready() ? T.startAndListenHint : T.stillStarting}
-                >
-                  {T.listen}
-                </Button>
-              )}
-              <Button
-                size="sm"
-                variant="primary"
-                icon="power"
-                aria-disabled={!ready() || undefined}
-                title={ready() ? undefined : T.stillStarting}
-                onClick={whenReady(() => pressStart(st.id))}
-              >
-                {T.start}
-              </Button>
-            </>
+            <StartHere st={st} />
           ) : null}
           <StationMenu st={st} onlyOne={onlyOne} ask={card.ask} />
           {!onlyOne && (

@@ -48,6 +48,8 @@ JOINED = re.compile(r"""["'`]\s*\+""")
 NOT_REQUESTS = {
     "tests/radio/test_radio_achievements.py": {"POST api/v1/radio/achievements"},
     "tests/web/test_v1_audit_act.py": {"GET api/v1/nowhere"},  # a probe's miss is audited
+    # Asked for because nothing answers them: the logs stay on the machine.
+    "tests/web/test_microphone_kept.py": {"api/v1/logs"},
 }
 # Lines whose paths are a function's inputs, not requests: how the page names what a refused
 # address was for, old addresses among them.

@@ -121,20 +121,41 @@ class Scan:
     levels: dict[int, float] = field(default_factory=dict)  # dB above the noise, last block
     started: float = field(default_factory=time.time)
     skipped: int = 0  # channels asked for that the receiver's window doesn't hold
+    # Held while a step chooses a channel and while channels are left out (``drop``): one left
+    # out is never chosen after.
+    lock: threading.Lock = field(default_factory=threading.Lock, repr=False, compare=False)
 
     @property
     def width_hz(self) -> float:
         """How wide each channel's level is read (and how near a spur locks one out)."""
         return self.channel_hz or DEFAULT_CHANNEL_HZ.get(self.mode, 12_500)
 
-    def lock_out(self, freq_hz: float, on: bool = True) -> int:
+    def lock_out(self, freq_hz: float, on: bool = True) -> int | None:
         """Skip (or stop skipping) the channel nearest ``freq_hz``: a spur, a busy data link.
-        Returns that channel."""
-        f = min(self.freqs, key=lambda x: abs(x - freq_hz))
-        (self.locked_out.add if on else self.locked_out.discard)(f)
-        if on and self.holding == f:
-            self.holding, self.quiet_since = None, None
+        Returns that channel; None when ``drop`` has just left none."""
+        with self.lock:
+            if not self.freqs:
+                return None
+            f = min(self.freqs, key=lambda x: abs(x - freq_hz))
+            (self.locked_out.add if on else self.locked_out.discard)(f)
+            if on and self.holding == f:
+                self.holding, self.quiet_since = None, None
         return f
+
+    def drop(self, gone: Callable[[int], bool]) -> bool:
+        """Leave out the channels ``gone`` names (listening to their kind was taken back), at
+        once: the scan never stops on one again, and forgets what it heard there. One it holds
+        is let go; its receiver stays where it is until the scan moves on, or whoever took the
+        kind back stops it. Whether any was left out."""
+        with self.lock:
+            kept = [f for f in self.freqs if not gone(f)]
+            if len(kept) == len(self.freqs):
+                return False
+            self.freqs, self.locked_out = kept, self.locked_out & set(kept)
+            self.hits = {f: n for f, n in self.hits.items() if f in kept}
+            if self.holding not in kept:
+                self.holding, self.quiet_since = None, None
+        return True
 
     def to_dict(self, now: float) -> dict[str, Any]:
         # Copied first (in C, at once): the dongle's thread adds to them meanwhile.
@@ -252,6 +273,12 @@ class ScanAsk:
         return scan
 
 
+def kind_of(freq_hz: int, region: str, width_hz: float | None = None) -> str:
+    """The kind of radio a scan's channel is confirmed as (private where no band says)."""
+    band = lookup(freq_hz, region, width_hz)
+    return band.privacy if band else "private"
+
+
 def window_mhz(cfg: SdrDevice) -> str:
     """What a receiver tuned as ``cfg`` takes in, in words: "444.800 to 447.200"."""
     lo = (cfg.center_hz - cfg.sample_rate / 2) / 1e6
@@ -347,6 +374,10 @@ class LiveReceiver:
         scan = self.scan
         if scan is None:
             return
+        with scan.lock:
+            self._scan_locked(scan, power, now)
+
+    def _scan_locked(self, scan: Scan, power: np.ndarray, now: float) -> None:
         cfg = self.device.config
         noise = float(np.median(power)) + 1e-20
         width = scan.width_hz
@@ -793,12 +824,36 @@ class LiveService:
             rx.scan = None
         return self.state(device_id)
 
+    def leave_out(self, kind: str) -> tuple[list[str], list[str]]:
+        """Listening to ``kind`` taken back: what was confirmed of it is forgotten, and each
+        scan's channels of it are left out at once, so none stops on one again
+        (``Scan.drop``). The receivers whose scans go on with their other channels, and those
+        whose scans had none left and stopped, each staying on the channel it is on."""
+        region, _ = self.app.radio.region()
+        narrowed: list[str] = []
+        stopped: list[str] = []
+        with self._lock:
+            for acks in self._acks.values():
+                acks.discard(kind)
+            for device_id, rx in self._rx.items():
+                scan = rx.scan
+                if scan is None or not scan.drop(lambda f: kind_of(f, region) == kind):
+                    continue
+                if scan.freqs:
+                    narrowed.append(device_id)
+                else:
+                    rx.scan = None
+                    stopped.append(device_id)
+        for device_id in stopped:
+            event(log, "live_scan_off", device=device_id, why="taken_back")
+        return narrowed, stopped
+
     def lock_out(self, device_id: str, mhz: Any, on: bool = True) -> dict[str, Any]:
         """Skip (or stop skipping) a channel in the running scan: a spur, a busy data link."""
         rx = self._rx.get(device_id)
-        if rx is None or rx.scan is None:
+        scan = rx.scan if rx is not None else None
+        if scan is None or scan.lock_out(float(mhz) * 1e6, on) is None:
             raise LiveError(f"No scan is running on receiver {receiver_name(device_id)}.", "closed")
-        rx.scan.lock_out(float(mhz) * 1e6, on)
         return self.state(device_id)
 
     def make_station(
@@ -875,8 +930,7 @@ class LiveService:
         ack: bool,
         width_hz: float | None = None,
     ) -> None:
-        band = lookup(freq, region, width_hz)
-        privacy = band.privacy if band else "private"
+        privacy = kind_of(freq, region, width_hz)
         known = self._acks.setdefault(device_id, set())
         # Once per kind, kept for the kind (radio/confirmations.py).
         require_listen(freq, mode, region, ack, width_hz, LiveError)

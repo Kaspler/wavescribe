@@ -49,6 +49,7 @@ from typing import TYPE_CHECKING, Any
 
 from wavescribe import __version__, jsonsafe, platform
 from wavescribe.asr.language import AUTO
+from wavescribe.config import source_kind
 from wavescribe.events import (
     FEED_VERSION,
     MAX_AHEAD,
@@ -63,6 +64,7 @@ from wavescribe.refusal import Refusal, fields
 from wavescribe.units import GB
 
 if TYPE_CHECKING:
+    from wavescribe.radio.policies import Exports
     from wavescribe.web.server import Handler
 
 _REQUEST = object()  # what may be read is as the request says (``Handler.exports``)
@@ -440,10 +442,18 @@ def _via(h: Handler) -> Callable[[str], list[str]]:
     return app.via if app is not None else lambda _station: []
 
 
+def shown_here(h: Handler) -> Exports | None:
+    """Which stations the feed and the metrics show: to another machine those whose radio may
+    leave this one; on this machine every one but a station on a microphone kept here, which
+    only the page and an admin token here are shown (web/v1/given.py)."""
+    hub = h.server.hub
+    return hub.kept_but_room() if h._is_local() else h.exports()
+
+
 def node(h: Handler) -> dict[str, Any]:
     hub = h.server.hub
     _, n = _context(h)
-    leaving = h.exports()  # another machine counts only the stations it is shown
+    leaving = shown_here(h)  # another machine counts only the stations it is shown
     shown = [s for s in hub.config.stations if leaving is None or s.id in leaving.stations]
     langs = sorted({t for s in shown for t in s.translation_targets})
     return {
@@ -461,7 +471,7 @@ def stations(h: Handler, leaving: Any = _REQUEST) -> list[dict[str, Any]]:
     """The stations, without the ones whose radio stays here when another machine asks
     (``leaving``: what may leave, None for all; by default as the request says)."""
     hub = h.server.hub
-    leaving = h.exports() if leaving is _REQUEST else leaving
+    leaving = shown_here(h) if leaving is _REQUEST else leaving
     ok = None if leaving is None else leaving.stations
     status = hub.status()
     running = status.get("stations", {})
@@ -473,7 +483,7 @@ def stations(h: Handler, leaving: Any = _REQUEST) -> list[dict[str, Any]]:
             "name": s.name,
             "language": None if s.language == AUTO else s.language,
             "translate_to": list(s.translation_targets),
-            "kind": "remote" if s.remote else "sdr" if s.sdr else "stream",
+            "kind": source_kind(s),
             "running": s.id in running,
             "connected": running.get(s.id, {}).get("connected"),
             "last_heard": heard.get(s.id),
@@ -946,7 +956,7 @@ def metrics(h: Handler) -> str:
     hub = h.server.hub
     status = hub.status()
     lines: list[str] = []
-    leaving = h.exports()
+    leaving = shown_here(h)
     ok = None if leaving is None else leaving.stations  # no station whose radio stays here
 
     def shown(rows: dict[str, Any]) -> dict[str, Any]:

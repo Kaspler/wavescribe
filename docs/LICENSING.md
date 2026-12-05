@@ -182,7 +182,9 @@ commit checks hold it to the lock. The tables here are the reviewed ones.
 | onnxruntime | ONNX model runtime | MIT | Imported: runs Silero VAD on the CPU, with its telemetry switched off ([Hygiene](#hygiene)) |
 | ai-edge-litert (LiteRT) | TensorFlow Lite runtime | Apache-2.0 | Imported: runs YAMNet for the speech/music gate on the CPU |
 | parakeet-mlx | Parakeet speech recognition on MLX | Apache-2.0 | Imported: runs Parakeet. Pulls in librosa, typer and dacite |
-| mlx-audio | Speech models on MLX | MIT | Imported: runs Whisper, Voxtral, Qwen3-ASR and Nemotron. Pulls in miniaudio, sounddevice and zstandard |
+| mlx-audio | Speech models on MLX | MIT | Imported: runs Whisper, Voxtral, Qwen3-ASR and Nemotron. Pulls in sounddevice and zstandard (and miniaudio, below) |
+| pyminiaudio (PyPI `miniaudio`) | Python bindings for the miniaudio C library, by Irmen de Jong | MIT | Imported: lists the sound inputs in Wavescribe's process; the capture program (`wavescribe.platform.capture`, a process of its own) records one. Wheels for macOS arm64 are in `uv.lock`, so it installs offline from uv's cache there. PyPI also has manylinux wheels for Linux x86_64 and aarch64 (no source package); they aren't in the lock or a local cache yet: to be confirmed before the Linux port |
+| miniaudio (C library, in pyminiaudio's wheel) | Audio capture and playback library, by David Reid | Public domain (Unlicense) or MIT-0, the user's choice; shipped under pyminiaudio's MIT licence | Compiled into pyminiaudio's wheel (with stb_vorbis, public domain or MIT); talks to Core Audio on the Mac, ALSA, PulseAudio or JACK on Linux. Installed and offline as pyminiaudio is: Linux wheels to be confirmed before the Linux port |
 | MLX, mlx-lm | Apple's array framework, and its language-model runner | MIT | Imported: speech and translation models on the GPU |
 | CTranslate2 | Inference engine for translation models | MIT | Imported: runs MADLAD-400 on the CPU |
 | sentencepiece | Tokeniser | Apache-2.0 | Imported: MADLAD-400's tokeniser |
@@ -214,7 +216,7 @@ Every other package in `uv.lock` has a tier-A licence. These are the ones to kno
 | protobuf, flatbuffers | onnxruntime, ai-edge-litert, mlx-lm | BSD-3-Clause / Apache-2.0 | Imported by those packages |
 | ml-dtypes | ai-edge-litert | Apache-2.0 (bundles Eigen headers, MPL-2.0) | Imported by ai-edge-litert, unmodified |
 | backports.strenum | ai-edge-litert | MIT | Imported by ai-edge-litert |
-| miniaudio, zstandard | mlx-audio | MIT / BSD-3-Clause | Installed with mlx-audio |
+| zstandard | mlx-audio | BSD-3-Clause | Installed with mlx-audio |
 | sounddevice | mlx-audio | MIT; bundles PortAudio (MIT), and Windows DLLs built with Steinberg's ASIO SDK, whose licence the package doesn't state | Installed, never loaded (`tests/setup/test_in_process_licences.py`); macOS can't load the Windows DLLs |
 | colorama | tqdm, typer, pytest (Windows only) | BSD-3-Clause | Not installed on macOS |
 | httpx2-jsfetch | httpx2 (Python in a browser only) | BSD-3-Clause | Not installed on macOS |

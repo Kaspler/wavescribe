@@ -12,6 +12,7 @@ from pathlib import Path
 from typing import TYPE_CHECKING, Any
 from urllib.parse import parse_qs, urlsplit
 
+from wavescribe import sound_input
 from wavescribe.dsp import (
     BAD_MODE,
     DEFAULT_CHANNEL_HZ,
@@ -44,6 +45,7 @@ from wavescribe.radio.bandplan import (
     stricter_kind,
 )
 from wavescribe.refusal import Refusal
+from wavescribe.sound_input import SoundInput, taken_by, taken_says
 
 if TYPE_CHECKING:
     from wavescribe.radio.antennas import Antenna
@@ -81,6 +83,7 @@ _STATION_KEYS = _DEFAULT_KEYS | {
     "threshold_db",
     "pin",
     "accept_invalid_certificate",
+    "input",
 }
 _RADIO_KEYS = {"region", "policy", "receiver", "confirmed"}
 _DEVICE_KEYS = {"id", "serial", "center_mhz", "gain_db", "sample_rate", "ppm", "hf_gain_db"}
@@ -192,6 +195,11 @@ class Station:
     # it is on now. ``pin`` keeps some receiver on an ANY_RECEIVER station.
     receiver: str | None = None
     pin: bool = False
+    # A sound input of this machine it hears (sound_input.py): a radio by cable, or the microphone.
+    input: SoundInput | None = None
+    # A station on a microphone whose words may leave this machine: the person turned it on, by
+    # its own call (settings' [microphone_out]); never a station's own field.
+    microphone_out: bool = False
 
     @property
     def pinned(self) -> str | None:
@@ -335,9 +343,11 @@ def parse_stations(raw: Mapping[str, Any], path: Path) -> StationsConfig:
         station = build_station(merged, where, devices, region)
         if station.id in seen:
             raise ConfigError(f"{where}: duplicate station id {station.id!r}")
+        if station.input and (other := taken_by(stations, station.id, station.input.device)):
+            raise ConfigError(f"{where}: {taken_says(other)}", "input_taken")
         seen.add(station.id)
         stations.append(station)
-        if (ack := merged.get("acknowledge")) and station.sdr is not None:
+        if (ack := merged.get("acknowledge")) and (station.sdr or station.input) is not None:
             acks[station.id] = station.privacy if ack is True else ack
         if "translate_to" not in entry:
             follows.add(station.id)
@@ -645,27 +655,38 @@ def radio_policy(
         raise ConfigError(f"{at}{BAD_MODE}", "bad_mode")
     # Read through the module: the person's choices replace the table whole (put_in_effect).
     if bandplan.POLICIES[privacy].needs_ack and not acknowledged(acknowledge, privacy, listening):
-        # Listening asks first, once per kind (radio/confirmations.py): ``says`` is what the
-        # person confirms, ``confirm`` the route that confirms it.
-        from wavescribe.radio import kinds
-        from wavescribe.radio.confirmations import route, says
-        from wavescribe.radio.words import joined
-
-        extra = ""
-        if given := _classes(acknowledge):
-            extra = f" It was confirmed for {joined([kinds.name(k) for k in given])}."
         mhz = mhz_text(freq_hz / 1e6)
-        raise ConfigError(
-            f"{at}{mhz} MHz is {what} ({kinds.label(privacy)}). Laws on receiving it differ "
-            f"by country.{extra} {asks_to_confirm(confirm)}",
-            "acknowledge",
-            privacy=privacy,
-            kind=privacy,
-            act="listen",
-            says=says(privacy, "listen"),
-            confirm=route(privacy, "listen"),
-        )
+        raise _unconfirmed(f"{at}{mhz} MHz is {what} ({KIND}).", privacy, acknowledge, confirm)
     return privacy, band.id if band else None
+
+
+KIND = "<kind>"  # in the head of a refusal to listen unconfirmed: the kind's label (_unconfirmed)
+
+
+def _unconfirmed(
+    head: str, privacy: str, acknowledge: object, confirm: str = FILE_CONFIRM
+) -> ConfigError:
+    """The refusal of listening to ``privacy`` unconfirmed: ``head`` (its ``KIND`` the kind's
+    label), then why and how to confirm it. Listening asks first, once per kind
+    (radio/confirmations.py): ``says`` is what the person confirms, ``confirm`` the route that
+    confirms it; ``acknowledge``, what was confirmed instead, if anything."""
+    from wavescribe.radio import kinds
+    from wavescribe.radio.confirmations import route, says
+    from wavescribe.radio.words import joined
+
+    extra = ""
+    if given := _classes(acknowledge):
+        extra = f" It was confirmed for {joined([kinds.name(k) for k in given])}."
+    return ConfigError(
+        f"{head.replace(KIND, kinds.label(privacy))} Laws on receiving it differ by country."
+        f"{extra} {asks_to_confirm(confirm)}",
+        "acknowledge",
+        privacy=privacy,
+        kind=privacy,
+        act="listen",
+        says=says(privacy, "listen"),
+        confirm=route(privacy, "listen"),
+    )
 
 
 def acknowledged(
@@ -1016,14 +1037,9 @@ def _build_station(  # noqa: C901 - every key of a station checked, each with it
             raise ConfigError(f"{where}: 'remote' must be the other machine's http(s) URL")
         if not isinstance(remote_station, str) or not remote_station:
             raise ConfigError(f"{where}: 'remote' needs 'remote_station' (its id over there)")
+    heard_in = _sound_input(d, where)
     if (stated := d.get("privacy")) is not None:
-        if remote is None or stated not in PRIVACY:
-            classes = ", ".join(PRIVACY)
-            raise ConfigError(
-                f"{where}: 'privacy' is for remote stations, one of {classes}; "
-                "radio heard here has its band's class"
-            )
-        privacy = stated
+        privacy = _stated_kind(stated, remote is not None, heard_in, d, where, listening)
     for key in ("stream", "stream_hls"):  # ffmpeg opens files and sockets too: http(s) only
         url = d.get(key)
         if url is not None and (
@@ -1070,7 +1086,60 @@ def _build_station(  # noqa: C901 - every key of a station checked, each with it
         out_of_reach=out_of_reach,
         receiver=device_id if sdr is not None else None,
         pin=pin and sdr is not None,
+        input=heard_in,
     )
+
+
+# What a station on a sound input can't have besides it: another source, a frequency.
+_NOT_WITH_INPUT = ("stream", "stream_hls", "remote", "device", "fm_mhz", "mhz", "watch", "mw_khz")
+
+
+def _sound_input(d: Mapping[str, Any], where: str) -> SoundInput | None:
+    """A station's ``input``, checked (``sound_input.parse``), or None without one."""
+    if d.get("input") is None:
+        return None
+    try:
+        heard_in = sound_input.parse(d["input"])
+    except ValueError as e:
+        raise ConfigError(f"{where}: {e}") from e
+    if given := [k for k in _NOT_WITH_INPUT if d.get(k) not in (None, [], ())]:
+        raise ConfigError(
+            f"{where}: a station on a sound input hears only its input, not {', '.join(given)}"
+        )
+    return heard_in
+
+
+def _stated_kind(
+    stated: object,
+    remote: bool,
+    heard_in: SoundInput | None,
+    d: Mapping[str, Any],
+    where: str,
+    listening: Collection[str] | None,
+) -> str:
+    """A station's own ``privacy``: a remote station's, as its sender says it, or the kind of
+    radio a station on a sound input hears, the person's choice. One that asks a confirmation
+    to listen to (private radio) is refused without it, as radio heard here is."""
+    if (not remote and heard_in is None) or stated not in PRIVACY:
+        classes = ", ".join(PRIVACY)
+        raise ConfigError(
+            f"{where}: 'privacy' is for remote stations and sound inputs, one of {classes}; "
+            "radio heard here has its band's class"
+        )
+    acknowledge = d.get("acknowledge", False)
+    if heard_in is not None and bandplan.POLICIES[stated].needs_ack:
+        _check_acknowledge(acknowledge, where)
+        if not acknowledged(acknowledge, stated, listening):
+            raise _unconfirmed(
+                f"{where}: {heard_in.device} is to hear {KIND}.", stated, acknowledge
+            )
+    return stated
+
+
+def source_kind(s: Station) -> str:
+    """Where a station's sound comes from, as the page and the API say it: ``remote`` (another
+    Wavescribe's text), ``sdr`` (a receiver), ``input`` (a sound input) or ``stream``."""
+    return "remote" if s.remote else "sdr" if s.sdr else "input" if s.input else "stream"
 
 
 def _unheard_anywhere(watch: Watch | None, freq_hz: int, device: SdrDevice) -> str:

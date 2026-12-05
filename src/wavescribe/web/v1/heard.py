@@ -291,7 +291,7 @@ def _given_alert(call: Call, alert: dict[str, Any] | None) -> dict[str, Any] | N
         return None
     stations_, node_ = feed._context(call.h)
     event = alert_event(out, stations_, node_)
-    return out if given.event_out(call.app, given.classes_of(call), event) is not None else None
+    return out if given.event_out(given.hidden_of(call), event) is not None else None
 
 
 # Each reads a window of one station's lines, as Read's columns page and jump.
@@ -590,7 +590,7 @@ def _alert(call: Call) -> Any:
             languages=call.query.get("langs") or [],
             context=feed._before(hub, found, leaving),
         )
-        event = given.event_out(call.app, given.classes_of(call), event)
+        event = given.event_out(given.hidden_of(call), event)
     if kept is None or event is None:
         raise Refused(404, "not_found", NO_ALERT)
     return {**event, **_alert_more(call, kept, event), "untrusted": True}
@@ -722,7 +722,7 @@ def _ask(call: Call) -> Any:
         )
     try:
         if SSE in (call.h.headers.get("Accept") or ""):  # as the model writes it, as the page reads
-            hidden = given.hidden_stations(call.app, given.classes_of(call))
+            hidden = given.hidden_of(call)
             call.h.ask_stream(
                 events, halt, lambda d: {**given.stations_out(hidden, d), "untrusted": True}
             )
@@ -857,7 +857,7 @@ def _events(call: Call) -> Any:
             extra={"untrusted": True},
             lines=lines,
             scans=lambda leaving: scan_event(call.app, leaving),
-            as_given=lambda event: given.event_out(call.app, given.classes_of(call), event),
+            as_given=lambda event: given.event_out(given.hidden_of(call), event),
         )
     finally:
         limiter.close_stream(tid)

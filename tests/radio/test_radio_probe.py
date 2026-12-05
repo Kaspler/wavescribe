@@ -20,7 +20,16 @@ import numpy as np
 import pytest
 
 from tests.fake_world import World
-from tests.support.probe import VALLEY, chosen, gate_file, keeper, mark, run_probe, scorer
+from tests.support.probe import (
+    VALLEY,
+    chosen,
+    gate_file,
+    keeper,
+    listening_confirmed,
+    mark,
+    run_probe,
+    scorer,
+)
 from tests.support.wait import wait_for
 from wavescribe.config import SdrDevice
 from wavescribe.dsp.wfm import AUDIO_RATE, WfmDemodulator, iq_from_u8
@@ -108,7 +117,7 @@ class Probes:
         self.free = True
         session.choose_probe = self.choose
         session.on_probe = lambda rid, t, p, at: self.ended.append((t, p, at))
-        session.keep_probing = lambda rid: self.free
+        session.keep_probing = lambda rid, target: self.free
 
     def choose(self, rid: str, t: float, lo: float, hi: float, starting: int | None) -> Any:
         self.asked.append(t)
@@ -173,10 +182,33 @@ def test_a_probe_never_takes_a_receiver_and_stops_as_soon_as_it_isnt_free(
     assert probes.ended and probes.ended[-1][1] is None
 
 
+def test_a_running_probe_stops_once_its_kind_s_listening_is_taken_back(
+    heard: Heard,
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """A probe listening to private radio, confirmed, when the confirmation is taken back:
+    it stops at the next block, and nothing it heard is recorded against the find."""
+    given = {"private": {"listen": confirmations.Given(1.0, "page")}}
+    monkeypatch.setattr(confirmations, "CONFIRMED", given)
+    k = keeper(tmp_path, monkeypatch)
+    session, sky, _ = session_at(heard, 92.0, Target(VALLEY, "wfm", privacy="private"))
+    session.keep_probing, session.on_probe = k._still_free, k._probed
+    sky.run(9.0)
+    assert session._probe is not None
+    assert confirmations.withdraw(lambda change: change({}), "private", "listen", "page")
+    sky.run(0.3)
+    assert session._probe is None
+    assert k.probes.learnt(VALLEY, 100_000) is None  # stopped: nothing recorded
+
+
 def test_the_log_says_each_probe_and_why_none_starts_when_one_could(
     heard: Heard,
     caplog: pytest.LogCaptureFixture,
+    monkeypatch: pytest.MonkeyPatch,
 ) -> None:
+    listening_confirmed(monkeypatch)
+
     def said(name: str) -> list[dict[str, Any]]:
         return [r.fields for r in caplog.records if r.getMessage() == name]  # type: ignore[attr-defined]
 
@@ -351,7 +383,9 @@ def test_a_narrow_probe_gathers_only_open_audio_and_ends_after_its_wall_time(hea
 
 def test_no_probe_gives_words_on_any_kind_of_radio_nor_a_language_by_itself(
     tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
 ) -> None:
+    listening_confirmed(monkeypatch)
     gate = gate_file(tmp_path)
     prober = Prober(lambda: gate, scorer(speech=0.9, music=0.0))
     # Private radio, once confirmed, is listened to as utility radio is: whether someone speaks.
@@ -398,7 +432,10 @@ def test_no_probe_gives_words_on_any_kind_of_radio_nor_a_language_by_itself(
     )
 
 
-def test_a_place_is_listened_to_a_few_times_then_again_only_later(tmp_path: Path) -> None:
+def test_a_place_is_listened_to_a_few_times_then_again_only_later(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    listening_confirmed(monkeypatch)
     prober = Prober(lambda: gate_file(tmp_path), scorer(speech=0.0, music=0.0))
     target = Target(156_800_000, "nfm")
     for _ in range(2):
@@ -435,6 +472,24 @@ def test_never_on_digital_radio_nor_before_the_listen_confirmation(
     k.probes.now.clear()
     assert chosen(k, dab) is None
     assert chosen(k, mark(156_850_000, "utility", looks_like="data_bursts")) is None
+
+
+def test_a_listen_confirmation_taken_back_stops_the_next_probe_at_once(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Taken back, listening to a kind stops at once: the receiver's next choice, a moment
+    the person asked before included, listens to nothing of it, with no refresh between."""
+    given = {"private": {"listen": confirmations.Given(1.0, "page")}}
+    monkeypatch.setattr(confirmations, "CONFIRMED", given)
+    k = keeper(tmp_path, monkeypatch)
+    walkie = mark(446_006_250, "private")
+    asked = chosen(k, walkie)
+    assert asked is not None
+    k.probes.now.clear()
+    k.probes.ask(asked, time.time())
+    assert confirmations.withdraw(lambda change: change({}), "private", "listen", "page")
+    assert chosen(k, walkie) is None
 
 
 def test_never_on_a_receiver_that_isnt_free_nor_on_a_kept_station(

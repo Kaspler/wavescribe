@@ -17,6 +17,15 @@ package struct Hello: Decodable, Sendable {
     package let state: String?
     package let problem: String?
     package let downloads: Downloads?
+    /// Whether something waits on macOS's question about the microphone (a test of the
+    /// sound, a station on an input starting); nil from servers before it was added.
+    package let microphoneQuestion: Bool?
+
+    enum CodingKeys: String, CodingKey {
+        case app, url, pid, home, version, paused, stations, listening, ready, state, problem
+        case downloads
+        case microphoneQuestion = "microphone_question"
+    }
 }
 
 /// The model downloads the page started (`downloads` in hello): how many run, how far along

@@ -145,8 +145,10 @@ def test_hello_from_this_machine_and_from_another(
         "downloads",
         "mac_app",
         "notifier",
+        "microphone_question",
     ]
     assert here["notifier"] == "server"  # no program here took the notifications over
+    assert here["microphone_question"] is False  # nothing waits on the Mac's question
     assert here["downloads"] == {
         "running": 0,
         "done_bytes": 0,
@@ -167,7 +169,8 @@ def test_hello_from_this_machine_and_from_another(
 
     status, there = get(node, "/api/hello", {"X-Forwarded-For": "192.0.2.7"})
     assert status == 200 and "pid" not in there and "home" not in there
-    assert {k: v for k, v in here.items() if k not in ("pid", "home", "notifier")} == there
+    hidden = ("pid", "home", "notifier", "microphone_question")  # this machine's only
+    assert {k: v for k, v in here.items() if k not in hidden} == there
 
     node.call("POST", "/api/v1/pause")
     _, paused = get(node, "/api/hello")

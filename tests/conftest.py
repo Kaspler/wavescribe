@@ -33,6 +33,20 @@ def _no_real_receiver_tool(
 
 
 @pytest.fixture(autouse=True)
+def _no_real_sound_input(
+    monkeypatch: pytest.MonkeyPatch, tmp_path_factory: pytest.TempPathFactory
+) -> None:
+    """No test lists or opens this machine's microphone or sound cards: every test has no sound
+    inputs but the stand-ins it makes (tests/support/sound.py)."""
+    from wavescribe.platform import sound
+
+    none = tmp_path_factory.getbasetemp() / "no-sound-inputs.json"
+    if not none.exists():
+        none.write_text('{"inputs": []}', "utf-8")
+    monkeypatch.setenv(sound.STAND_IN, str(none))
+
+
+@pytest.fixture(autouse=True)
 def _the_folder_the_tests_started_in(monkeypatch: pytest.MonkeyPatch) -> None:
     """`main` changes into the home and names it in WAVESCRIBE_HOME for the programs it starts:
     each test starts again in the folder and environment the run started with, with no home

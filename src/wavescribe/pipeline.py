@@ -216,13 +216,18 @@ def line_view(
         translations=result.translations,
         flags=result.flags,
         hits=[h.payload() for h in result.hits],
-        # Archived only where its class keeps audio (Store.add_transcript), as a reload says.
-        audio=audio and stored and (policy is None or policy.audio),
+        # Archived only where its class keeps audio (Store.add_transcript), as a reload says,
+        # and never a microphone's.
+        audio=audio and stored and (policy is None or policy.audio) and _keeps_sound(st),
         freq_hz=result.freq_hz,
         pending=() if final or not mt else st.translation_targets,
         final=final,
         latency_ms=result.timings.get("total_ms"),
     )
+
+
+def _keeps_sound(st: Station) -> bool:
+    return st.input is None or st.input.keeps_sound
 
 
 def fan_out(*callbacks: Callable[..., object] | None) -> Callable[..., None]:
@@ -961,16 +966,11 @@ class Pipeline:
             if h.signal_db is not None:  # SDR sources: signal strength and overload
                 stations[sid]["signal_db"] = round(h.signal_db, 1)
                 stations[sid]["clipped"] = h.clipped
-            if h.rds is not None:
-                stations[sid]["rds"] = h.rds
-            if h.squelch_open is not None:
-                stations[sid]["squelch_open"] = h.squelch_open
-            if h.warning is not None:
-                stations[sid]["warning"] = h.warning
-            if h.deaf is not None:  # a watch: why it is deaf, "overload" or "interference"
-                stations[sid]["deaf"] = h.deaf
-            if h.overload is not None:  # a watch: its last overload, {t, freq_hz, message}
-                stations[sid]["overload"] = h.overload
+            # What its source tells of itself (SourceHealth): RDS, squelch, a watch's deafness
+            # and last overload, a sound input's level and state.
+            for key in ("rds", "squelch_open", "warning", "deaf", "overload", "input"):
+                if (value := getattr(h, key, None)) is not None:
+                    stations[sid][key] = value
             # Its translation gave way while the translator catches up (translate/pauses.py).
             paused = self._pauses.view(sid) if live.station.translation_targets else None
             if paused is not None:
@@ -2209,7 +2209,15 @@ class Pipeline:
 
 def _source_key(s: Station) -> tuple:
     """What a station listens to: when it changes, its source restarts."""
-    return (s.stream, s.stream_hls, s.accept_invalid_certificate, s.sdr, s.remote, s.remote_station)
+    return (
+        s.stream,
+        s.stream_hls,
+        s.accept_invalid_certificate,
+        s.sdr,
+        s.remote,
+        s.remote_station,
+        s.input,
+    )
 
 
 def _pct(values: list[float], q: float) -> float | None:

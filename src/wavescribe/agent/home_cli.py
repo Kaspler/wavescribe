@@ -1,8 +1,8 @@
 # SPDX-License-Identifier: Apache-2.0
 """``wavescribe pause``, ``resume``, ``stop``, ``stations`` (``list``, ``add`` and
-``translate``), ``alerts rules``, ``alerts mute``, ``alerts unmute`` and ``models recheck``:
-the ``serve`` that runs in this home, driven from the Terminal as its page drives it
-(docs/COMMANDS.md).
+``translate``; ``kind`` is inputs_cli's), ``alerts rules``, ``alerts mute``,
+``alerts unmute`` and ``models recheck``: the ``serve`` that runs in this home, driven from
+the Terminal as its page drives it (docs/COMMANDS.md).
 
 Each finds that serve through the home's lock file (``home.running``), which names its page's
 address once it listens, and sends what the page sends (``Client``: the ``X-Wavescribe``
@@ -22,8 +22,12 @@ import urllib.parse
 from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
+from wavescribe.agent import inputs_cli
+from wavescribe.events import to_json
 from wavescribe.home import CONFIG_DIR, READY_PATH  # serve's ready file in its home
 from wavescribe.invocation import typed
+from wavescribe.platform.sound import VIA
+from wavescribe.radio.bandplan import PRIVACY
 from wavescribe.radio.confirmations import program_clause
 
 if TYPE_CHECKING:
@@ -163,7 +167,6 @@ def _stations(n: int) -> str:
 
 
 def _pause(args: argparse.Namespace, client: Any) -> int:
-    from wavescribe.events import to_json
 
     before = ask(client, "GET", "/api/v1/hello")
     answer = ask(client, "POST", f"/api/v1/{args.command}", {})
@@ -201,7 +204,6 @@ def _stop(args: argparse.Namespace, client: Any) -> int:
     """Asks the serve to stop (``POST /api/v1/stop``, with the page's rights), then waits
     until it has let go of this home."""
     from wavescribe import home
-    from wavescribe.events import to_json
 
     pid = (home.running() or {}).get("pid")
     answer = ask(client, "POST", "/api/v1/stop")
@@ -230,7 +232,6 @@ def cmd_stop(args: argparse.Namespace) -> int:
 
 
 def _list(args: argparse.Namespace, client: Any) -> int:
-    from wavescribe.events import to_json
 
     stations = ask(client, "GET", "/feed/v1/stations")
     if args.json:
@@ -289,7 +290,20 @@ def _entries(args: argparse.Namespace) -> tuple[list[dict[str, Any]], str | None
     ``ValueError`` saying what can't be used (exit code 2)."""
     from wavescribe.home import example
 
-    if args.list is not None:
+    if args.input is None and (args.via or args.kind):
+        raise ValueError("--via and --kind are for a station on a sound input, with --input")
+    if args.input is not None:
+        if args.url or args.list is not None:
+            raise ValueError(
+                "--input adds a station on a sound input: --url and --list can't go with it"
+            )
+        if not args.language:
+            raise ValueError("give --language for a station on a sound input (--name to call it)")
+        heard_in = {"device": args.input, **({"via": args.via} if args.via else {})}
+        entry = {"language": args.language, "input": heard_in, "name": args.name}
+        entry |= {"privacy": args.kind}  # unnamed: called by what it is, not the device
+        entries = [{k: v for k, v in entry.items() if v}]
+    elif args.list is not None:
         given = [
             o
             for o, v in (("--url", args.url), ("--name", args.name), ("--language", args.language))
@@ -326,7 +340,6 @@ def _entries(args: argparse.Namespace) -> tuple[list[dict[str, Any]], str | None
 
 def _add(args: argparse.Namespace, client: Any) -> int:
     from wavescribe.agent.client import Refused
-    from wavescribe.events import to_json
 
     entries, list_name = _entries(args)
     # A list that names no languages to read in (the world list) takes the home's: with none
@@ -351,7 +364,7 @@ def _add(args: argparse.Namespace, client: Any) -> int:
         except Refused as e:
             failed += 1
             which = f"{entry.get('id') or entry['name']}: " if list_name else ""
-            print(f"wavescribe: {which}{e.message}", file=sys.stderr)
+            print(f"wavescribe: {which}{_refused(e)}", file=sys.stderr)
     # A list's stations are only added unless --start says so (all at once is a lot to
     # transcribe); with it, those already here start too.
     start = args.start if args.start is not None else list_name is None
@@ -363,6 +376,8 @@ def _add(args: argparse.Namespace, client: Any) -> int:
             failed += 1
             print(f"wavescribe: {sid} didn't start: {e.message}", file=sys.stderr)
     now = {s["id"]: s for s in ask(client, "GET", "/feed/v1/stations")}
+    for guess in filter(None, (s.get("guess") for s in added)):  # an input taken as a microphone
+        print(guess, file=sys.stderr)
     if args.json:
         for station in added:
             if station["id"] in now:
@@ -413,7 +428,6 @@ POLL_S = 1.0
 
 
 def _translate(args: argparse.Namespace, client: Any) -> int:
-    from wavescribe.events import to_json
 
     body: dict[str, Any] = {"limit": args.limit}
     if args.hours is not None:
@@ -470,7 +484,6 @@ def _rule_state(r: dict[str, Any]) -> str:
 
 
 def _rule_line(r: dict[str, Any]) -> str:
-    from wavescribe.events import to_json
 
     return to_json({k: r.get(k) for k in RULE_FIELDS})
 
@@ -520,7 +533,6 @@ def cmd_alerts_mute(args: argparse.Namespace) -> int:
 
 
 def _recheck(args: argparse.Namespace, client: Any) -> int:
-    from wavescribe.events import to_json
 
     if args.state is None:
         view = ask(client, "GET", "/api/v1/recheck")
@@ -548,6 +560,66 @@ def _recheck(args: argparse.Namespace, client: Any) -> int:
 
 def cmd_models_recheck(args: argparse.Namespace) -> int:
     return run(_recheck, args)
+
+
+def _add_args(p: argparse.ArgumentParser) -> None:
+    """``stations add``'s options."""
+    p.add_argument("--url", help="the stream's address, `http://` or `https://`")
+    p.add_argument("--name", help="what to call it")
+    p.add_argument(
+        "--language", metavar="TAG", help="what it speaks, as BCP-47 (`es-ES`), or `auto`"
+    )
+    p.add_argument(
+        "--list",
+        metavar="NAME",
+        help="add every station of a list that comes with Wavescribe instead, "
+        "`stations.NAME.example.toml` (`world`: news in eight languages), skipping those already "
+        "here (not with `--url`, `--name` or `--language`)",
+    )
+    p.add_argument(
+        "--translate",
+        nargs="+",
+        metavar="TAG",
+        help="translate into these languages, or `none` for their own words only (default: the "
+        "languages chosen for this Wavescribe; a list whose stations name none, as `world`, asks "
+        "for `--translate` while none is chosen, exit code 2, and with `--json` prints "
+        '`{"error", "code": "no_language"}`)',
+    )
+    p.add_argument(
+        "--mode",
+        metavar="MODE",
+        choices=list(MODES),
+        help="`listen` (listen only: no text, no model needed), `transcribe`, or `translate` "
+        "(transcribe and translate; the default)",
+    )
+    p.add_argument(
+        "--start",
+        action=argparse.BooleanOptionalAction,
+        help="start it now, or only add it (default: a station named with `--url` or `--input` "
+        "starts, a list's stations are only added). With a list, `--start` also starts its "
+        "stations that were here already",
+    )
+    p.add_argument(
+        "--input",
+        metavar="NAME",
+        help="a radio heard through this computer's sound input NAME, as `inputs list` shows "
+        "it (with `--language`; not with `--url` or `--list`); with no `--name`, called by what "
+        "it is: Microphone, Radio by cable",
+    )
+    p.add_argument(
+        "--via",
+        choices=list(VIA),
+        help="with `--input`: whether it is a cable from the radio or the microphone (default: "
+        "a cable only for a line input, else the microphone, which is said; a microphone's sound "
+        "is never kept or played, and its words stay on this computer until let out)",
+    )
+    p.add_argument(
+        "--kind",
+        choices=list(PRIVACY),
+        help="with `--input`: the kind of radio it hears (default: broadcast). One that asks a "
+        "confirmation first, as private radio does, is refused until it is given, and the "
+        "refusal says how",
+    )
 
 
 def add_parser(sub: Any) -> None:
@@ -594,43 +666,11 @@ def add_parser(sub: Any) -> None:
     json_arg(p, "one JSON object per station, as /feed/v1/stations gives it", under=True)
     p.set_defaults(func=cmd_stations_list)
     p = actions.add_parser(
-        "add", help="add an internet station by its stream address, or a list of them"
+        "add",
+        help="add an internet station by its stream address, a list of them, or a radio heard "
+        "through a sound input",
     )
-    p.add_argument("--url", help="the stream's address, `http://` or `https://`")
-    p.add_argument("--name", help="what to call it")
-    p.add_argument(
-        "--language", metavar="TAG", help="what it speaks, as BCP-47 (`es-ES`), or `auto`"
-    )
-    p.add_argument(
-        "--list",
-        metavar="NAME",
-        help="add every station of a list that comes with Wavescribe instead, "
-        "`stations.NAME.example.toml` (`world`: news in eight languages), skipping those already "
-        "here (not with `--url`, `--name` or `--language`)",
-    )
-    p.add_argument(
-        "--translate",
-        nargs="+",
-        metavar="TAG",
-        help="translate into these languages, or `none` for their own words only (default: the "
-        "languages chosen for this Wavescribe; a list whose stations name none, as `world`, asks "
-        "for `--translate` while none is chosen, exit code 2, and with `--json` prints "
-        '`{"error", "code": "no_language"}`)',
-    )
-    p.add_argument(
-        "--mode",
-        metavar="MODE",
-        choices=list(MODES),
-        help="`listen` (listen only: no text, no model needed), `transcribe`, or `translate` "
-        "(transcribe and translate; the default)",
-    )
-    p.add_argument(
-        "--start",
-        action=argparse.BooleanOptionalAction,
-        help="start it now, or only add it (default: a station named with `--url` starts, a "
-        "list's stations are only added). With a list, `--start` also starts its stations that "
-        "were here already",
-    )
+    _add_args(p)
     json_arg(
         p,
         "one JSON object per station added, as `stations list --json` gives it; what was "
@@ -661,3 +701,4 @@ def add_parser(sub: Any) -> None:
         under=True,
     )
     p.set_defaults(func=cmd_stations_translate)
+    inputs_cli.add_parsers(sub, actions, json_arg)

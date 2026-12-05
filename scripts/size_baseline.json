@@ -26,7 +26,7 @@
     "frontend/src/radio/setup/OneByOne.tsx": 661,
     "frontend/src/radio/setup/Picker.tsx": 748,
     "frontend/src/radio/words.ts": 695,
-    "frontend/src/reading/Column.tsx": 1140,
+    "frontend/src/reading/Column.tsx": 1124,
     "frontend/src/reading/Summary.tsx": 993,
     "frontend/src/shell/InternetPage.tsx": 754,
     "frontend/src/shell/KeepDialog.tsx": 749,
@@ -214,7 +214,7 @@
       "KindsOnline": 124
     },
     "frontend/src/radio/AddReceiver.tsx": {
-      "AddReceiver": 143
+      "AddReceiver": 122
     },
     "frontend/src/radio/BandActs.tsx": {
       "WatchIt": 118,
@@ -340,7 +340,7 @@
     },
     "frontend/src/reading/Column.tsx": {
       "ColFoot": 104,
-      "ColumnHead": 182,
+      "ColumnHead": 164,
       "ParaView": 119,
       "Transcript": 239,
       "UttView": 82
@@ -361,7 +361,7 @@
       "PhoneList": 87
     },
     "frontend/src/reading/Rack.tsx": {
-      "Channel": 110,
+      "Channel": 102,
       "OffStations": 110,
       "Rack": 82
     },
@@ -387,11 +387,11 @@
       "Row": 92
     },
     "frontend/src/shell/KeepDialog.tsx": {
-      "KeepForm": 479,
-      "Opening": 137
+      "KeepForm": 433,
+      "Opening": 126
     },
     "frontend/src/shell/StationCard.tsx": {
-      "StationCard": 210
+      "StationCard": 202
     },
     "frontend/src/terms/TermsPage.tsx": {
       "TermsPage": 157
@@ -418,9 +418,6 @@
     },
     "src/wavescribe/agent/client.py": {
       "follow": 106
-    },
-    "src/wavescribe/agent/home_cli.py": {
-      "add_parser": 111
     },
     "src/wavescribe/agent/setup_cli.py": {
       "add_parser": 84
@@ -452,7 +449,7 @@
       "cmd_serve": 175
     },
     "src/wavescribe/config.py": {
-      "_build_station": 214
+      "_build_station": 210
     },
     "src/wavescribe/digest/digester.py": {
       "Digester._run": 108
@@ -495,7 +492,7 @@
     "src/wavescribe/pipeline.py": {
       "Pipeline.__init__": 120,
       "Pipeline._mt_worker": 142,
-      "Pipeline.status": 93,
+      "Pipeline.status": 88,
       "plan_available": 83
     },
     "src/wavescribe/radio/antennas.py": {
@@ -554,7 +551,7 @@
       "cmd_watch": 120
     },
     "src/wavescribe/settings.py": {
-      "effective_config": 94
+      "effective_config": 93
     },
     "src/wavescribe/sources/sdr.py": {
       "RtlSdrDevice._run_once": 134
@@ -628,7 +625,7 @@
     "tests/web/test_v1_withheld_everywhere.py": {
       "refused_alike": 119,
       "test_no_answer_places_a_kind_of_radio_the_token_is_not_given": 123,
-      "walk": 78
+      "walk": 77
     }
   }
 }

@@ -44,6 +44,7 @@ from wavescribe.log import event
 from wavescribe.outside.source import place_fields
 from wavescribe.pipeline import Result
 from wavescribe.radio.achievements import Recorder
+from wavescribe.radio.bandplan import SaidFrom
 from wavescribe.radio.policies import Policies
 from wavescribe.search import lookups as search_lookups
 from wavescribe.search import match as search_match
@@ -192,6 +193,7 @@ class Store:
         self._database = Database(
             path, failed=self._write_failed, written=self._wrote, free_space=free_space
         )
+        self.policies.kinds_said_from = SaidFrom(*self._database.kinds_said_from)
         # Noted as lines and translations are stored here, and as names are read.
         self.achievements = Recorder(self._reach_achievement, self.achievements_reached())
 
@@ -756,7 +758,9 @@ class Store:
         result.segment_id = segment_id
         self._can_again("words")  # a line and its index kept: the words are kept again
         self.achievements.line_stored(result)
-        audio_ok = policy is None or policy.audio
+        # Never a microphone's sound (sound_input.py), whatever its kind keeps.
+        heard_in = result.station.input
+        audio_ok = (policy is None or policy.audio) and (heard_in is None or heard_in.keeps_sound)
         if self.archive is not None and self.archive.enabled and u.samples.size and audio_ok:
             self.archive.submit(segment_id, result.station.id, u.t_start, u.samples, self._saved)
         if prune:
@@ -2299,8 +2303,9 @@ def _like_literal(text: str) -> str:
 
 def _exports_sql(exports: Exports | None, table: str = "s") -> tuple[str, list[Any]]:
     """SQL conditions on ``table`` (segments as ``s``, or catches) for rows that may leave this
-    machine (``Exports.heard``, and ``Exports.kept_as`` for what was kept); none for None,
-    which is this machine reading its own store."""
+    machine (``Exports.heard``, and ``Exports.kept_as`` for what was kept before
+    ``kinds_said_from``, by a line's id: a catch, which has none to go by, reads as kept
+    before, the stricter); none for None, which is this machine reading its own store."""
     if exports is None:
         return "", []
     stations, classes = sorted(exports.leaving), sorted(exports.classes)
@@ -2309,12 +2314,16 @@ def _exports_sql(exports: Exports | None, table: str = "s") -> tuple[str, list[A
         f" AND ({table}.privacy IS NULL OR {table}.privacy IN ({','.join('?' * len(classes))}))"
     )
     unsaid = sorted(exports.unsaid) if "private" not in exports.classes else []
+    before: list[float] = []
     if unsaid:
+        if table == "s" and exports.kinds_said_from.lines != math.inf:
+            before = [exports.kinds_said_from.lines]
         sql += (
             f" AND NOT ({table}.station_id IN ({','.join('?' * len(unsaid))})"
-            f" AND ({table}.privacy IS NULL OR {table}.privacy = 'digital'))"
+            f" AND ({table}.privacy IS NULL OR {table}.privacy = 'digital')"
+            f"{' AND s.id <= ?' if before else ''})"
         )
-    return sql, [*stations, *classes, *unsaid]
+    return sql, [*stations, *classes, *unsaid, *before]
 
 
 def _window_sql(

@@ -170,6 +170,26 @@ def test_a_find_held_private_is_told_by_its_kind_not_its_places(
     assert (status, out["code"]) == (403, "not_given")
 
 
+def test_taken_back_the_next_listen_is_refused_at_once(
+    node: Running, tmp_path: Path, clock: FakeClock
+) -> None:
+    """Listening to private radio confirmed, a moment asked at a find of it, then the
+    confirmation taken back: the moment asked ends at once, saying so, and asking again is
+    refused with private radio's confirmation (the receiver listens to nothing of it:
+    test_radio_probe)."""
+    hearing(node, tmp_path)
+    held_private(node)
+    assert node.call("POST", "/api/v1/radio/confirmations/private/listen")[0] == 200
+    wait_for(ticking(clock, lambda: looked_at(node), step=0.5), 30)
+    assert ask(node, STATION_MHZ)[0] == 200
+    assert node.call("DELETE", "/api/v1/radio/confirmations/private/listen")[0] == 200
+    ended = told(node)
+    assert ended["state"] == "taken_back"
+    assert ended["words"].startswith(f"Not listened to: listening to {kinds.name('private')} was")
+    status, out = ask(node, STATION_MHZ)
+    assert (status, out["code"], out["kind"]) == (409, "acknowledge", "private")
+
+
 def test_a_find_held_private_asks_for_private_radios_confirmation(
     node: Running, tmp_path: Path
 ) -> None:

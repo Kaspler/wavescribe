@@ -91,6 +91,99 @@
   }
 }
 
+/* A radio of your own (OwnRadio.tsx): the inputs by name, how the chosen one comes in, and what
+   the test heard, on the station list's scale. */
+.own {
+  display: grid;
+  gap: var(--s4);
+  margin-bottom: var(--s5);
+}
+.own-ins {
+  display: grid;
+  gap: 2px;
+  margin: 0;
+  padding: 0;
+  border: 0;
+}
+.own-in {
+  display: flex;
+  align-items: center;
+  gap: var(--s3);
+  padding: 6px var(--s3);
+  border-radius: 6px;
+  cursor: pointer;
+}
+.own-in.is-on {
+  background: var(--sunken);
+}
+.own-in:has(input:disabled) {
+  cursor: default;
+  color: var(--ink-3);
+}
+.own-in-name {
+  flex: 1;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+.own-in-via {
+  color: var(--ink-3);
+  font-size: var(--t-sm);
+}
+.own-via {
+  display: grid;
+  gap: var(--s2);
+}
+.own-test {
+  display: grid;
+  gap: var(--s2);
+  margin-top: var(--s5);
+}
+.own-level {
+  margin: 0;
+}
+.own-secs {
+  color: var(--ink-3);
+}
+.own-scale {
+  position: relative;
+  height: 5px;
+  background: linear-gradient(90deg, var(--rule-strong) 1px, transparent 1px) left bottom / 6px 5px
+    repeat-x;
+}
+.own-scale-lit {
+  position: absolute;
+  inset: 0 auto 0 0;
+  width: calc(var(--lv, 0) * 100%);
+  background: linear-gradient(90deg, var(--ink-2) 1px, transparent 1px) left bottom / 6px 5px
+    repeat-x;
+}
+.own-test.is-good .own-scale-lit {
+  background-image: linear-gradient(90deg, var(--lamp-on) 1px, transparent 1px);
+}
+.own-test.is-loud .own-scale-lit,
+.own-test.is-silent .own-scale-lit,
+.own-test.is-low .own-scale-lit {
+  background-image: linear-gradient(90deg, var(--lamp-trouble) 1px, transparent 1px);
+}
+/* the test's own words, grey as untranslated text always is */
+.own-words {
+  margin: 0;
+  color: var(--ink-3);
+  font-style: italic;
+}
+.own-testing,
+.own-refused {
+  margin-top: var(--s5);
+}
+.own-untested {
+  flex-basis: 100%;
+  margin: 0;
+}
+.own-step {
+  display: grid;
+  gap: var(--s4);
+}
+
 /* Keep's answer back, before its button: what keeping does with the choices as they stand. */
 .keep-says {
   margin-top: var(--s6);

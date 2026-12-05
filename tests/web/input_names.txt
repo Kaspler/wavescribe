@@ -1,0 +1,26 @@
+# What each reader is told of a station on a sound input, by an input device's name
+# (tests/web/test_input_names.py). Chosen by hand, never regenerated (tests/support/matrix.py).
+# A device's name says what is plugged into the person's home: only the page on this machine
+# and admin tokens used on it read it, the inputs and their test (named by it) included. Every
+# other reader, an admin token from another machine too, is told the station's own name, and a
+# station made with no name of its own is called by what it is. The porch's input is unplugged:
+# why it hears nothing names no device either, nor does refusing a second station on it.
+# Letting a microphone out, or counting it as a cable, is done on this machine only.
+page here     station        device named
+admin token   station        device named
+admin elsewhere station      device withheld
+control token station        device withheld
+read token    station        device withheld
+control token change         device withheld
+feed          stations       device withheld
+read token    status         device withheld
+admin token   inputs         device named
+admin elsewhere inputs       403
+admin elsewhere input test   403
+control token taken          device withheld
+control token inputs         403
+control token input test     403
+new station on Desk Microphone Microphone
+new station on Headset Microphone Microphone 2
+new station on Line In       Radio by cable
+admin elsewhere switch       403 inputs_here_only

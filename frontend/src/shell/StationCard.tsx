@@ -4,6 +4,7 @@
 // (CardFrame, CardFacts). A guard (the confirmation a kind of radio asks for) goes with it
 // wherever it shows: a kept station's change of region here, a found one's from its caller.
 import { Suspense, lazy, useEffect, useState, type ReactNode } from "react";
+import { playsSound } from "../lib/inputs";
 import { A, startAndPlay, stopAudio, toggleAudio } from "../lib/audio";
 import { copyText } from "../lib/copy";
 import { langNameEn, sameLang } from "../lib/lang";
@@ -20,14 +21,17 @@ import { T } from "../reading/strings";
 import { ready, whenReady } from "../reading/ready";
 import { Chooser } from "../reading/Summary";
 import { askNow } from "../reading/summaries";
-import { type CardStation, detailRows, hearNow, keptWords, whereFrom } from "./card";
+import { type CardStation, type HearNow, detailRows, hearNow, keptWords, whereFrom } from "./card";
 import "./shell.css";
 
 // The station editor and the region's confirmation are Settings' own (manage/Stations.tsx),
 // loaded with Settings' styles when first needed.
 const settings = () =>
   Promise.all([import("../manage/Stations"), import("../manage/manage.css")]).then(([m]) => m);
-const Editor = lazy(() => settings().then((m) => ({ default: m.StationEditor })));
+// the station's settings, with how a radio of your own comes in (manage/InputPart.tsx)
+const Editor = lazy(() =>
+  settings().then(() => import("../manage/InputPart").then((m) => ({ default: m.EditorAndInput }))),
+);
 const RegionGuard = lazy(() => settings().then((m) => ({ default: m.RegionNote })));
 // A station its receiver doesn't hear where it is tuned now: Move there starts it, moving the
 // receiver first (and asking when that leaves other stations out).
@@ -138,6 +142,30 @@ export function langLine(st: Station, follows: boolean | null): string {
 /** A kept station's card, from the reading page's station and, on this machine, the stations
  * view. `onlyOne`: shown alone in Read, so "Show only this station" isn't offered. */
 /** `editFirst`: opened with its editor (a column's "Write it down…"). */
+/** The card's Hear it, or its Stop while it plays; none for a microphone's station (its sound is
+ * never played: the line above says why). `startsHere`: Start shows, and leads. */
+function HearIt({
+  hear,
+  startsHere,
+  onClick,
+}: {
+  hear: HearNow;
+  startsHere: boolean;
+  onClick: () => void;
+}) {
+  return (
+    <Button
+      variant={hear.act === "stop" || startsHere ? "secondary" : "primary"}
+      icon={hear.act === "stop" ? "stop" : "play"}
+      disabled={hear.act === "none"}
+      onClick={onClick}
+      aria-describedby={hear.why ? "card-hear-why" : undefined}
+    >
+      {hear.act === "stop" ? "Stop" : "Hear it"}
+    </Button>
+  );
+}
+
 export function StationCard({
   st,
   onClose,
@@ -206,15 +234,7 @@ export function StationCard({
       )}
       <div className="card-acts">
         {/* On a stopped station Start leads, as in its column's head: Read is for what is written. */}
-        <Button
-          variant={hear.act === "stop" || startsHere ? "secondary" : "primary"}
-          icon={hear.act === "stop" ? "stop" : "play"}
-          disabled={hear.act === "none"}
-          onClick={hearIt}
-          aria-describedby={hear.why ? "card-hear-why" : undefined}
-        >
-          {hear.act === "stop" ? "Stop" : "Hear it"}
-        </Button>
+        {playsSound(merged) && <HearIt hear={hear} startsHere={startsHere} onClick={hearIt} />}
         {!on && S.manage && away && (
           <Suspense fallback={null}>
             <MoveThere

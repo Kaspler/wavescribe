@@ -13,12 +13,10 @@ import {
   Button,
   Check,
   Field,
-  Fold,
   Input,
   LangChips,
   NeedLine,
   Segmented,
-  Select,
   cx,
   goToNeed,
   toast,
@@ -57,7 +55,18 @@ import { fmtMhz, keepVia } from "../radio/words";
 import { tellKeptMove } from "../radio/keptMove";
 import { ListenTick } from "../radio/need";
 import { K, type KeepRequest, closeKeep } from "./keep";
+import { KeepDetails } from "./KeepDetails";
 import {
+  CountAsCable,
+  OWN_INTRO,
+  type OwnRadio,
+  OwnRadioPart,
+  TestButton,
+  TestResult,
+  useOwnRadio,
+} from "./OwnRadio";
+import {
+  type KeepFollow,
   type KeepMark,
   type KeptStation,
   isHls,
@@ -85,6 +94,8 @@ interface Pre {
   /** Another Wavescribe's station. */
   follow?: Any;
   mark?: KeepMark;
+  /** A radio of your own, through one of this Mac's sound inputs. */
+  input?: boolean;
   /** A line under the title: the address, what the check heard, what following means. */
   line?: string;
 }
@@ -131,22 +142,11 @@ function Opening({ req }: { req: KeepRequest }) {
   useEffect(() => {
     if (!view) return;
     const byDefault = view.defaults?.language || "";
-    if ("mark" in s) {
+    if ("input" in s) setPre({ name: "", language: byDefault, input: true, line: OWN_INTRO });
+    else if ("mark" in s) {
       setPre({ name: s.mark.name || "", language: s.mark.language ?? byDefault, mark: s.mark });
-    } else if ("follow" in s) {
-      const f = s.follow;
-      setPre({
-        name: f.name,
-        language: f.language || byDefault,
-        translate_to: f.translate_to,
-        follow: {
-          remote: f.url.trim().replace(/\/$/, ""),
-          remote_station: f.station,
-          ...(f.token?.trim() ? { remote_token: f.token.trim() } : {}),
-        },
-        line: `Text from ${f.node}; no audio crosses. This machine's rules and translations apply.`,
-      });
-    } else if ("trial" in s) {
+    } else if ("follow" in s) setPre(followPre(s.follow, byDefault));
+    else if ("trial" in s) {
       v1("GET", "/api/v1/hear/{id}", { params: { id: s.trial } })
         .then((r) =>
           setPre({
@@ -254,6 +254,30 @@ function Opening({ req }: { req: KeepRequest }) {
   );
 }
 
+/** Kept from an address, another Wavescribe's station or a radio of your own: added as it is,
+ * with the form's `fields`. */
+async function addStation<F extends object>(pre: Pre, own: OwnRadio | null, fields: F) {
+  const url = pre.url ?? "";
+  const sound = own ? await own.body() : pre.follow || streamFields(url, pre.hls ?? isHls(url));
+  const made = await v1("POST", "/api/v1/stations", { body: { ...sound, ...fields } });
+  return made as unknown as KeptStation; // allowed: the station view Keep reads
+}
+
+/** Another Wavescribe's station: its text comes from there, no sound. */
+function followPre(f: KeepFollow, byDefault: string): Pre {
+  return {
+    name: f.name,
+    language: f.language || byDefault,
+    translate_to: f.translate_to,
+    follow: {
+      remote: f.url.trim().replace(/\/$/, ""),
+      remote_station: f.station,
+      ...(f.token?.trim() ? { remote_token: f.token.trim() } : {}),
+    },
+    line: `Text from ${f.node}; no audio crosses. This machine's rules and translations apply.`,
+  };
+}
+
 /** "Plays: MP3 128 kbit/s · “Morning show”", what the check heard. */
 function playsLine(url: string, p: Any): string {
   const what = [
@@ -307,6 +331,11 @@ function KeepForm({ pre, view, req }: { pre: Pre; view: Any; req: KeepRequest })
   // carries it or as the server names it when it asks
   const [says, setSays] = useState<string | null>(mark?.asks ?? null),
     tick = !!says;
+  const own = useOwnRadio(!!pre.input, lang);
+  // a microphone's sound is never played: it is written down, never Sound only
+  useEffect(() => {
+    if (own?.via === "microphone") setDoesNow((d) => (d === "listen" ? "transcribe" : d));
+  }, [own?.via]);
   // the kind it asks about: the one the server named when it asked, else the mark's own
   const [asksKind, setAsksKind] = useState<string | null>(null);
   /** The tick given: its kind is confirmed for listening by its own call, before the station
@@ -356,10 +385,11 @@ function KeepForm({ pre, view, req }: { pre: Pre; view: Any; req: KeepRequest })
   const writes = !follow && does !== "listen";
   // What it still needs, said where it is asked: Keep is never greyed out for want of an answer.
   const missing = keepMissing({
-    name: !mark && !name.trim(),
+    name: !mark && !own && !name.trim(),
+    input: !!own && !own.picked,
     lang: langShown && !lang.trim(),
     into: unanswered,
-    tick: tick && !ok,
+    tick: (tick && !ok) || !!own?.untick,
     receiver: !!mark && !device,
   });
   const [told, setTold] = useState(false);
@@ -445,10 +475,10 @@ function KeepForm({ pre, view, req }: { pre: Pre; view: Any; req: KeepRequest })
         );
         said = addedToast(made, keptOnAir(made, does === "listen"));
       } else {
-        const sound = pre.follow || streamFields(pre.url!, pre.hls ?? isHls(pre.url!));
-        const station = { ...sound, name: name.trim(), priority: +prio, start, ...fields };
-        made = (await v1("POST", "/api/v1/stations", { body: station })) as unknown as KeptStation;
+        const extra = { name: name.trim() || undefined, priority: +prio, start, ...fields };
+        made = await addStation(pre, own, extra);
         said = addedToast(made, `${made.name} added${start ? " and starting" : ""}`);
+        if (own?.added(made)) return toast(said.text, said.bad); // the admin's step follows
       }
       // Closed first, so the caller's own focus (onKept) wins over the opener's.
       closeKeep();
@@ -475,17 +505,21 @@ function KeepForm({ pre, view, req }: { pre: Pre; view: Any; req: KeepRequest })
     }
   };
 
+  if (own?.made) return <CountAsCable own={own} st={own.made} />;
   return (
     <form ref={box} className="keep-body" onSubmit={(e) => e.preventDefault()}>
       {pre.line && <p className={cx("m-hint keep-line", pre.url && "mono")}>{pre.line}</p>}
       {mark?.about && <p className="m-hint keep-line">{mark.about}</p>}
+      {own && <OwnRadioPart own={own} missing={missing} told={told} />}
       <div className="m-mode">
         <Segmented
           label="What Wavescribe does with this station"
           value={does}
           onChange={setDoes}
           options={[
-            ...(follow ? [] : [{ value: "listen", label: "Sound only" }]),
+            ...(follow || own?.via === "microphone"
+              ? []
+              : [{ value: "listen", label: "Sound only" }]),
             { value: "transcribe", label: "Transcribe" },
             { value: "translate", label: "Transcribe and translate" },
           ]}
@@ -504,7 +538,9 @@ function KeepForm({ pre, view, req }: { pre: Pre; view: Any; req: KeepRequest })
               ? mark.mode === "wfm"
                 ? "Optional: an FM station names itself from RDS."
                 : "Optional: a channel label."
-              : "How it's shown on the reading page."
+              : own
+                ? "Optional: without one, it is called by what it is (Microphone, Radio by cable)."
+                : "How it's shown on the reading page."
           }
         >
           <Input
@@ -569,79 +605,19 @@ function KeepForm({ pre, view, req }: { pre: Pre; view: Any; req: KeepRequest })
             </Field>
           ))}
       </div>
-      {/* What a newcomer needn't decide: the use first, the enthusiast's detail folded away. */}
-      {((!mark && does !== "listen") ||
-        (mark && !mark.live && (rxs.length > 1 || mark.bandMode !== undefined))) && (
-        <Fold id="keep-details" summary="Details" className="keep-details">
-          <div className="m-form keep-form">
-            {!mark && does !== "listen" && (
-              <Field
-                id="keep-prio"
-                label="Transcribe first when busy"
-                hint="1 goes first: when the Mac falls behind, lower numbers are written down and translated first."
-              >
-                <Input
-                  id="keep-prio"
-                  type="number"
-                  min={1}
-                  max={99}
-                  value={prio}
-                  onChange={(e) => setPrio(e.target.value)}
-                  className="input-short"
-                />
-              </Field>
-            )}
-            {mark && (
-              <Field
-                id="keep-mode"
-                label="Kind of signal"
-                hint="How the signal carries sound (demodulation). The band usually tells; change it only if the sound is garbled."
-              >
-                <Select
-                  id="keep-mode"
-                  value={mode}
-                  onChange={(e) => setMode(e.target.value)}
-                  options={[
-                    [
-                      "",
-                      mark.bandMode
-                        ? `Usual for the band (${mark.bandMode.toUpperCase()})`
-                        : "Usual for the band",
-                    ],
-                    ["wfm", "FM broadcast (wide FM)"],
-                    ["nfm", "Two-way radio (narrow FM): walkie-talkies, boats, amateurs"],
-                    ["am", "AM: aircraft, medium wave"],
-                  ]}
-                />
-              </Field>
-            )}
-            {mark && rxs.length > 1 && (
-              <Field
-                id="keep-rx"
-                need={needAt(missing, "keep-rx")}
-                told={told}
-                label="Receiver"
-                hint={
-                  rxs.find((r) => r.id === device)?.moves
-                    ? `Moves receiver ${device.toUpperCase()} to ${fmtMhz(mark.mhz, mode || mark.mode)} MHz.`
-                    : "The receiver that tunes it."
-                }
-              >
-                <Select
-                  id="keep-rx"
-                  value={device}
-                  onChange={(e) => {
-                    setDevice(e.target.value);
-                    setAsk(null);
-                    setTrouble(null);
-                  }}
-                  options={rxs.map((r) => [r.id, r.label])}
-                />
-              </Field>
-            )}
-          </div>
-        </Fold>
-      )}
+      <KeepDetails
+        mark={mark}
+        does={does}
+        prio={[prio, setPrio]}
+        mode={[mode, setMode]}
+        device={[device, setDevice]}
+        need={needAt(missing, "keep-rx")}
+        told={told}
+        changed={() => {
+          setAsk(null);
+          setTrouble(null);
+        }}
+      />
       {mark && tick && (
         <div
           className={cx("keep-tick", needAt(missing, "keep-tick") && "is-needed")}
@@ -684,6 +660,7 @@ function KeepForm({ pre, view, req }: { pre: Pre; view: Any; req: KeepRequest })
         )}
       </div>
       {mark?.voice && !mark.already && <p className="m-hint keep-voice">{mark.voice}</p>}
+      {own && <TestResult own={own} />}
       <p className="keep-says" aria-live="polite">
         {keepSays({
           does,
@@ -714,6 +691,7 @@ function KeepForm({ pre, view, req }: { pre: Pre; view: Any; req: KeepRequest })
       ) : (
         !mark?.already && (
           <div className="m-actions keep-actions">
+            {own && <TestButton own={own} onNeed={() => setTold(goToNeed("keep-input") || true)} />}
             <ActButton
               type="submit"
               variant="primary"

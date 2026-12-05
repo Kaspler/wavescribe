@@ -11,8 +11,15 @@ import { type Offer, offerOf } from "./marks";
 /** Its button, and the word a refusal's sentence names it by. */
 export const MOMENT_NAME = "Listen for a moment";
 
-export type MomentStateId = "waiting" | "listening" | "heard" | "missed" | "none";
-const STATES: readonly MomentStateId[] = ["waiting", "listening", "heard", "missed", "none"];
+export type MomentStateId = "waiting" | "listening" | "heard" | "missed" | "taken_back" | "none";
+const STATES: readonly MomentStateId[] = [
+  "waiting",
+  "listening",
+  "heard",
+  "missed",
+  "taken_back",
+  "none",
+];
 
 /** A moment's listening as the server says it goes (GET /api/v1/radio/moment). */
 export interface Moment {

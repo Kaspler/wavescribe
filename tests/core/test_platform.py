@@ -1,9 +1,9 @@
 # SPDX-License-Identifier: Apache-2.0
-"""wavescribe.platform, what differs between operating systems: a program's output read from
-its pipe as it comes, whether the system can wait on a pipe (``select``) or a thread reads
-ahead (Windows), as the receivers' Capture and the stream source read it; whether a client
-hung up (the feed's streams) or nobody reads what serve writes any more (serve, stopping); what
-a system program printed, as the resource monitor and doctor read it."""
+"""wavescribe.platform, what differs between operating systems: a program's output read from its
+pipe as it comes, whether the system can wait on a pipe (``select``) or a thread reads ahead
+(Windows), as a receiver's program (``programs.Program``) and the stream source read it; whether
+a client hung up (the feed's streams) or nobody reads what serve writes any more (serve,
+stopping); what a system program printed, as the resource monitor and doctor read it."""
 
 from __future__ import annotations
 

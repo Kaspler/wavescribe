@@ -39,6 +39,8 @@
 	<string>Licensed under Apache-2.0.</string>
 	<key>NSLocalNetworkUsageDescription</key>
 	<string>Wavescribe looks up this Mac's name on your network so phones on your Wi-Fi can open its page, and connects to other machines on your network that you add, such as another Wavescribe or a webhook.</string>
+	<key>NSMicrophoneUsageDescription</key>
+	<string>It writes down a radio you plug in or hold to the microphone. Its sound stays on this Mac.</string>
 	<key>NSSupportsAutomaticTermination</key>
 	<false/>
 	<key>NSSupportsSuddenTermination</key>

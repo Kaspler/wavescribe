@@ -878,17 +878,25 @@ class RadioService:
         threading.Thread(target=run, daemon=True, name=f"drop-sound-{kind}").start()
 
     def _stop_hearing(self, kind: str) -> dict[str, Any]:
-        """The ear and the hand-tuned receivers playing radio of ``kind``, stopped."""
-        out: dict[str, Any] = {"ear": False, "tuned": []}
+        """The ear and the hand-tuned receivers playing radio of ``kind``, stopped; first, every
+        scan's channels of it left out, so none stops on one after (``scans``: the receivers
+        whose scans go on with their other channels; ``scans_stopped``: those with none left,
+        which stopped and stay where they are)."""
+        out: dict[str, Any] = {"ear": False, "tuned": [], "scans": [], "scans_stopped": []}
         ear = getattr(self.app, "_ear", None)
+        live = getattr(self.app, "_live", None)
+        left = ear.leave_out(kind) if ear is not None else None
+        if left is not None:
+            out["scans" if left[1] else "scans_stopped"].append(left[0])
+        if live is not None:
+            narrowed, stopped = live.leave_out(kind)
+            out["scans"] += narrowed
+            out["scans_stopped"] += stopped
         now = ear.view() if ear is not None else None
         if now is not None and now.get("stopped") is None and now.get("privacy") == kind:
             ear.stop()
             out["ear"] = True
-        live = getattr(self.app, "_live", None)
         if live is not None:
-            for acks in live._acks.values():
-                acks.discard(kind)
             for device_id in list(live._rx):
                 try:
                     tuned = live.state(device_id)
@@ -897,6 +905,9 @@ class RadioService:
                 if (tuned or {}).get("privacy") == kind:
                     live.close(device_id)
                     out["tuned"].append(device_id)
+        gone = set(out["tuned"]) | ({left[0]} if out["ear"] and left is not None else set())
+        for key in ("scans", "scans_stopped"):  # stopped whole, they are said as such
+            out[key] = [d for d in out[key] if d not in gone]
         return out
 
     @staticmethod

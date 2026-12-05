@@ -9,11 +9,12 @@
 # there to show the token is given digital radio.
 # The same lines judged where they leave without a token, with digital radio let out and
 # private radio not: the feed's live events, a push of every line to another Wavescribe, and a
-# webhook of alerts. A webhook is told of an alert heard only on private radio not at all
-# until private radio may leave: both of private radio's lines once went out without their
-# words. An alert on a station classed digital whose sender says nothing reads as private
-# radio's, as what was kept of such a station does (its sender may have meant private), so it
-# stays here too: it once went out without its words.
+# webhook of alerts. A webhook is told of an alert heard on digital radio without its words
+# (none are quoted for digital radio), and of one heard only on private radio not at all until
+# private radio may leave: both of private radio's lines once went out as the first. An alert
+# raised now on a station classed digital whose sender says nothing follows the station's
+# digital, as its live lines do; only what an earlier version kept of such a station reads as
+# private radio's (test_a_change_of_kind_never_deletes_what_was_kept).
 station  a line kept as private radio              line withheld
 remote   set private, its sender says digital      line withheld
 remote   classed digital, its sender says private  line withheld
@@ -26,7 +27,7 @@ push     classed digital, its sender says private  line withheld
 push     classed digital, its sender says nothing  line sent
 webhook  set private, its sender says digital      nothing sent
 webhook  classed digital, its sender says private  nothing sent
-webhook  classed digital, its sender says nothing  nothing sent
+webhook  classed digital, its sender says nothing  words withheld
 watch    379-381 MHz, private below 380            refused not_given
 range    379-381 MHz                               taken as private radio
 range    390-392 MHz                               taken as digital radio

@@ -1,10 +1,12 @@
 // Read's first screen, while the Wavescribe machine has no station at all: one question and two
 // doors, Internet and Radio, each opening its place (firstChoices.ts). The radio door says whether
 // a receiver is set up, else how many are plugged in and not in use, as Radio says it: looked for
-// once, only while none is set up (firstChoices.ts pluggedIn); listing them opens none.
+// once, only while none is set up (firstChoices.ts pluggedIn); listing them opens none. Under it,
+// a radio of one's own, by cable or held to the microphone: Radio's own form, in the one Keep.
 import { useEffect, useState } from "react";
 import { Icon } from "../components/Icon";
-import { Lamp } from "../components/ui";
+import { Button, Lamp } from "../components/ui";
+import { openKeep } from "../shell/keep";
 import { v1 } from "../lib/http";
 import { CHOICES, type Choice, pluggedIn } from "./firstChoices";
 import { T } from "./strings";
@@ -64,6 +66,18 @@ export function FirstScreen() {
                   <Icon name="right" />
                 </span>
               </a>
+              {/* no receiver: a radio of one's own opens Radio's own form, not a door of its own */}
+              {c.id === "radio" && (
+                <Button
+                  size="sm"
+                  variant="ghost"
+                  icon="cable"
+                  className="first-own"
+                  onClick={() => openKeep({ input: {} })}
+                >
+                  {T.firstRadioOwn}
+                </Button>
+              )}
             </li>
           );
         })}

@@ -1,0 +1,59 @@
+# A station on a microphone kept on this machine (not let out), running and heard saying an
+# alert rule's words, by every way something of it could leave this machine or reach a reader
+# below admin on it (tests/web/test_microphone_kept.py). Chosen by hand, never regenerated
+# (tests/support/matrix.py). The rule: while it stays here, nothing of it is known off this
+# machine or to anything below the page or an admin token on this machine: not its words, its
+# alerts, its level, whether it runs, its row, that a microphone is on, nor its input's name;
+# and nobody elsewhere acts on it. The page and an admin token here are the controls that
+# show the test can see it. "acting" is starting it (it runs already): "acts", or the refusal,
+# as a station nobody has gets it. A read token can't start a station anywhere (scope); "-"
+# is a way with no reader to act.
+# The "far" rows: an admin token made for other machines, used from one. Each act on the
+# microphone answers exactly as the same act on an id nobody has ("as unknown"): what is
+# refused whatever the id (a route only for this machine, an input given from elsewhere)
+# is refused first. Pausing stops everything, the microphone too; resuming from elsewhere
+# starts again all but the microphone.
+# A summary over the microphone, kept here, is read only by an admin here; one asked for over
+# it answers as for a station nobody has.
+# The feed and the metrics carry what may leave, also when read here: no token is asked here.
+# The metrics' totals (the speech queue, its work) still count the microphone's work: they count it in the totals, never by name.
+# The logs stay in this machine's files (a line names the input when it starts): asked for
+# by the page, an admin token here and one from elsewhere (/api/logs, /api/log, /m/logs,
+# /api/v1/logs), each answers 404.
+page here            words yes alert yes level yes running yes row yes device yes acting acts
+admin here           words yes alert yes level yes running yes row yes device yes acting acts
+all-kept read here   words no  alert no  level no  running no  row no  device no  acting 403 scope
+control here         words no  alert no  level no  running no  row no  device no  acting 404 not_found
+read here            words no  alert no  level no  running no  row no  device no  acting 403 scope
+admin elsewhere      words no  alert no  level no  running no  row no  device no  acting 404 not_found
+control elsewhere    words no  alert no  level no  running no  row no  device no  acting 404 not_found
+read elsewhere       words no  alert no  level no  running no  row no  device no  acting 403 scope
+events admin here    words yes alert yes level -   running yes row yes device no  acting -
+events control here  words no  alert no  level -   running no  row no  device no  acting -
+events control far   words no  alert no  level -   running no  row no  device no  acting -
+follower stream      words no  alert no  level -   running no  row no  device no  acting -
+LAN state            words no  alert no  level no  running no  row no  device no  acting -
+LAN live events      words no  alert no  level -   running no  row no  device no  acting -
+feed here            words no  alert no  level -   running no  row no  device no  acting -
+feed far             words no  alert no  level -   running no  row no  device no  acting -
+webhook              words no  alert no  level -   running -   row -   device no  acting -
+push                 words no  alert -   level -   running -   row -   device no  acting -
+model elsewhere      words no  alert no  level -   running -   row -   device -   acting -
+metrics here         words -   alert -   level -   running no  row no  device no  acting - (totals counted, never by name)
+metrics far          words -   alert -   level -   running no  row no  device no  acting - (totals counted, never by name)
+audit line           words no  alert -   level -   running -   row -   device no  acting -
+logs                 words -   alert -   level -   running -   row -   device -   acting no route
+let out far          words -   alert -   level -   running -   row -   device -   acting as unknown, 403 inputs_here_only
+cable far            words -   alert -   level -   running -   row -   device -   acting as unknown, 403 inputs_here_only
+start far            words -   alert -   level -   running -   row -   device -   acting as unknown, 404 not_found
+stop far             words -   alert -   level -   running -   row -   device -   acting as unknown, 404 not_found
+edit far             words -   alert -   level -   running -   row -   device -   acting as unknown, 404 not_found
+give input far       words -   alert -   level -   running -   row -   device -   acting as unknown, 403 inputs_here_only
+delete far           words -   alert -   level -   running -   row -   device -   acting as unknown, 404 not_found
+add far              words -   alert -   level -   running -   row -   device -   acting 403 inputs_here_only
+sound test far       words -   alert -   level -   running -   row -   device -   acting 403 inputs_here_only
+pause far            words -   alert -   level -   running -   row -   device -   acting acts, desk stopped
+resume far           words -   alert -   level -   running -   row -   device -   acting acts, desk stopped
+digests admin here   words yes alert -   level -   running -   row yes device -   acting -
+digests control here words no  alert -   level -   running -   row no  device -   acting as unknown, 400 bad_request
+digests far          words no  alert -   level -   running -   row no  device -   acting as unknown, 400 bad_request

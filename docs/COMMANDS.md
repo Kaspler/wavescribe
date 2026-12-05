@@ -732,7 +732,11 @@ sleep while it runs. It takes [`serve`'s options](#wavescribe-serve) and
 the LaunchAgent's file names the home, absolute, as its working folder and as
 `WAVESCRIBE_HOME`. Run it again to change them, from the Wavescribe folder or with the same
 `--home`. Another `serve` running with this home stops the install, as a taken port does.
-It needs a fixed `--port` and no `--parent-pid`.
+It needs a fixed `--port` and no `--parent-pid`. Run this way it has no window for the Mac's
+question about the microphone: a station on a sound input records nothing until the question
+is answered, and says so: run Wavescribe from the Mac app rather than as a service, and answer
+the question there. Whether an answer given in the app lets the service record hasn't been
+checked on a real Mac yet.
 
 | Option | What it does |
 |---|---|
@@ -881,6 +885,21 @@ a station added didn't start.
 whose id is here already is skipped, and it says which were added and which skipped. A list's
 stations are only added, unless `--start`.
 
+`stations add --input NAME --language TAG` adds a radio heard through one of this computer's
+sound inputs, by the name [`inputs list`](#wavescribe-inputs) shows: a cable from the radio's
+headphone socket into a USB sound card or a line in, or the radio held to the microphone. It
+is added whether or not the input is plugged in; unplugged, it says so and starts by itself
+once it is back. Whether it is a cable or the microphone is guessed from the input, the
+microphone when unsure (only an input named Line In or Line Input is a cable unsaid, and a
+station taken as a microphone that way says so as it is added, with the
+[`stations via`](#wavescribe-stations-via) command that says it is a cable), and `--via` says
+otherwise: a microphone's sound is never kept or played, only its words. `--kind`
+is the kind of radio it hears (broadcast unless given); one that asks a confirmation first, as
+private radio does, is refused until it is confirmed, by its own command, which the refusal
+names. One input is one station: a second station on it is refused. With no `--name`, it is
+called by what it is (Microphone, Radio by cable), never by the input's name, which stays on
+this computer.
+
 | Option | What it does |
 |---|---|
 | `--url URL` | the stream's address, `http://` or `https://` |
@@ -889,8 +908,56 @@ stations are only added, unless `--start`.
 | `--list NAME` | add every station of a list that comes with Wavescribe instead, `stations.NAME.example.toml` (`world`: news in eight languages), skipping those already here (not with `--url`, `--name` or `--language`) |
 | `--translate TAG …` | translate into these languages, or `none` for their own words only (default: the languages chosen for this Wavescribe; a list whose stations name none, as `world`, asks for `--translate` while none is chosen, exit code 2, and with `--json` prints `{"error", "code": "no_language"}`) |
 | `--mode MODE` | `listen` (listen only: no text, no model needed), `transcribe`, or `translate` (transcribe and translate; the default) |
-| `--start`, `--no-start` | start it now, or only add it (default: a station named with `--url` starts, a list's stations are only added). With a list, `--start` also starts its stations that were here already |
+| `--start`, `--no-start` | start it now, or only add it (default: a station named with `--url` or `--input` starts, a list's stations are only added). With a list, `--start` also starts its stations that were here already |
+| `--input NAME` | a radio heard through this computer's sound input NAME, as `inputs list` shows it (with `--language`; not with `--url` or `--list`); with no `--name`, called by what it is: Microphone, Radio by cable |
+| `--via {cable,microphone}` | with `--input`: whether it is a cable from the radio or the microphone (default: a cable only for a line input, else the microphone, which is said; a microphone's sound is never kept or played, and its words stay on this computer until let out) |
+| `--kind {broadcast,amateur,utility,private,digital}` | with `--input`: the kind of radio it hears (default: broadcast). One that asks a confirmation first, as private radio does, is refused until it is given, and the refusal says how |
 | `--json` | one JSON object per station added, as `stations list --json` gives it; what was skipped or refused goes to stderr |
+
+### `wavescribe stations kind`
+
+`stations kind ID KIND` corrects the kind of radio a station on a sound input hears. What was
+kept keeps the kind it was kept as, and what leaves goes by the stricter of that and the new
+one. A kind that asks a confirmation first is refused until it is given, and the refusal names
+the command that gives it. A station of any other source says its kind can't be changed here,
+with exit code 1.
+
+| Option | What it does |
+|---|---|
+| `--json` | the station as it is now, as one line of JSON |
+
+### `wavescribe stations via`
+
+`stations via ID cable` says a station on a sound input hears a cable from the radio, as when
+it was taken as a microphone for being unsure: its sound is kept, and its words go where its
+kind of radio's go. `stations via ID microphone` says it is the microphone, which also undoes
+an admin's `stations microphone ID cable` or `out`: its sound is no longer kept, and its words
+stay on this computer until let out. An input that
+sounds like a microphone (by its name, or as the computer's own input but its Line In, or a
+Bluetooth one) counts as a cable only by
+[`stations microphone ID cable`](#wavescribe-stations-microphone), an admin's command: here it
+is refused, with exit code 1, as is a station not on a sound input.
+
+| Option | What it does |
+|---|---|
+| `--json` | the station as it is now, as one line of JSON |
+
+### `wavescribe stations microphone`
+
+`stations microphone ID out` lets what a station on a microphone writes down leave this
+computer, as its kind of radio's does; `stations microphone ID here` keeps it here again, as it
+is until `out` is given. The microphone hears the room too, and letting it out says so. A
+station given another input stays here again. A station not heard through a microphone is
+refused, with exit code 1, as is this command run against Wavescribe on another computer: it is
+an admin's, on the computer the microphone is on. `stations microphone ID cable` counts an input that sounds like a
+microphone (by its name, or as the computer's own input but its Line In, or a Bluetooth one)
+as a cable: its sound is kept and its words go where its kind of radio's go. Only this command
+does that: `--via cable` on such an input is refused. Where the stations file says the station
+is a microphone, the file wins and `cable` is refused too: say `via = "cable"` there.
+
+| Option | What it does |
+|---|---|
+| `--json` | the server's answer as one line of JSON: `{"station": …, "warning": …}` |
 
 ### `wavescribe stations translate`
 
@@ -911,6 +978,41 @@ It finds the `serve` as [`pause`](#wavescribe-pause) does.
 | `--hours H` | the lines heard in the last H hours (default: 24) |
 | `--limit N` | at most N lines, the newest first (default and most: 500) |
 | `--json` | the request as it ended, as one line of JSON, as `GET /api/v1/translate-later` gives it ([API.md](API.md#routes)) |
+
+## `wavescribe inputs`
+
+This computer's sound inputs, for a station heard through one (`stations add --input`). It finds
+the `serve` as [`pause`](#wavescribe-pause) does. `inputs` alone is `inputs list`.
+
+### `wavescribe inputs list`
+
+Each input's id (what `inputs test` takes), its name, whether it is a microphone or a cable (a
+guess: a cable only for an input named Line In or Line Input, the microphone otherwise), who
+may count it as a cable (`line`: it is one; `yours`: unsure, so `--via cable` as it is added,
+or `stations via` after; `admin`: it sounds like a microphone, so only `stations microphone ID
+cable`) and the station that hears it. Nothing asks the person anything: when the computer doesn't let it
+record, it says so.
+
+| Option | What it does |
+|---|---|
+| `--json` | the server's answer as one line of JSON: `{"inputs": [...], "recording": "allowed"}` |
+
+### `wavescribe inputs test`
+
+`inputs test ID` listens to the input for 10 seconds and says how loud it is: nothing coming in,
+very quiet, good, or too loud. Then it writes down what was said, in the language of the station
+on that input or the one `--language` gives (`Heard: …`); when nothing was understood, no
+speech model for that language is ready, the model is busy or no language is known, it says so
+and what to do. Nothing it heard is kept, the words included; a second test while one runs is
+refused, as is a test while listening is paused (resume first), with exit code 1. On a Mac the first recording makes the
+Mac ask whether Wavescribe may use the microphone: until that is answered, and after a no, it
+says so and what to do, with exit code 1.
+
+| Option | What it does |
+|---|---|
+| `--language TAG` | the language it speaks, as BCP-47 (default: the language of the station on it) |
+| `--json` | the server's answer as one line of JSON, as `POST /api/v1/inputs/{id}/test` gives it; a refusal goes to stderr |
+
 ## `wavescribe setup`
 
 The first run from the Terminal, as the page runs it, so a Mac without a screen is set up the

@@ -788,6 +788,48 @@ def check_lists(repo: Repo) -> list[str]:
     return problems
 
 
+# ---- what the public repository says ----
+
+# Sound devices are named generically in tests and docs, never by a product: a real one names
+# somebody's own kit.
+PRODUCT_NAMES = re.compile(
+    r"AirPods|Studio Display|MacBook (?:Pro|Air) Microphone|iMac Microphone|Jabra|Bose"
+    r"|Sennheiser|Shure|Focusrite|Scarlett|Behringer|Blue Yeti"
+)
+# A three-digit number after a B, as an issue list kept elsewhere numbers its entries: the text
+# says the thing itself instead.
+NOTE_NUMBER = re.compile(r"\bB[1-9]\d{2}\b")
+WORDS_SKIP = (
+    "src/wavescribe/web/dist/",
+    "uv.lock",
+    "package-lock.json",
+    "docs/openapi.json",
+    "scripts/commit_checks.py",  # the lists themselves
+    "tests/tooling/test_commit_checks.py",
+)
+
+
+def check_public_words(repo: Repo) -> list[str]:
+    """No product names of sound devices and no issue numbers of a list kept elsewhere, in the
+    text files the commit changes."""
+    problems = []
+    for path in sorted(repo.changed()):
+        if path.startswith(WORDS_SKIP) or path.endswith(WORDS_SKIP):
+            continue
+        text = repo.read(path)
+        if text is None or "\0" in text:
+            continue
+        for n, line in enumerate(text.splitlines(), 1):
+            for pattern, what in (
+                (PRODUCT_NAMES, "names a sound device's product; use a generic name"),
+                (NOTE_NUMBER, "gives an issue number; say the thing itself"),
+            ):
+                found = pattern.search(line)
+                if found:
+                    problems.append(f"{path}:{n} {what} ({found[0]!r}).")
+    return problems
+
+
 # ---- older code's counted faults ----
 
 DEBT_LIST = "scripts/debt_baseline.json"
@@ -1042,6 +1084,7 @@ def run_checks(repo: Repo) -> list[str]:
         + check_features(repo)
         + check_formatting(repo)
         + check_lists(repo)
+        + check_public_words(repo)
         + check_debt(repo)
         + check_new_code(repo)
     )

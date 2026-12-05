@@ -258,6 +258,19 @@ a.conn-link:hover .conn-label {
   justify-self: start;
   text-decoration: none;
 }
+/* While a station on a microphone listens (Header.tsx, MicrophoneOn): ink, never the pointer's
+   orange or the alerts' red. */
+.mic-on {
+  display: inline-flex;
+  flex: none;
+  align-items: center;
+  gap: 6px;
+  height: 26px;
+  color: var(--ink);
+  font-size: var(--t-sm);
+  font-weight: 600;
+  white-space: nowrap;
+}
 /* Only a station's translation gave way: words still come live, so nothing alarmed. */
 .conn-paused {
   color: var(--ink-2);
@@ -554,6 +567,13 @@ a.conn-link:hover .conn-label {
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
+}
+/* a radio of your own, after its name: a cable or a microphone (InputMark.tsx) */
+.in-mark {
+  flex: none;
+  display: inline-flex;
+  align-items: center;
+  color: var(--ink-3);
 }
 .ch-sub {
   display: flex;
@@ -2756,6 +2776,7 @@ button.sum-alert:hover > .num {
     padding: 0;
     justify-content: center;
   }
+  .mic-on-t,
   .job-mark-t {
     position: absolute;
     width: 1px;

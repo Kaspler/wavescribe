@@ -40,10 +40,10 @@ from importlib import resources
 from typing import TYPE_CHECKING, Any
 from urllib.parse import parse_qs, urlsplit
 
-from wavescribe import damaged, jsonsafe, platform
+from wavescribe import damaged, jsonsafe, platform, sound_input
 from wavescribe.ask import GONE, TIME_UP
 from wavescribe.audio import SAMPLE_RATE, AudioChunk
-from wavescribe.config import EAR_ID, Station, StationsConfig, transcribed_languages
+from wavescribe.config import EAR_ID, Station, StationsConfig, source_kind, transcribed_languages
 from wavescribe.control import KEY_HEADER
 from wavescribe.events import to_json
 from wavescribe.invocation import typed
@@ -554,12 +554,18 @@ class WebHub:
 
     # -- what other machines see --------------------------------------------------------------
 
-    def exports(self) -> Exports:
+    def exports(self, *, room_too: bool = False) -> Exports:
         """What may leave this machine as things stand (radio/policies.py). Everything another
         machine is given goes through it: a station it doesn't list isn't shown at all (radio
-        that stays here, a receiver tuned by hand, a spectrum monitor, a station that was
-        deleted), and stored words are judged by the class they were heard under."""
-        return self.policies.now().exports(self.config.stations)
+        that stays here, a microphone not let out, a receiver tuned by hand, a spectrum
+        monitor, a station that was deleted), and stored words are judged by the class they
+        were heard under. ``room_too``: a microphone's words too, for an admin token here."""
+        return self.policies.now().exports(self.config.stations, room_too=room_too)
+
+    def kept_but_room(self) -> Exports:
+        """Everything kept but what a microphone kept here wrote down: for a token that reads
+        all that is kept, used on this machine, below admin (radio/policies.py)."""
+        return self.policies.now().kept_but_room(self.config.stations)
 
     def for_lan(self, event: str, data: dict[str, Any]) -> dict[str, Any] | None:
         """An event as other machines may see it: None to leave it out, as for any event this
@@ -586,6 +592,9 @@ class WebHub:
                 out[key] = {k: v for k, v in out[key].items() if k in leaving.stations}
         if isinstance(out.get("resumes"), list):
             out["resumes"] = [k for k in out["resumes"] if k in leaving.stations]
+        # Whether a microphone is on, of the ones it may see: never one kept here.
+        seen = [s for s in self.config.stations if s.id in leaving.stations]
+        out["microphone_on"] = sound_input.microphone_on(seen, status.get("stations", {}))
         models = out.get("models")
         if isinstance(models, dict) and models.get("errors"):
             # Why a model didn't load is the exception's own text, which may name folders of
@@ -646,8 +655,10 @@ class WebHub:
                     "listen_only": s.id in listen_only,
                     "running": s.id in running,
                     "asr_model": entry[0].id if entry else ("remote" if s.remote else None),
-                    "kind": "remote" if s.remote else "sdr" if s.sdr else "stream",
+                    "kind": source_kind(s),
                     "disabled": s.disabled,
+                    # A radio of the person's own: cable or microphone, and whether it plays.
+                    "input": sound_input.brief(s.input),
                     **_radio_fields(s, self.config.stations, running),
                 }
             )
@@ -776,9 +787,11 @@ class WebHub:
     def hello(self, exports: Exports | None, address: tuple[Any, ...]) -> dict[str, Any]:
         """``GET /api/hello``: the ready file's fields and how things stand (``stations`` how many
         there are, none in a new home; ``listening`` how many run now), the model downloads
-        included, ``mac_app`` (the Mac app started it) and ``notifier`` (who shows
-        notifications); for another machine (``exports``), without the process id, the home,
-        who shows notifications, and why a download failed."""
+        included, ``mac_app`` (the Mac app started it), ``notifier`` (who shows
+        notifications) and ``microphone_question`` (something waits on the Mac's question about
+        the microphone, which the app then asks); for another machine (``exports``), without the
+        process id, the home, who shows notifications, the microphone's question, and why a
+        download failed."""
         from wavescribe import ready
         from wavescribe.home import current
 
@@ -806,9 +819,12 @@ class WebHub:
             downloads=status["downloads"],
             mac_app=ready.mac_app(),
             notifier=status["notifier"],
+            microphone_question=sound_input.question_waits(
+                status.get("stations", {}), testing=app is not None and app.input_test.locked()
+            ),
         )
         if exports is not None:
-            del out["pid"], out["home"], out["notifier"]
+            del out["pid"], out["home"], out["notifier"], out["microphone_question"]
             out["downloads"] = lan_downloads(out["downloads"])
         return out
 
@@ -920,6 +936,10 @@ class WebHub:
         resumes = getattr(self.app, "resumes", None)
         status["resumes"] = resumes() if resumes is not None else []
         status["listeners"] = {sid: t.listeners for sid, t in list(self._taps.items())}
+        # A station on a microphone runs: the page says so in its header.
+        status["microphone_on"] = sound_input.microphone_on(
+            self.config.stations, status["stations"]
+        )
         status["downloads"] = downloads_now(self.app)
         # The digests asked for and not made yet, and where each stands (Digester.status).
         status["digests"] = self.digester.status() if self.digester is not None else []
@@ -1818,6 +1838,16 @@ class Handler(BaseHTTPRequestHandler):
             return f"{station.name} isn't playing: it waits. {why}"
         return f"{station.name} isn't on: start it to hear it."
 
+    def _no_sound(self, station_id: str) -> str | None:
+        """Why a station's sound is never played here, if it isn't: it comes as text from
+        another machine, or it is the microphone (sound_input.py)."""
+        st = next((s for s in self.server.hub.config.stations if s.id == station_id), None)
+        if st is not None and st.remote:
+            return f"{st.name} comes as text from another machine: its sound stays there."
+        if st is not None and st.input is not None and not st.input.keeps_sound:
+            return f"{st.name} is the microphone: what it hears is written down, never played."
+        return None
+
     def _audio(self, station_id: str) -> None:
         """Raw s16le mono PCM at SAMPLE_RATE until the listener leaves or the station stops."""
         hub = self.server.hub
@@ -1838,12 +1868,8 @@ class Handler(BaseHTTPRequestHandler):
         if self._hidden_here(station_id):
             self.send_body(HTTPStatus.NOT_FOUND, b"no such station", "text/plain")
             return
-        remote = next((s for s in hub.config.stations if s.id == station_id and s.remote), None)
-        if remote is not None:
-            self._refuse_audio(
-                HTTPStatus.CONFLICT,
-                f"{remote.name} comes as text from another machine: its sound stays there.",
-            )
+        if (no_sound := self._no_sound(station_id)) is not None:
+            self._refuse_audio(HTTPStatus.CONFLICT, no_sound)
             return
         if not live and station_id not in hub.status().get("stations", {}):
             log.info("audio %s refused: station not running (%s)", station_id, agent)

@@ -9,8 +9,10 @@ import pytest
 
 from tests.helpers import requires_ffmpeg
 from tests.support.database import writers
+from tests.support.kept import alert_on, kept
 from tests.support.pipeline import result
 from tests.support.wait import wait_for
+from wavescribe.radio import bandplan
 from wavescribe.storage.schema import SCHEMA_VERSION
 from wavescribe.store import HIT_END, HIT_START, AudioArchive, Store
 
@@ -189,6 +191,189 @@ def test_opens_a_version_1_database_and_adds_flags(tmp_path: Path) -> None:
     r.flags = ("lang:es",)
     store.add_transcript(r)
     assert store.recent("a")[0]["flags"] == ["lang:es"]
+
+
+def unsaid_out(store: Store) -> bandplan.Exports:
+    """What may leave of ``u``, a station of another machine classed digital whose sender says
+    nothing of its kind, with digital radio let out and private radio not."""
+    return bandplan.Exports(
+        frozenset({"u"}),
+        frozenset({"broadcast", "digital"}),
+        kinds=frozenset({("u", "digital")}),
+        unsaid=frozenset({"u"}),
+        kinds_said_from=store.policies.kinds_said_from,
+    )
+
+
+def leaving_text(store: Store) -> list[str]:
+    """The lines of ``u`` that may leave (``unsaid_out``)."""
+    return [u["text"] for u in store.after(0, exports=unsaid_out(store))]
+
+
+def digital_line(store: Store, path: Path, text: str, ago: float = 60) -> int:
+    """A line on ``u`` kept as digital radio's, as an older version kept one: this one keeps
+    no words of digital radio."""
+    line = kept(store, "u", text, ago=ago)
+    with contextlib.closing(sqlite3.connect(path)) as db, db:
+        db.execute("UPDATE segments SET privacy = 'digital' WHERE id = ?", (line,))
+    return line
+
+
+def opened_by_older(path: Path, *, keep_marker: bool = False) -> None:
+    """The store as an older version leaves it, one that notes no marker: it opened last, and
+    unless ``keep_marker``, no version that keeps lines with their kind has opened it yet."""
+    with contextlib.closing(sqlite3.connect(path)) as db, db:
+        db.execute("UPDATE meta SET value = '0.1.0a2' WHERE key = 'written_by'")
+        if not keep_marker:
+            db.execute("DELETE FROM meta WHERE key LIKE 'kinds_said_%'")
+
+
+def test_the_first_start_is_noted_once_and_changes_no_row(tmp_path: Path) -> None:
+    """A store an earlier version kept, opened by this one: since which rows its rows carry the
+    kind their sender said is noted in its meta at that first start, as the highest line and
+    alert ids then, and given to what reads it (``Policies``); no row is changed, and later
+    starts of this version keep the first one's."""
+    path = tmp_path / "w.db"
+    store = Store(path)
+    line = store.add_transcript(result("a", "Bom dia a todos.", 1000.0))
+    store.close()
+    opened_by_older(path)
+    with contextlib.closing(sqlite3.connect(path)) as db:
+        rows = db.execute("SELECT * FROM segments").fetchall()
+    store = Store(path)
+    first = store.policies.kinds_said_from
+    assert first == bandplan.SaidFrom(lines=line, alerts=0)
+    assert store.policies.now().exports([]).kinds_said_from == first
+    kept(store, "a", "Boa tarde.")
+    store.close()
+    again = Store(path)
+    assert again.policies.kinds_said_from == first
+    again.close()
+    with contextlib.closing(sqlite3.connect(path)) as db:
+        assert db.execute("SELECT * FROM segments").fetchall()[:1] == rows
+        noted = db.execute(
+            "SELECT key, value FROM meta WHERE key LIKE 'kinds_said_%' AND key != 'kinds_said_by'"
+        ).fetchall()
+    assert sorted(noted) == [("kinds_said_alerts", "0"), ("kinds_said_lines", str(line))]
+
+
+def test_a_sender_minutes_ahead_kept_before_reads_as_private(tmp_path: Path) -> None:
+    """A line an older version kept from a sender whose clock runs eight minutes ahead, so its
+    time is after this version's first start: it was kept before, so it reads as private
+    radio's and stays here. One kept since, as far ahead, follows the station's digital."""
+    path = tmp_path / "w.db"
+    store = Store(path)
+    digital_line(store, path, "Antes da mudança", ago=-480)
+    store.close()
+    opened_by_older(path)
+    store = Store(path)
+    assert leaving_text(store) == []
+    digital_line(store, path, "Depois da mudança", ago=-480)
+    assert leaving_text(store) == ["Depois da mudança"]
+    store.close()
+
+
+def test_a_clock_behind_at_the_start_lets_nothing_kept_before_out(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """This machine's clock was an hour behind as this version first started: what an older
+    version kept before, at the right time, still reads as private radio's; a line kept after,
+    dated earlier than it, follows the station's digital. Order, not time, decides."""
+    path = tmp_path / "w.db"
+    store = Store(path)
+    digital_line(store, path, "Antes da mudança", ago=60)
+    store.close()
+    opened_by_older(path)
+    behind = time.time() - 3600
+    with monkeypatch.context() as m:
+        m.setattr(time, "time", lambda: behind)
+        store = Store(path)
+    digital_line(store, path, "Depois da mudança", ago=120)
+    assert leaving_text(store) == ["Depois da mudança"]
+    store.close()
+
+
+def test_an_older_version_that_wrote_since_moves_the_first_start_on(tmp_path: Path) -> None:
+    """An older version opened the store after this one and kept a line and an alert on a
+    station of another machine classed digital as digital radio's, its sender's private unsaid.
+    Opened by this version again, the marker moves to the rows kept by then, so both read as
+    private radio's; a plain restart then leaves it where it is. No row changes."""
+    path = tmp_path / "w.db"
+    store = Store(path)
+    noted = store.policies.kinds_said_from
+    line = digital_line(store, path, "Corte de água amanhã")
+    alert = alert_on(store, "u", "Corte de água", line, ["digital"])
+    assert leaving_text(store) == ["Corte de água amanhã"]  # this version's: as said
+    store.close()
+    opened_by_older(path, keep_marker=True)
+    with contextlib.closing(sqlite3.connect(path)) as db:
+        rows = db.execute("SELECT * FROM alerts").fetchall()
+    store = Store(path)
+    moved = store.policies.kinds_said_from
+    assert noted == bandplan.SaidFrom(0, 0) and moved == bandplan.SaidFrom(line, alert.id)
+    kept_alert = store.alert(alert.id)
+    assert kept_alert is not None and unsaid_out(store).heard_as(kept_alert) == ["private"]
+    assert leaving_text(store) == []
+    store.close()
+    again = Store(path)
+    assert again.policies.kinds_said_from == moved
+    again.close()
+    with contextlib.closing(sqlite3.connect(path)) as db:
+        assert db.execute("SELECT * FROM alerts").fetchall() == rows
+
+
+def test_a_start_noted_as_a_time_becomes_the_rows_kept_by_then(tmp_path: Path) -> None:
+    """A start an earlier version of this one noted as a time, read once as ids: a line counts
+    as kept by then up to a sender's drift after it (its time may be its sender's), an alert
+    by its own time; in doubt, as kept before. The time is then gone from the meta."""
+    path = tmp_path / "w.db"
+    store = Store(path)
+    old = digital_line(store, path, "Muito antes", ago=1000)
+    ahead = digital_line(store, path, "Adiantada", ago=-50)  # within the drift after
+    digital_line(store, path, "Depois", ago=-200)
+    before = alert_on(store, "u", "Corte de água", old, ["digital"], ago=1000)
+    alert_on(store, "u", "Corte de luz", old, ["digital"])
+    store.close()
+    at = time.time() - 500
+    with contextlib.closing(sqlite3.connect(path)) as db, db:
+        db.execute("DELETE FROM meta WHERE key IN ('kinds_said_lines', 'kinds_said_alerts')")
+        db.execute("INSERT INTO meta (key, value) VALUES ('kinds_said_from', ?)", (repr(at),))
+    store = Store(path)
+    assert ahead > old and store.policies.kinds_said_from == (ahead, before.id)
+    assert leaving_text(store) == ["Depois"]
+    store.close()
+    with contextlib.closing(sqlite3.connect(path)) as db:
+        assert db.execute("SELECT * FROM meta WHERE key = 'kinds_said_from'").fetchall() == []
+
+
+def test_ids_and_a_time_noted_since_take_the_later_of_the_two(tmp_path: Path) -> None:
+    """Ids this version noted, then an older version, then one that notes a time: the ids are
+    stale, and what was kept up to that time reads as kept before all the same."""
+    path = tmp_path / "w.db"
+    store = Store(path)
+    noted = store.policies.kinds_said_from
+    line = digital_line(store, path, "Antes da hora", ago=1000)
+    alert = alert_on(store, "u", "Corte de água", line, ["digital"], ago=1000)
+    later = digital_line(store, path, "Depois da hora", ago=-200)
+    store.close()
+    with contextlib.closing(sqlite3.connect(path)) as db, db:
+        db.execute("UPDATE meta SET value = '0.1.0a3' WHERE key IN ('written_by', 'kinds_said_by')")
+        db.execute(
+            "INSERT INTO meta (key, value) VALUES ('kinds_said_from', ?)",
+            (repr(time.time() - 500),),
+        )
+    store = Store(path)
+    assert noted == bandplan.SaidFrom(0, 0)
+    assert store.policies.kinds_said_from == (line, alert.id) and later > line
+    assert leaving_text(store) == ["Depois da hora"]
+    store.close()
+
+
+def test_a_noted_time_allows_a_sender_s_drift() -> None:
+    from wavescribe import remote
+    from wavescribe.storage import database
+
+    assert database.SENDER_AHEAD_S == remote.SENDER_CLOCK_DRIFT_S
 
 
 def test_a_commit_that_fails_does_not_block_later_writes(tmp_path: Path) -> None:

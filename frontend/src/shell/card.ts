@@ -5,10 +5,11 @@
 /** What the card is told of a station: the reading page's fields, and on the Wavescribe machine
  * the fields the stations view adds (GET /api/v1/stations). Every field may be missing. */
 import type { KindNames } from "../lib/kinds";
+import { type InputBrief, NOT_PLAYED, inputMark } from "../lib/inputs";
 export interface CardStation {
   id: string;
   name: string;
-  kind?: string; // stream | sdr | remote
+  kind?: string; // stream | sdr | remote | input
   language?: string;
   running?: boolean;
   disabled?: boolean;
@@ -35,6 +36,8 @@ export interface CardStation {
   priority?: number;
   receiver?: string | null;
   written_by?: string | null;
+  /** A radio of your own's input; the stations view adds its name (on this machine only). */
+  input?: (InputBrief & { device?: string | null }) | null;
 }
 
 /** "93.8 MHz", "93.8, 94.1 MHz": the frequencies a radio station is on; "" when none is known. */
@@ -61,6 +64,8 @@ const rxName = (id: string) => (id.length === 1 ? id.toUpperCase() : id);
  * internet · radio.example", "From another Wavescribe". */
 export function whereFrom(s: CardStation): string {
   if (s.kind === "remote") return "From another Wavescribe";
+  const mark = inputMark(s);
+  if (mark) return ["A radio of your own", mark.name, s.input?.device].filter(Boolean).join(" · ");
   if (s.kind === "sdr") {
     const where = s.watch != null ? "listening across a band" : freqs(s);
     const rx = s.written_by || s.device;
@@ -109,6 +114,7 @@ export function hearNow(
   if (o.playing) return { act: "stop", why: null };
   if (s.kind === "remote")
     return { act: "none", why: "Text only: no sound comes from another Wavescribe." };
+  if (s.input && !s.input.keeps_sound) return { act: "none", why: NOT_PLAYED };
   if (!o.live) return { act: "none", why: "Not connected to Wavescribe right now." };
   if (o.on)
     return o.connected === false

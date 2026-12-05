@@ -33,6 +33,7 @@ from wavescribe.outside.gate import Gate, under
 from wavescribe.outside.keys import Keychain, KeyError_, KeyFile, KeyStore, check_key
 from wavescribe.outside.source import JobSource, SourceError, check_address, check_job
 from wavescribe.radio import bandplan, confirmations
+from wavescribe.sound_input import SoundInput
 from wavescribe.store import Store
 
 KEY = "sk-test-0123456789abcdefWXYZ"
@@ -791,6 +792,23 @@ def test_online_a_rule_check_of_radio_that_may_not_go_stays_here(fake: Fake, tmp
     )
     assert alone.request_llm(lambda llm: None, "llm-rules", 0.5, "ham") is False
     assert alone.status()["kept_here"] == 1
+
+
+def test_online_a_microphone_s_words_stay_here_until_it_is_let_out(fake: Fake, tmp_path) -> None:
+    """A station on a microphone hears the room: no job sends what it wrote down to a model that
+    runs elsewhere (a rule check, an alert's check, Ask, a digest), broadcast radio's kind or
+    not, until the person lets it out. The stand-in model online writes down all it was sent."""
+    desk = replace(station("desk"), input=SoundInput("Desk Microphone", "microphone"))
+    out = replace(desk, microphone_out=True)
+    assert not bandplan.may_go_online(desk) and bandplan.may_go_online(out)
+    for kind in ("llm-rules", "verify"):
+        a, pipeline = assistant_for(online_settings(fake.base), stations=(desk,), tmp_path=tmp_path)
+        text, _ = run_job(a, kind, "desk")
+        assert text == "built in" and pipeline.jobs == [kind], kind
+        assert a.gate().exports.stations == frozenset()  # Ask and digests leave it out too
+    assert not [r for r in fake.requests if r["method"] == "POST"]  # nothing was sent
+    a, _ = assistant_for(online_settings(fake.base), stations=(out,), tmp_path=tmp_path)
+    assert run_job(a, "verify", "desk")[0] == "OK" and a.gate().exports.stations == {"desk"}
 
 
 def stored(store: Store, st, text: str, t: float, en: str) -> None:

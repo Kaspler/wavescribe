@@ -156,15 +156,18 @@ class EarReceiver(LiveReceiver):
         """The scan keeps the channels its receiver's window holds now (a move that still holds
         the one the ear is on); the others are left out and counted, as at the start."""
         cfg = self.device.config
-        kept = [
-            f for f in scan.freqs if holds(cfg, Tuning(f, scan.mode, channel_hz=scan.channel_hz))
-        ]
-        if len(kept) == len(scan.freqs):
-            return
-        scan.skipped += len(scan.freqs) - len(kept)
-        scan.freqs, scan.locked_out = kept, scan.locked_out & set(kept)
-        if scan.holding not in kept:
-            scan.holding, scan.quiet_since = None, None
+        with scan.lock:  # read and written at once: a ``drop`` between would be undone
+            kept = [
+                f
+                for f in scan.freqs
+                if holds(cfg, Tuning(f, scan.mode, channel_hz=scan.channel_hz))
+            ]
+            if len(kept) == len(scan.freqs):
+                return
+            scan.skipped += len(scan.freqs) - len(kept)
+            scan.freqs, scan.locked_out = kept, scan.locked_out & set(kept)
+            if scan.holding not in kept:
+                scan.holding, scan.quiet_since = None, None
 
     def _disconnected(self, reconnects: int) -> None:
         from wavescribe.sources import sdr
@@ -483,6 +486,26 @@ class Ear:
                 event(log, "ear_scan_off", receiver=rx.device.config.id)
         self._publish()
         return self.view()
+
+    def leave_out(self, kind: str) -> tuple[str, bool] | None:
+        """Listening to ``kind`` taken back: Hear whoever talks leaves its channels of it out
+        at once, so it never stops on one again (``Scan.drop``). Its receiver, and whether the
+        scan goes on with its other channels (False: none was left, so it stopped, and the ear
+        stays on the channel it is on); None when it had none of them."""
+        with self._lock:
+            rx, state = self._rx, self._state
+            scan = rx.scan if rx is not None else None
+            if rx is None or scan is None or state is None:
+                return None
+            classes = state.get("_classes") or {}
+            if not scan.drop(lambda f: classes.get(f, ("private", None))[0] == kind):
+                return None
+            device_id = rx.device.config.id
+            if not scan.freqs:
+                rx.scan = None
+                event(log, "ear_scan_off", receiver=device_id, why="taken_back")
+        self._publish()
+        return device_id, bool(scan.freqs)
 
     def lock_out(self, raw: dict[str, Any]) -> dict[str, Any] | None:
         """``POST /m/ear/scan/lockout`` ``{mhz, on}``: skip (``on``, the default) or stop

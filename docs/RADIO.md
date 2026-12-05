@@ -1599,7 +1599,11 @@ Each confirmation is listed under its kind in *What's kept*, with **Take back** 
 what taking it back would do now:
 
 - taking back listening switches its stations and watches off (they stay listed) and stops Hear
-  it and the hand tuner, and its marks go quiet on the dial again; nothing is removed;
+  it and the hand tuner where they play it, and its marks go quiet on the dial again; nothing is
+  removed. It holds at once: nothing listens to that kind after it. A scan, by hand or Hear
+  whoever talks, leaves that kind's channels out and goes on with its others, or, with none
+  left, stops where it is. A receiver listening to it for a moment stops and keeps nothing of
+  what it heard, and a moment you asked for just before ends and says so;
 - taking back keeping more keeps nothing of it again, and within a minute removes what was
   written of it: its lines and their translations and sound, what was caught on it, and where
   and when it was found (its finds stay on the page until Wavescribe stops); alerts heard on it
@@ -1997,14 +2001,16 @@ type.
   then again every 10 minutes. One under 10 dB that three listens taught nothing says so as a
   fact ("Listened 3 times: too weak here to tell what it is…", with what may help) and isn't
   listened to again until it comes in 6 dB stronger or a receiver is moved onto it. The log says each one's start and end (`probe_started`,
-  `probe_ended`: listened or stopped), what the detector heard (`probe_heard`), and why none
-  starts when one could (`probe_waits`: settling, behind, deaf, or nothing due), as it changes.
+  `probe_ended`: listened or stopped), what the detector heard (`probe_heard`), what it
+  dropped unjudged because listening to its kind was taken back (`probe_dropped`, without
+  where), and why none starts when one could (`probe_waits`: settling, behind, deaf, or nothing due), as it changes.
 - **When you ask:** asking for a moment's listening to a find (**Listen for a moment** in
   Selected and under At … MHz on a phone, `POST /api/v1/radio/moment`,
   [`radio moment`](COMMANDS.md#wavescribe-radio-moment)) puts it first on a receiver whose
   window takes it in, at that receiver's next chance, even when it isn't due or was too weak to
-  tell; it waits two minutes for that, then says it was missed. If the page gets no answer
-  about it for a while, it stops asking and says so; press **Listen for a moment** again. It
+  tell; it waits two minutes for that, then says it was missed. Listening to its kind taken
+  back meanwhile, it ends at once and says so. If the page gets no answer about it for a while,
+  it stops asking and says so; press **Listen for a moment** again. It
   goes by the same rules as below: the same receivers, the same kinds, no words or sound kept;
   what it heard is kept with the find, as a probe's is. Where no receiver takes it in, or none
   is free, it says so and the way there (put a free receiver on it, or Hear it); it never moves
@@ -2482,7 +2488,8 @@ defaults:
     rule matched, until you confirm you may send that kind out. After that the alert leaves
     without its words, and with them once you also let that kind's text leave. On a station
     another Wavescribe gives you, classed digital, whose sender said nothing of its kind or
-    said digital, that kind is private radio.
+    said digital, what an earlier version kept counts as private radio; an alert raised on it
+    now is digital radio's.
   - On one of those kinds and on broadcast or amateur radio at the same time: the alert leaves
     without its words, as heard on the broadcast or amateur stations only. The other stations
     and their kind aren't named.
@@ -2714,9 +2721,9 @@ shows walkie-talkie and unlisted channels live only, keeps aircraft and ship tra
 days and amateur transcripts for 7, keeps no audio of any of them and sends none of their words
 off this Mac. Alerts heard on aircraft and ship radio, walkie-talkies and digital radio stay on
 this Mac until you confirm you may send that kind out; an amateur alert leaves without its words
-([above](#what-wavescribe-does-with-each-kind-of-radio)). An alert on a station another
-Wavescribe gives you, classed digital, whose sender said nothing of its kind or said digital,
-stays until you confirm you may send private radio out.
+([above](#what-wavescribe-does-with-each-kind-of-radio)). What an earlier version kept of a
+station another Wavescribe gives you, classed digital, whose sender said nothing of its kind or
+said digital, counts as private radio; an alert raised on it now is digital radio's.
 
 - Where you may not listen to a kind of radio, don't confirm it.
 - Where you may listen but not keep a transcript, set `text_days = "never"` for that kind before

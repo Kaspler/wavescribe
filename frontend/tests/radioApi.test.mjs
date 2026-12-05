@@ -412,6 +412,29 @@ test("a moment's listening is asked, read, and refused in the server's words", a
   assert.deepEqual([read.state, read.offer.language], ["heard", "fr"]);
 });
 
+test("a moment whose kind was taken back ends at once, in the server's words", async (t) => {
+  const words =
+    "Not listened to: listening to business radio was taken back. Confirm it to ask again.";
+  const ended = {
+    mhz: 6.1,
+    receiver: "a",
+    state: "taken_back",
+    words,
+    speech: null,
+    music: null,
+    sounds_like: null,
+    telling: false,
+    offer: null,
+  };
+  server(t, { "GET /api/v1/radio/moment?mhz=6.1": { moment: ended } });
+  const { NONE, afterRead, follows, readMoment } = await import("../src/radio/momentAsk.ts");
+  const read = await readMoment(6.1);
+  assert.equal(read?.state, "taken_back");
+  const s = afterRead({ ...NONE, since: 0 }, read, 1);
+  assert.equal(follows(s), false, "not asked about again");
+  assert.equal(s.answer?.words, words);
+});
+
 test("a moment waiting for the terms says nothing there; the one panel asks", async (t) => {
   server(t, {
     "POST /api/v1/radio/moment": { refused: { error: "Accept the terms.", code: "terms" } },

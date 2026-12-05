@@ -114,3 +114,18 @@ fixes = [
 allowed = "`PRIVACY` to list the kinds or check one is a kind, and `sorted(..., key=PRIVACY.index)` to show them in order (radio/policies.py, radio/scope.py), never its first or last as the strictest."
 bad = "return max(said, station.privacy_set or said, key=PRIVACY.index)"
 fine = "return stricter_kind(said, station.privacy_set or said)"
+
+[[job]]
+name = "programs run for what they write"
+home = ["src/wavescribe/programs.py"]
+under = ["src/wavescribe/"]
+suffixes = [".py"]
+pattern = '\bsubprocess\.Popen\('
+why = "One place starts a program for what it writes, reads its stderr as it comes so a full pipe can't stall it, and kills and reaps it at the end: a second way leaks a process or hangs on a pipe."
+fixes = [
+  "`with Program(command, on_line) as cap:` from programs.py, then `cap.read(timeout_s)`.",
+  "What a program needs that `Program` doesn't give yet goes into `Program`, and every caller has it.",
+]
+allowed = "A program run for its answer alone, with `subprocess.run` (rtl_power's listing, a check that a tool runs)."
+bad = "proc = subprocess.Popen(cmd, stdout=subprocess.PIPE)"
+fine = "with Program(cmd, on_line) as cap:"

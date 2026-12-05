@@ -3,7 +3,9 @@
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { test } from "node:test";
+import { elements, inside, page, render, text } from "./render.mjs";
 import { detailRows, hearNow, keptWords, site, whereFrom } from "../src/shell/card.ts";
+import { NOT_PLAYED, playsSound } from "../src/lib/inputs.ts";
 
 const air = {
   id: "valley",
@@ -86,6 +88,75 @@ test("on a stopped station the card's Start leads, as in its column's head", () 
 });
 
 const now = { on: true, playing: false, live: true, canControl: true, ready: true };
+
+// A radio of your own: by cable, its sound kept; by microphone, never played.
+const cable = { id: "kitchen", name: "Kitchen radio", kind: "input", language: "es" };
+const kitchen = { ...cable, input: { via: "cable", keeps_sound: true } };
+const desk = {
+  ...cable,
+  id: "desk",
+  name: "Desk",
+  input: { via: "microphone", keeps_sound: false },
+};
+
+test("a radio of your own says how it comes in, its input named only where the view gives it", () => {
+  assert.equal(whereFrom(kitchen), "A radio of your own · by cable");
+  assert.equal(
+    whereFrom({ ...kitchen, input: { ...kitchen.input, device: "USB Audio Device" } }),
+    "A radio of your own · by cable · USB Audio Device",
+  );
+  assert.equal(whereFrom(desk), "A radio of your own · by microphone");
+});
+
+test("a microphone's station is never played; a cable's is, as any station", () => {
+  assert.deepEqual(hearNow(desk, now), { act: "none", why: NOT_PLAYED });
+  assert.deepEqual(hearNow(desk, { ...now, on: false }), { act: "none", why: NOT_PLAYED });
+  assert.deepEqual(hearNow(kitchen, now), { act: "play", why: null });
+  assert.equal(playsSound(desk), false);
+  assert.equal(playsSound(kitchen), true);
+  assert.equal(playsSound(air), true, "a station on no input");
+  assert.equal(playsSound(far), false, "another Wavescribe's: text only");
+});
+
+test("the card of a microphone's station has no Hear it, and says why", async (t) => {
+  const { S } = await import("../src/lib/live.ts");
+  const was = { conn: S.conn, canControl: S.canControl };
+  t.after(() => Object.assign(S, was));
+  Object.assign(S, { conn: "live", canControl: true });
+  const { StationCard } = await page("shell/StationCard.tsx");
+  const hearIt = (st) =>
+    inside(render(StationCard, { st }), "button")
+      .map(text)
+      .filter((b) => b.includes("Hear it"));
+  assert.deepEqual(hearIt(desk), []);
+  assert.ok(
+    inside(render(StationCard, { st: desk }), "p", "card-why")
+      .map(text)
+      .includes(NOT_PLAYED),
+  );
+  assert.equal(hearIt(kitchen).length, 1);
+});
+
+test("Read's list marks a radio of your own after its name, with its text name", async (t) => {
+  const { S } = await import("../src/lib/live.ts");
+  const was = { stations: S.stations, byId: S.byId, loaded: S.loaded, live: S.live, conn: S.conn };
+  t.after(() => Object.assign(S, was));
+  Object.assign(S, { loaded: true, conn: "live", stations: [kitchen, desk, air] });
+  S.live = Object.fromEntries(S.stations.map((s) => [s.id, { connected: true }]));
+  S.byId = Object.fromEntries(S.stations.map((s) => [s.id, s]));
+  const { Rack } = await page("reading/Rack.tsx");
+  const html = render(Rack);
+  assert.deepEqual(
+    elements(html, "span")
+      .filter((e) => e.class === "in-mark")
+      .map((e) => e.title),
+    ["by cable", "by microphone"],
+    "none for a station a receiver tunes",
+  );
+  const named = elements(html, "button").map((b) => b["aria-label"] ?? "");
+  assert.ok(named.some((l) => l.startsWith("Kitchen radio, by cable, ")));
+  assert.ok(named.some((l) => l.startsWith("Desk, by microphone, ")));
+});
 
 test("Hear it plays a running station, stops one that plays, and starts one that is off", () => {
   assert.deepEqual(hearNow(air, now), { act: "play", why: null });

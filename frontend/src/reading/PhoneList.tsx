@@ -13,6 +13,7 @@ import { useTopics } from "../lib/store";
 import type { Station, Utterance } from "../lib/types";
 import { weakStarts } from "../lib/weak";
 import { Icon } from "../components/Icon";
+import { InputMark } from "./InputMark";
 import { Button, Check, Lamp, cx } from "../components/ui";
 import { AlertList, recentAlerts } from "./Alerts";
 import { lastTextAgo, spoken } from "./Column";
@@ -138,6 +139,7 @@ function Row({ st }: { st: Station }) {
           <span className="phone-name" dir="auto">
             {st.name}
           </span>
+          <InputMark st={st} />
           {!speech && (
             <span className={cx("phone-state", state.lamp === "trouble" && "is-trouble")}>
               {stale

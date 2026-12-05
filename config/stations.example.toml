@@ -107,3 +107,21 @@ stream = "https://live1.sr.se/p1-mp3-96"
 #
 # [radio.confirmed]
 # utility = ["listen"]
+#
+# A radio of your own, heard through one of this computer's sound inputs: a cable from its
+# headphone socket into a USB sound card or a line in, or the radio held to the microphone.
+# `input` names the input as the computer lists it; via is "cable" or "microphone", guessed
+# when left out: a cable only for an input named Line In or Line Input, the microphone
+# otherwise, a USB sound card that doesn't say included, so say via = "cable" for one. A
+# microphone's sound is never kept or played, and its words stay on this computer until you
+# let them out. Saying via = "cable" here makes the input count as a cable
+# whatever it is: what is said near it leaves with the radio, and its sound is kept. Saying
+# via = "microphone" wins over an admin's counting it as a cable, each time the file is read.
+# privacy is the kind of radio it hears (broadcast unless you say). One input, one station.
+#
+# [[station]]
+# id = "kitchen-radio"
+# name = "Kitchen radio"
+# language = "es"
+# input = { device = "USB Audio Device", via = "cable" }
+# privacy = "broadcast"

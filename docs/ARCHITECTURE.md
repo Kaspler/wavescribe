@@ -101,8 +101,8 @@ sits at module level; and nothing waits on a thread or does IO while holding a l
 
 `wavescribe serve` (and `listen`, without the page) is one process with threads:
 
-- **A source thread per station:** an ffmpeg subprocess for a stream, or a channel of its
-  dongle's one `rtl_sdr` pipe. A dongle opens in one process at a time, so every consumer of a
+- **A source thread per station:** an ffmpeg subprocess for a stream, the capture program of
+  a sound input, or a channel of its dongle's one `rtl_sdr` pipe. A dongle opens in one process at a time, so every consumer of a
   dongle reads the same pipe on that dongle's thread: the stations' channels, a watch (every
   channel of a window at once), the receiver's session (its waterfall and detectors), the hand
   tuner and the ear (what plays by hand). On the station's thread the VAD cuts speech into
@@ -145,7 +145,8 @@ notifications) sits behind one, with a portable fallback where one is reasonable
 
 | Interface | What it does | Implementations |
 |---|---|---|
-| `AudioSource` (`sources/`) | PCM 16 kHz chunks for one station, and its health | `StreamSource` (ffmpeg), `SdrChannelSource` (a channel of `RtlSdrDevice`'s `rtl_sdr` pipe), `WatchSource` (every channel of a window) |
+| `AudioSource` (`sources/`) | PCM 16 kHz chunks for one station, and its health | `StreamSource` (ffmpeg), `SdrChannelSource` (a channel of `RtlSdrDevice`'s `rtl_sdr` pipe), `WatchSource` (every channel of a window), `InputSource` (a sound input, through its capture program) |
+| Sound inputs (`platform/sound.py`) | the machine's sound inputs, whether it may record, and the program that captures one | Core Audio through miniaudio on a Mac; none elsewhere yet |
 | `Segmenter` (`segment/`) | speech into utterances of about 2–20 s | `VadSegmenter` driven by `SileroVad` (ONNX, no torch) |
 | `Gate` (`gate/`) | whether an utterance is speech or music | `YamnetGate` (YAMNet on LiteRT, CPU) |
 | `Transcriber` (`asr/`) | utterance → text, language, confidence | `ParakeetMlx`, `MlxAudioTranscriber` (Whisper, Qwen3-ASR, Voxtral, Nemotron) |
@@ -161,6 +162,40 @@ notifications) sits behind one, with a portable fallback where one is reasonable
 | `Assistant` (`outside/`) | where the LLM jobs run: built in, a model program on this Mac or another computer, or an online service with the person's key | `Assistant` |
 | `ModelRegistry` (`registry.py`) | the tracked `models.toml` merged with the person's own entries | `ModelRegistry` |
 | `ServiceManager` (`service.py`) | run serve in the background, the system's own way | `LaunchdService` (a LaunchAgent; launchctl through `platform/mac.py`) |
+
+### Sound inputs
+
+A station can hear one of the machine's sound inputs (kind `input`, `sound_input.py`): a radio
+plugged in by cable, or one held to the microphone. Everything that depends on the system sits
+in `platform/sound.py`, so that a later system adds its own listing there and nothing else
+changes:
+
+- **Capture runs in a program of its own** (`python -m wavescribe.platform.capture KEY NAME`,
+  run through `programs.Program`), writing 16 kHz mono PCM to its pipe as `rtl_sdr` does. A
+  crash, a hang or the system stopping a process that opens a microphone ends only it:
+  `InputSource` says why and starts it again. Listing the inputs and asking whether recording
+  is allowed stay in the server's process; neither asks the person anything.
+- **No name or key is assumed stable.** An input is the key the system gives it and the name
+  it shows; a station keeps both and finds its input by the key, else by the name, each time it
+  starts, so an input unplugged and plugged back in is found again whatever its key is then.
+  While it isn't there the station says so and looks again every 5 seconds, asking the
+  system for keys and names alone (`sound.find`): listing how each input is connected is a
+  `system_profiler` run on a Mac, too costly to repeat on battery.
+- **No single sound server, no desktop session.** Only the Mac is done (Core Audio through
+  miniaudio; the microphone permission through AVFoundation). A container has only ALSA's
+  `/dev/snd`; a native install has the desktop's sound server (PulseAudio or PipeWire), Bluetooth
+  inputs included. Each is a listing and a capture behind the same two functions. A server with
+  no session, or no sound server, lists no inputs and starts all the same.
+- **A microphone's sound is never kept or played** (`SoundInput.keeps_sound`): the store's
+  archive and the page's player refuse it, whatever its kind of radio keeps. Its text goes by
+  the station's kind, which the person chooses, as for any station. One input is heard by one
+  station.
+- **A microphone's words stay on this machine until let out** (`sound_input.stays_here`): it
+  hears the room too. The read-time rule for what leaves (`Exports.room`) leaves such a station
+  out of every way out (feed, live events, webhooks, pushes, followers, tokens below admin), and
+  an alert heard on it and elsewhere too leaves without words and without naming it. Only its
+  own admin call (`POST /api/v1/stations/{id}/microphone`) lets it out, kept in the page
+  settings with the input it was given for; another input keeps it here again.
 
 Languages are configuration: a station's BCP-47 code picks its speech model (the registry's
 chain), its keyword pack, its voice and its translation targets, and LLM prompts name languages
@@ -322,7 +357,9 @@ serve writes; searches use a second, read-only connection. Its tables:
 - `deliveries` (each output request, capped) and `outbox` (alerts on their way);
 - `catches` (transmissions a watch caught), `marks` (what the detectors saw), `radio_events`
   (what happened on the radio over time) and `achievements`;
-- `digests` (every summary made) and `meta` (the version that last wrote the store).
+- `digests` (every summary made) and `meta` (the version that last wrote the store, and since
+  when its rows carry the kind their sender said: noted as this version starts after an
+  earlier one).
 
 The schema version is in `PRAGMA user_version`. A store newer than this build is refused and
 left untouched (exit code 5). An older one is copied beside itself first, then brought up to

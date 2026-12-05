@@ -13,6 +13,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
     private let server = Server()
     private let main = MainWindow()
     private let notifications = Notifications()
+    private let microphone = Microphone()
     private var askedForNotifications = false
     private var statusItem: NSStatusItem!
     private let statusMenu = NSMenu()
@@ -110,6 +111,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
             askedForNotifications = true
             notifications.check(ask: true)
         }
+        // macOS is asked about the microphone by the app, when the server waits on it.
+        microphone.check(serverWaits: server.phase.waitsOnMicrophone(server.hello))
         let status = self.status
         guard let button = statusItem?.button else { return }
         button.image = menuBarImage(status.mark.variant)

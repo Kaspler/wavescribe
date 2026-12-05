@@ -2,6 +2,7 @@
 """Listening by hand (radio/live.py): a receiver retuned in place, its waterfall, a scan that
 stops on activity, and how it shares a dongle with stations."""
 
+import threading
 import time
 from pathlib import Path
 
@@ -417,3 +418,45 @@ def test_a_fixed_squelch_is_kept_and_opens_only_above_its_level(node: Running) -
         wait_for(shown, what=f"at {level} dB the squelch isn't {'open' if opened else 'shut'}")
     status, out = node.call("POST", hand, {"mhz": 99.5, "mode": "nfm", "squelch_db": "loud"})
     assert (status, out["code"]) == (400, "bad_request") and "squelch_db" in out["error"], out
+
+
+def test_a_channel_skipped_as_its_scan_empties_waits_and_finds_none() -> None:
+    """Skipping a channel while its kind is taken back waits for the scan to leave it out,
+    then finds none left to skip, without failing."""
+    scan = Scan(freqs=[156_800_000], mode="nfm", channel_hz=None)
+    got: list[int | None] = []
+    skipping = threading.Thread(target=lambda: got.append(scan.lock_out(156.8e6)))
+    with scan.lock:
+        skipping.start()
+        skipping.join(0.2)
+        assert skipping.is_alive()  # it waits while the scan's channels change
+        scan.freqs = []
+    skipping.join(5)
+    assert got == [None] and scan.locked_out == set()
+
+
+def test_taking_back_a_kind_leaves_its_channels_out_of_a_scan(node: Running) -> None:
+    """A scan by hand over marine (utility) and private channels, the receiver resting on a
+    marine one: taking back listening to private radio leaves its channels out at once, and
+    the scan goes on with the marine one. Taking back the last kind a scan holds stops it, and
+    the receiver stays where it is, on a kind still listened to."""
+    node.may_listen("utility")
+    node.may_listen("private")
+    assert node.call("POST", "/api/v1/radio/hand/x", {"mhz": 157.3})[1]["privacy"] == "utility"
+    asked = {"freqs_mhz": [156.8, 157.6, 157.8], "mode": "nfm"}
+    st = node.call("POST", "/api/v1/radio/hand/x/scan", asked)[1]
+    assert st["scan"]["freqs_mhz"] == [156.8, 157.6, 157.8]
+    status, got = node.call("DELETE", "/api/v1/radio/confirmations/private/listen")
+    assert status == 200 and got["stopped"]["tuned"] == []
+    assert (got["stopped"]["scans"], got["stopped"]["scans_stopped"]) == (["x"], [])
+    st = node.call("GET", "/api/v1/radio/hand/x")[1]
+    assert st["open"] and st["scan"]["freqs_mhz"] == [156.8]
+
+    node.may_listen("private")
+    assert node.call("POST", "/api/v1/radio/hand/x", {"mhz": 157.6})[1]["privacy"] == "private"
+    asked = {"freqs_mhz": [156.8], "mode": "nfm"}
+    assert node.call("POST", "/api/v1/radio/hand/x/scan", asked)[1]["scan"] is not None
+    status, got = node.call("DELETE", "/api/v1/radio/confirmations/utility/listen")
+    assert (got["stopped"]["scans"], got["stopped"]["scans_stopped"]) == ([], ["x"])
+    st = node.call("GET", "/api/v1/radio/hand/x")[1]
+    assert st["open"] and st["scan"] is None and st["mhz"] == 157.6

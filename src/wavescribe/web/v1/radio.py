@@ -1412,7 +1412,7 @@ def _confirm(call: Call) -> Any:
     example={
         **CONFIRMATIONS_EXAMPLE,
         "withdrawn": True,
-        "stopped": {"stations": [], "ear": False, "tuned": []},
+        "stopped": {"stations": [], "ear": False, "tuned": [], "scans": [], "scans_stopped": []},
         "taking_back": "Hear it and the hand tuner stop playing it until you confirm again. "
         "Nothing is removed.",
         "count": 0,

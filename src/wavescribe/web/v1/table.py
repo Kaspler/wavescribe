@@ -157,6 +157,10 @@ class Route:
     # sent back as it was read never names fewer (an empty list means every station). What the
     # answer works out beside them is filtered as ever.
     settings: tuple[str, ...] = ()
+    # A refusal that never depends on the id in its path (a route only for this machine, a
+    # field given only here), checked before the id is looked up: so a station hidden from the
+    # caller answers as an id no station has, whatever else is refused.
+    ahead: Fn | None = None
     status: int = 200
     # The schema of each part of the path, by name (ID when not given).
     path_params: dict[str, dict[str, Any]] = field(default_factory=dict)
@@ -177,6 +181,7 @@ ROUTES: list[Route] = []
 MODULES = (
     "core",
     "heard",
+    "inputs",
     "digests",
     "find",
     "jobs",
@@ -303,12 +308,21 @@ class Call:
     def app(self) -> App:
         return self.h.server.hub.app
 
+    def every_kind(self) -> bool:
+        """A token that reads all that is kept, used on this machine: given every kind of
+        radio (``given.classes_of``)."""
+        return bool(self.here and self.token is not None and self.token.get("all_kept"))
+
     def exports(self) -> Exports | None:
-        """What this request may be given of what was heard: everything (None) for a token that
-        reads all that is kept, used on this machine; otherwise what may leave this machine
-        (radio/bandplan.py), as the feed gives, also to a program here."""
-        if self.here and self.token is not None and self.token.get("all_kept"):
-            return None
+        """What this request may be given of what was heard: everything (None) for an admin
+        token that reads all that is kept, used on this machine (the page's); all of it but a
+        microphone kept here for another token that reads all that is kept, used here;
+        otherwise what may leave this machine (radio/bandplan.py), as the feed gives, also to a
+        program here, and to an admin token here a microphone's words too."""
+        if self.here and self.may("admin"):
+            return None if self.every_kind() else self.hub.exports(room_too=True)
+        if self.every_kind():
+            return self.hub.kept_but_room()
         return self.hub.exports()
 
 
@@ -754,10 +768,13 @@ def _run(r: Route, call: Call) -> Any:
         waiting = terms.terms_needed(r.gate, carrying_on=r.gate == "send")
         if waiting is not None:
             raise terms_refused(str(waiting))
-    # A station of a kind of radio the token isn't given is none to it: its routes answer as for
-    # an id no station has, and every answer leaves it out (web/v1/given.py).
+    if r.ahead is not None:
+        r.ahead(call)
+    # A station of a kind of radio the token isn't given, or on a microphone kept here, is none
+    # to it: its routes answer as for an id no station has, and every answer leaves it out
+    # (web/v1/given.py).
     classes = given.classes_of(call)
-    hidden = given.hidden_stations(call.app, classes) if classes is not None else {}
+    hidden = given.hidden_of(call)
     if hidden and r.path.startswith("/stations/{id}") and call.path.get("id") in hidden:
         raise no_station(call.path["id"])
     # Why a receiver doesn't hear a station, as the token may be told it (where it sits only

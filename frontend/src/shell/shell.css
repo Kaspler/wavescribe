@@ -839,7 +839,17 @@ button.inet-pick:hover {
   grid-template-columns: repeat(auto-fit, minmax(240px, 1fr));
   gap: var(--s5);
 }
+.first-doors > li {
+  display: flex;
+  flex-direction: column;
+  gap: var(--s2);
+}
+/* a radio of one's own, under the Radio door (FirstScreen.tsx) */
+.first-own {
+  align-self: flex-start;
+}
 .first-door {
+  flex: 1;
   height: 100%;
   display: grid;
   grid-template-rows: auto auto 1fr auto;

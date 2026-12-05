@@ -48,7 +48,7 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Any, Protocol
 
-from wavescribe import platform
+from wavescribe import platform, ready
 from wavescribe.files import write_atomic
 from wavescribe.home import ENV as HOME_ENV
 from wavescribe.home import LOG_DIR
@@ -148,7 +148,12 @@ def build_plist(job: Job, label: str = LABEL) -> dict[str, Any]:
         "Label": label,
         "ProgramArguments": job.command,
         "WorkingDirectory": str(job.workdir),
-        "EnvironmentVariables": {"PYTHONUNBUFFERED": "1", **job.env, HOME_ENV: str(job.workdir)},
+        "EnvironmentVariables": {
+            "PYTHONUNBUFFERED": "1",
+            **job.env,
+            HOME_ENV: str(job.workdir),
+            ready.SERVICE_ENV: "1",  # no screen for the Mac's microphone question
+        },
         "RunAtLoad": True,
         "KeepAlive": {"SuccessfulExit": False},
         "ThrottleInterval": THROTTLE_S,
